@@ -16,7 +16,7 @@ deleted; git keeps it.
   stress run (25 times on each of 1, 2, 4 and 8 CPUs, `-race`) passed in
   142 s on 14 cores.
 - Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
-  confirmed in Go and waits on Q4.
+  fixed for `Disconnect` (D12) and open for Membership (Q5).
 
 ## Decisions
 
@@ -33,6 +33,7 @@ deleted; git keeps it.
 | D9 | Names on the wire say `braid`, names seen from Go say `proc` | Renamed in Phase 1's second commit: the proto package and file (D5), metadata keys `grpcproc-*` to `braid-*`, the test proto `grpcproc.test.v1` to `braid.proc.test.v1`, error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name`. Reasons (`noproc`, `noconnection`, ...) are Erlang's words and stay. The tools follow in Phase 6: `protoc-gen-braid`, `braidctl` |
 | D10 | Mutation testing in two passes (Q2, settled by the Phase 0 trial): gremlins v0.7.0 flips operators; go-mutesting (avito-tech fork, pinned) removes statements and forces conditions, through `scripts/mutate.sh`. Neither enters `go.mod` | Over v0.17.0's root package they left survivors on 41 and 222 lines, 31 of them shared: each reaches what the other cannot, and the removals (a `settle`, an `Unlock`, a `cancel`, a `close`) are what the session and lock invariants fear most. gremlins marks an equivalent mutant on its line, `//nomutant:<type> <reason>`; the runner reads `testdata/mutation/equivalent.txt`. See Phase 2b |
 | D11 | The formal model is written in Quint (0.35.0) and checked with its TLC backend (Q1, settled by the Phase 0 trial) | `quint test` replays counterexamples with Node alone; `quint verify --backend tlc` needs Java 17 or later. Apalache took 468 s for 6 steps where TLC covered the whole 3-link space in 107 s, and the random simulator missed a bug TLC finds in seconds, so neither is the checker. TLA+ stays reachable as `quint compile --target tlaplus` |
+| D12 | `Disconnect` keeps the fence (Q4, settled for S1): it no longer forgets the newest incarnation it has seen | An older incarnation stays refused until Membership reports the newer one gone, or, on a node with no Membership, while that node runs: the operator's way to let it back in by `Disconnect` is gone, and the release notes say so. The model holds all four properties over the whole 3-link space with it |
 
 ## Open questions
 
@@ -41,7 +42,7 @@ settles it, and moves to the decisions once settled.
 
 | # | Question | Default until decided | Settle in |
 |---|---|---|---|
-| Q4 | How S1 is fixed (Phase 2e): drop the lift of the fence on `Disconnect`, which the model checks clean; keep it and make the session count never go back (MONO, unchecked); or something else the model shows clean | Nothing changes in the code until the model shows a fix clean | 2e, before the rest of Phase 2 |
+| Q5 | S1 through Membership: when it reports the newest incarnation gone, the fence still lifts, and a dial under way, or a link judged after the lift, can take a replaced incarnation's count. Keep the lift and drop a dial under way as `Disconnect` does, or stop lifting there too | The lift stays as it is | 2e, with the model, before the rest of Phase 2 |
 
 ## Phase 0: bootstrap
 
@@ -308,13 +309,13 @@ Bugs the Phase 0 trials point at, confirmed or cleared before anything else
 in Phase 2. One confirmed gets a test that fails, then the fix, chosen with
 the model.
 
-**S1: a lost `Down` after `Disconnect`.** Found by the Q1 model in v0.17.0,
-not yet reproduced in Go. The path, checked against the code:
+**S1: a lost `Down` after `Disconnect`.** Found by the Q1 model in v0.17.0.
+The path, checked against v0.17.0's code:
 
 1. An inbound link from A is held in `serveLink`'s wait for `settling` on B,
    its `Hello` sent; staleness was judged before the wait.
 2. B calls `Disconnect(A)`: it takes the links, its count goes up, and it
-   deletes `newest[A]` (node.go:932).
+   deletes `newest[A]` (v0.17.0's node.go:932).
 3. The held link resumes. `supersede` judges it again, and with `newest[A]`
    gone, `meet` takes A's incarnation for a restart, so B takes A's count as
    it comes: the session `Disconnect` ended is forgotten.
@@ -346,7 +347,12 @@ Where it stands (2026-12-02):
   `spike/q1-quint`, `spike/q1/s1`.
 - The cause they share: after a lift, any incarnation is judged
   "restarted", and its count is taken as it comes, so the count goes back
-  and forgets a session that ended. Q4 picks the fix.
+  and forgets a session that ended.
+- Fixed for `Disconnect` (D12): it keeps the fence. In Go,
+  `TestALinkHeldAcrossDisconnectStaysFenced` holds the link from the
+  replaced incarnation refused, and `TestDisconnectKeepsTheFence` an older
+  incarnation refused after `Disconnect`; both fail on v0.17.0's
+  `Disconnect`. The lift through Membership is still open (Q5).
 
 **S2: the session code has untested branches.** The survivors in 2b that
 touch sessions (from gremlins: `epochs` and `settling` incremented the other

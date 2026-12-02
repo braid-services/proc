@@ -110,9 +110,10 @@ type Config struct {
 	// and must grow with each start: a peer that has seen an incarnation of
 	// the node refuses links from older ones, so that an instance that was
 	// replaced, and still runs, cannot take the links of its replacement.
-	// The peer refuses them until Membership reports the newer one gone, or
-	// it calls Disconnect: a random or hashed Incarnation would be refused
-	// whenever it came out lower than the last one. Zero picks the current
+	// The peer refuses them until its Membership reports the newer one gone,
+	// or, if it has no Membership, for as long as it runs: a random or hashed
+	// Incarnation would be refused whenever it came out lower than the last
+	// one. Zero picks the current
 	// Unix time in nanoseconds, which grows as long as the clocks of the
 	// hosts the node starts on agree to within the time between two starts,
 	// or one more than the last incarnation picked in this program, if the
@@ -918,18 +919,19 @@ var (
 )
 
 // Disconnect drops every link with peer, and a dial to it under way, as if
-// the network had, and forgets that dials to it failed (Config.DialBackoff)
-// and which incarnation of it this node has seen, so that none is refused
-// (see Config.Incarnation). Monitors across it fire Down{noconnection} and
-// pending calls fail, as do sends waiting for the dial; the next send dials
-// again. It reports whether there was a link to drop.
+// the network had, and forgets that dials to it failed (Config.DialBackoff).
+// It keeps the newest incarnation of peer this node has seen, so an older
+// one stays refused until Membership reports the newer one gone, or, with
+// no Membership, while this node runs (see Config.Incarnation). Monitors
+// across it fire Down{noconnection} and pending calls fail, as do sends
+// waiting for the dial; the next send dials again. It reports whether there
+// was a link to drop.
 func (n *Node) Disconnect(peer string) bool {
 	n.mu.Lock()
 	n.forget(peer)
 	if d := n.dialing[peer]; d != nil {
 		d.disconnected = true
 	}
-	delete(n.newest, peer)
 	out, in := n.takeLinks(peer)
 	n.mu.Unlock()
 	if out == nil && in == nil {

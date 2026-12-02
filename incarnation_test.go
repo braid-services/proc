@@ -200,52 +200,62 @@ func TestDialReachingAnOldIncarnationFails(t *testing.T) {
 	})
 }
 
-// The fence lifts once the newest incarnation is gone: when Membership
-// reports it left, or on Disconnect. An older one is then the only one
-// running, and links.
+// The fence lifts once Membership reports the newest incarnation gone: an
+// older one is then the only one running, and links.
 func TestFenceLiftsWhenTheNewestIsGone(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		lift func(a *proc.Node, m *fakeMembership)
-	}{
-		{"Membership", func(_ *proc.Node, m *fakeMembership) {
-			m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 2}}
-		}},
-		{"Disconnect", func(a *proc.Node, _ *fakeMembership) { a.Disconnect("b") }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				w := newTwins(t)
-				m := &fakeMembership{events: make(chan proc.MemberEvent)}
-				a := w.start("a", 1, func(cfg *proc.Config) { cfg.Membership = m })
-				old := w.start("b", 1)
-				b := w.start("b", 2)
-				sink, got := collector(t, a)
-				if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
-					t.Fatal(err)
-				}
-				recv(t, got)
-				if err := b.Stop(ctx(t)); err != nil {
-					t.Fatal(err)
-				}
-				waitNoPeer(t, a, "b")
-				// The old b leaving lifts nothing.
-				m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 1}}
-				flush(m)
-				if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
-					t.Fatalf("got %v", err)
-				}
-				tc.lift(a, m)
-				flush(m)
-				if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
-					t.Fatal(err)
-				}
-				if msg := recv(t, got); msg.From.Incarnation != 1 {
-					t.Fatalf("from %v", msg.From)
-				}
-			})
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		w := newTwins(t)
+		m := &fakeMembership{events: make(chan proc.MemberEvent)}
+		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Membership = m })
+		old := w.start("b", 1)
+		b := w.start("b", 2)
+		sink, got := collector(t, a)
+		if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		if err := b.Stop(ctx(t)); err != nil {
+			t.Fatal(err)
+		}
+		waitNoPeer(t, a, "b")
+		// The old b leaving lifts nothing.
+		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 1}}
+		flush(m)
+		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+			t.Fatalf("got %v", err)
+		}
+		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 2}}
+		flush(m)
+		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		if msg := recv(t, got); msg.From.Incarnation != 1 {
+			t.Fatalf("from %v", msg.From)
+		}
+	})
+}
+
+// Disconnect drops the links with the newest incarnation and keeps the
+// fence: an older one stays refused, since nothing said the newer one is
+// gone.
+func TestDisconnectKeepsTheFence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newTwins(t)
+		a := w.start("a", 1)
+		old := w.start("b", 1)
+		b := w.start("b", 2)
+		sink, got := collector(t, a)
+		if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		if !a.Disconnect("b") {
+			t.Fatal("no link with b#2 to drop")
+		}
+		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+			t.Fatalf("got %v", err)
+		}
+	})
 }
 
 // oldB is node a linked with b's incarnation 1, which runs svc, and which a
