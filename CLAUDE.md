@@ -6,20 +6,27 @@ Guidance for Claude Code (claude.ai/code) working in this repository.
 typed mailboxes, `Send`, `Call`, `Monitor`, `Link` and `Exit`, the same
 whether the target runs in this binary or on another node. It is the runtime
 of the github.com/braid-services organization, whose modules are served at
-braid.services, and nothing more: actors and
-supervisors, pub/sub, the Inspector, groups, cron, leader election, sagas,
-discovery and telemetry adapters, the CLI and the protoc plugin are
-repositories of their own.
+braid.services, and nothing more: actors and supervisors, pub/sub, the
+Inspector, groups, cron, leader election, sagas, discovery and telemetry
+adapters, the CLI and the protoc plugin are repositories of their own.
 
-The code is moving here from floatdrop/grpcproc v0.17.0, which is frozen:
-nothing is fixed there. [`PLAN.md`](PLAN.md) is the plan. Its decisions are
-settled; its phases say what comes next and when each is done.
-Read it before starting work, and keep it current: an open question that is
-settled moves into the decisions table, and a phase's step that changes is
-changed there first.
+The code came here from floatdrop/grpcproc v0.17.0, which is frozen: nothing
+is fixed there. [`PLAN.md`](PLAN.md) is the plan. Its decisions are settled;
+its phases say what comes next and when each is done. Read it before starting
+work, and keep it current: an open question that is settled moves into the
+decisions table, and a phase's step that changes is changed there first.
 
-The architecture, the invariants and the testing strategy arrive with the
-code in Phase 1.
+The package: `node.go` (`Config`, `Node`, `NewNode`, `Start`, `Stop`,
+`Disconnect`, discovery interfaces, `dispatch`, `Query`, `Wait`), `link.go`
+(outbound and inbound links, dialing and backoff, the handshake, sessions:
+`supersede`, `admit`, `outLost`, `inLost`, `takeLinks`), `process.go`
+(`Process`, `Msg`, spawn options, mailbox, monitors and links), `addr.go`
+(`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
+`Name`, `Ref`, `Down`, the error types, the package doc), `queue.go` (the
+mailbox and link queue), `admit.go` (`Policy`, `Export`), `names.go` (global
+names), `hooks.go`, `events.go`, `info.go` (the inspection types, the pprof
+label keys). `proctest` runs clusters over bufconn; `internal/testpb` holds the
+tests' messages; `proto/grpcproc/v1` is the wire.
 
 ## Working rules
 
@@ -60,9 +67,16 @@ code in Phase 1.
 
 ```sh
 go test -race -count=1 ./...                         # the suite; always with -race
+go test -race -count=1 -run '^TestCallMonitorAcrossABrokenLink$' .   # one test
 go vet ./... && golangci-lint run ./...              # lint (config in .golangci.yml)
 test -z "$(gofmt -l .)"                              # formatting gate
+buf lint && buf generate                             # after editing a .proto
+go test -run '^$' -fuzz '^FuzzScenario$' -fuzztime 5m .        # FuzzDispatch, FuzzServeLink too
+go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...  # the nightly stress, for a concurrency change
 ```
+
+`buf generate` needs `protoc-gen-go` v1.36.12 and `protoc-gen-go-grpc` v1.6.2,
+the versions CI regenerates with.
 
 The gate, as CI runs it. Run it before committing:
 
@@ -71,9 +85,234 @@ test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... \
   && go test -race -count=1 ./...
 ```
 
+Then coverage, which must stay at 100% for `.` (`./proctest` is measured
+until Phase 2d holds it to 100% too):
+
+```sh
+go test -count=1 -coverprofile=coverage.out -coverpkg=. . >/dev/null \
+  && go tool cover -func=coverage.out | awk '/^total:/ {print $3}'
+```
+
+## Architecture
+
+The pieces below only make sense together; the long form of each comes to
+`docs/DESIGN.md` in Phase 4.
+
+**One link per direction, and the inbound one ending is the node-down
+signal.** A node sends to a peer over the client stream it opened
+(`outLink`) and receives over the one the peer opened (`inLink`), so two
+nodes never race to dial one bidirectional stream. Everything between them —
+messages, calls, replies, `Down`s — rides those links in order, which is
+what gives "a process's last message arrives before its `Down`". An
+outbound failure alone only drops that link (`outLost`); the peer is
+declared down once its inbound link has ended, everything it sent then
+dispatched, or when there is none (`inLost`, `peerDown`). A per-link lock
+held while dispatching and while closing means nothing from a closed link
+is dispatched after its `Down{noconnection}`.
+
+**Sessions are counted on both ends.** `Node.epochs` counts, per peer, the
+sessions with it that ended. The dialer sends its count in metadata
+(`grpcproc-session`); the server answers in its `Hello` with the larger of
+its own and the dialer's, its own taken as 0 for an incarnation it has not
+met before. A node hearing a larger count than its own ends the session it
+thought was current and *takes* the count, without counting one more, so
+the two agree, and a restarted peer's count is taken whatever it is. The
+`Hello` is never smaller than what the dialer sent, so a dialer that finds
+it smaller than its count *now* dialed in a session it ended during the
+dial, and drops the link without backing off (`finishDial`). The count does
+not order two links of one session, so the server numbers its inbound links
+as their `Hello`s go out and refuses one that would go in after a link
+numbered later from the same incarnation did (`lastIn`): the peer gave it
+up before dialing that one, and its messages would arrive after newer ones.
+Unread, they end the session if it is still the one its `Hello` named, as
+a link that broke would, or the peer's calls on it might wait for good.
+
+**Incarnations fence links.** A node remembers per peer name the newest
+incarnation it has seen (`newest`, `meet`) and refuses an older one; a newer
+one's links replace the older one's. The default incarnation is the start
+time, made strictly increasing, which also keeps it fresh inside a
+`synctest` bubble whose clock stands still.
+
+**`settling` orders a peer's sessions.** A change to a peer's links decided
+under `n.mu` is counted in `settling` until it is carried out: a teardown
+(`takeLinks`, and `outLost` when no inbound link is left) until the peer is
+declared down, a new inbound link until it is announced. A new link either
+way waits on `settled` until none is under way — `serveLink` before it goes
+in, a dial in `admit` — so nothing the new session carries overtakes the old
+session's `Down`s, and the old session's end fails nothing that went on the
+new one. Every `settling[peer]++` has its `settle(peer)`, or the peer's next
+link waits for ever.
+
+**A call or a watch of a peer's process is recorded once its link is
+known.** `callRemote` puts the call in `pending`, `placeWatch` records the
+monitor or link, and a CallMonitor's `await` records its watch, only after
+`getOut` returned the link they go on; a session that ends while they wait
+for a dial is not theirs, and its `nodeDown`, which matches by peer name,
+must not reach them. For the same reason `getOut` dials once more when the
+dial it joined made a link of a session that ended meanwhile
+(`errSessionEnded`).
+
+**Link events are per session.** `linkUp` runs when the first link with a
+peer goes in, either way (`began`), `linkDown` when the peer is declared
+down. `announcing` counts the link-ups decided and not yet published, and
+`linkDown` waits for it, so a session's end is never announced before its
+start; `Stop` waits for it too, so no hook runs once it returns. `Stop`
+announces no session's end. Member hooks and events (`memberChanged`) run
+on the goroutine reading the `Membership`, after `recordMember` changed
+`Members` and the member's links were judged (`memberEvent`); an event that
+changed nothing announces nothing. `Stop` waits for that goroutine to end
+(`watched`), which the `Membership` does once its ctx is, so no member hook
+runs after `Stop` returns either.
+
+**`Wait` is a watch without a process.** It puts a watcher whose PID is the
+node's own (ID 0) on a process of this node, and `deliverDown` answers the
+waiter (`waiters`, under the leaf `waitersMu`) instead of looking a process
+up. It is local only: a `Down` to the node's PID over a link would have no
+process to carry it.
+
+**Lock order.** An inbound link's `mu` is outermost: it is held while a frame
+is dispatched and while the link closes, and dispatch takes `n.mu`, process
+locks and `n.pendingMu` under it, so nothing holding those may take it.
+`n.mu` (an `RWMutex`: deliveries and sends over a live link take it shared)
+comes before a process's `mu`, never inside it; two processes' locks are
+held at once only under `n.mu` held exclusively. `n.pendingMu` is a leaf:
+nothing is locked while it is held. `n.mu` is let go before links are closed
+or a peer declared down (`supersede` unlocks around `linksLost`), so no hook
+or user code runs under it.
+
+**Dispatch never waits for a dial.** The goroutine reading a link dispatches
+each frame itself; answers it makes (no such process, wrong type) to a peer
+it has no link to yet are queued on the dial and written first once it is
+up.
+
+**An answer that cannot go back cuts the link its request came by.** A
+peer's call carries `via`, the inbound link it arrived on, into its open
+call (`answerTo.via`), and a watch into the watched process's `watchers`;
+`routeOrCut` aborts that link, never `n.in[peer]`, which may belong to a
+newer session that is owed nothing. The inbound handler never selects on the
+stream's context: a peer's cancel is seen through `Recv`, after everything
+that preceded it.
+
+**Types live on the address.** `Addr[M]` carries the message type, so every
+send is checked by the compiler; the untyped process is
+`Process[proto.Message]`, one implementation. Types do not cross the wire:
+the receiving node checks `decoded.(M)`, and a mismatch is a dead letter
+with reason `type`, never a panic in the process. Local sends pass the
+pointer (`Config.CopyLocal` clones).
+
+**Delivery is at-most-once, and errors say what is safe.** A failed dial
+backs off (`DialBackoff`, a half-open breaker: one send redials while the
+rest fail at once), and a link that ends within `DialTimeout` of coming up
+counts as a failed dial. Only a `LinkError` whose `Unsent` is set is known
+safe to send again; a call that ends with its context, or is waiting when its
+node stops, may have been handled. Replies and `Down`s are never refused by
+`MaxQueued`, and one that cannot be routed cuts the peer's link, or its
+monitor would never fire. A mailbox bounded by `WithMailboxLimit` refuses a
+message as a dead letter and a call with `ErrMailboxFull` (sent as
+`STATUS_NOPROC` with reason `mailbox full`, which no handler can send, so no
+protocol change), never a `Down` or an `Exited`.
+
+**Admission is one decision per link.** `Config.Admit` is required, since a
+peer is whoever its metadata says: `AdmitTLS` checks that the peer's
+certificate names its node, `AdmitAll` trusts the network. It refuses a link,
+which the peer sees as `PermissionDenied`, or returns the `Policy` that
+judges the sends, calls, monitors (a link travels as one) and exits on it, by
+process name. What a `Policy` refuses is answered as for a process that does
+not exist: `ErrNoProc`, `Down{noproc}`, or dropped. Answers (replies,
+`Down`s, demonitors) are never judged.
+
+## Invariants that are easy to break
+
+`docs/INVARIANTS.md` (Phase 2a) will give each an ID and the test that guards
+it; until then, this list.
+
+- A change to the wire format, the handshake metadata or what a peer may
+  send bumps `protoVersion` in `link.go`, and the release notes say whether
+  nodes of the last release and this one can share a cluster.
+- Nothing dispatched from a link after its `Down`; nothing from a new
+  session before the old session's `Down`s (`settling`); no inbound link
+  in after one from the same incarnation whose `Hello` was numbered later
+  (`lastIn`).
+- A peer is declared down from its inbound link, not from an outbound
+  failure.
+- `epochs` is taken, not incremented, on a larger count, and a restarted
+  peer's count is taken as it comes, not reset; either change makes the two
+  ends' counts disagree and drops sessions for nothing.
+- No user code, hook or `Hooks` method runs under `n.mu` or a process's
+  `mu`; no panic is reachable from a peer's bytes (`FuzzDispatch`,
+  `FuzzServeLink`).
+- A local `Send` allocates nothing and never panics; configuration errors
+  come from `NewNode`, not later.
+- Nothing is queued on a link that its peer would refuse, since a frame the
+  peer cannot take ends the link for everything on it: sends and calls are
+  checked and fail (`encode`, `fits`: `ErrTooLarge`, UTF-8), answers are
+  made to fit (`replyEnv`, `wireText`), and a name that cannot travel
+  travels as none (`wireName`), never as another name. A peer whose name
+  cannot travel gets no link (`getOut`, `serveLink`), and a member whose
+  text cannot is not listed (`recordMember`). A new string or unbounded
+  field on an envelope goes through one of them.
+- A process's goroutine carries its pprof labels (`profileLabels`), and
+  every other goroutine the package starts, a `go` or a `context.AfterFunc`,
+  goes through `unlabelled`: a process's send starts a dial, and a link that
+  kept its labels would be charged to whichever process sent first.
+- The package opens no listener, reads no environment and installs no
+  global; the application owns the `*grpc.Server`, credentials, discovery
+  and logging. Every goroutine it starts — a process, a link's reader and
+  writer, a dial — belongs to a node, and `Stop` waits for it (`n.wg`,
+  `n.dialWG`).
+
+## Testing strategy
+
+- **Deterministic time is `testing/synctest`, not a clock interface.** Nodes
+  and `proctest` clusters run inside a bubble as they are: processes wait on
+  channels the bubble sees, bufconn connections are channels, and timers keep
+  the fake clock. A test that needs time to pass sleeps inside the bubble;
+  one that waits for quiet calls `synctest.Wait`.
+- **`proctest` is the cluster.** `New(t, "a", "b", "c")`, `Partition`,
+  `Heal`, `Kill`, `Restart`: a node dying is a plain `go test`. Its nodes
+  redial at once (`DialBackoff` negative), so a send right after `Heal`
+  reaches the peer.
+- **Black-box first.** Most tests are `package proc_test` against the public
+  API; `*_internal_test.go` files reach internals only for what the API
+  cannot set up (sessions, dispatch, backoff).
+- **The fuzzers check promises, not outputs.** `FuzzScenario` reads bytes as
+  operations on a three-node cluster — spawns, sends, calls, monitors, links,
+  exits, partitions, kills, restarts — and checks what the package promises
+  of any run: per-sender order, at most once, never to a restarted node's
+  process, a call gets its own answer or an error, a monitor fires at most
+  once and exactly once for a target that ended, nothing is left running. Its
+  settle loop waits until a minute passes with nothing new, since processes
+  calling themselves keep the cluster busy. `FuzzDispatch` and
+  `FuzzServeLink` feed a node arbitrary frames. CI replays the corpus; the
+  nightly job fuzzes each target for 15 minutes and prints a failing input,
+  which goes under `testdata/fuzz` as a seed.
+- **Flakes are measured, not guessed.** The nightly job runs the suite 25
+  times on 1, 2, 4 and 8 CPUs under `-race`: flakes have shown up in about 2%
+  of race runs. Run that locally for any change to links, sessions or
+  locking.
+- **Coverage is at 100% and CI fails below it** for `.`. A new branch with
+  no test is a branch nobody has read.
+
+## Conventions
+
+- **Generated code is generated.** `.pb.go` files come from `buf generate`
+  (`buf.yaml`, `buf.gen.yaml`); CI regenerates them and fails on a diff. gRPC
+  stubs are generated for the node protocol only.
+- **Errors are values with what a caller needs:** `LinkError` with `Peer`
+  and `Unsent`, `ExitError` with the reason, `RemoteError` matching by
+  message; sentinels (`ErrNoProc`, `ErrNoConnection`, `ErrType`,
+  `ErrLinkBusy`, `ErrMailboxFull`, `ErrNoQuery`, `ErrNodeStopped`) are matched
+  with `errors.Is`.
+
 ## Tooling caveats
 
-- **Generic methods need Go 1.27** (`go.mod` says 1.27.1).
+- **Generic methods need Go 1.27** (`go.mod` says 1.27.1): `Addr.Call[R]`
+  and `Process.CallTo[R]` do not compile on 1.26. They also satisfy no
+  interface, which is why `Caller` has one unexported method and the address
+  calls.
 - **golangci-lint v2** (CI pins v2.15.0) with `revive`'s `unused-receiver`
   and `unused-parameter` only, and `revive` excluded for `_test.go`, where
-  hooks and process functions have fixed signatures.
+  hooks and process functions have fixed signatures. v2.15's `errcheck`
+  reports a received error left unused, and staticcheck refuses `_ = <-ch`:
+  a test that only waits on such a channel says so with
+  `//nolint:errcheck // reason`.

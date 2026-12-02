@@ -17,8 +17,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
-          # No go.sum to key a cache on while the module has no dependencies.
-          cache: false
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -d . && exit 1)
       - name: Vet
@@ -29,3 +27,36 @@ jobs:
           version: v2.15.0
       - name: Test
         run: go test -race -count=1 ./...
+      - name: Coverage of the package (must stay at 100%)
+        run: |
+          go test -count=1 -coverprofile="$RUNNER_TEMP/cover.out" -coverpkg=. .
+          total=$(go tool cover -func="$RUNNER_TEMP/cover.out" | awk '/^total:/ {print $3}')
+          echo "coverage of .: $total"
+          [ "$total" = "100.0%" ] || { go tool cover -func="$RUNNER_TEMP/cover.out" | awk '$3 != "100.0%"'; exit 1; }
+      # Measured until PLAN.md's Phase 2d brings it to 100%.
+      - name: Coverage of proctest
+        run: |
+          go test -count=1 -coverprofile="$RUNNER_TEMP/proctest.out" -coverpkg=./proctest ./proctest .
+          echo "coverage of ./proctest: $(go tool cover -func="$RUNNER_TEMP/proctest.out" | awk '/^total:/ {print $3}')"
+
+  generate:
+    name: generated code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      # The versions that wrote the committed files, so a new release of
+      # either is not a diff.
+      - run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+      - name: Lint and regenerate
+        run: |
+          buf lint
+          buf generate
+          git diff --exit-code -- '*.pb.go' || (echo "generated code is stale: run buf generate (see CLAUDE.md)" && exit 1)

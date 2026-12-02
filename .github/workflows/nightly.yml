@@ -1,0 +1,46 @@
+name: Nightly
+
+# What is too slow for every push: the tests many times over under the race
+# detector, on 1 to 8 CPUs, where flakes show up in about 2% of race runs;
+# and each fuzz target for longer than its seed corpus, which CI replays.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    name: stress
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: Test, 25 times on each of 1, 2, 4 and 8 CPUs
+        run: go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...
+
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [FuzzDispatch, FuzzServeLink, FuzzScenario]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: Fuzz for 15 minutes
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 15m .
+      # The input that failed, to add under testdata/fuzz, where every CI run
+      # replays it.
+      - name: Print the failing input
+        if: failure()
+        run: find testdata/fuzz -type f -newer go.mod -print -exec cat {} \;

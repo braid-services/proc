@@ -1,0 +1,303 @@
+package proc_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"braid.services/proc"
+	"braid.services/proc/internal/testpb"
+	"braid.services/proc/proctest"
+)
+
+// tracer is a Hooks that behaves like a tracer would: it stamps a span id on
+// what leaves and on what is being handled, and records when each ends.
+type tracer struct {
+	proc.NopHooks
+	name string
+
+	mu     sync.Mutex
+	seq    int
+	events []string
+}
+
+func (tr *tracer) log(s string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.events = append(tr.events, s)
+}
+
+func (tr *tracer) next() string {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.seq++
+	return tr.name + string(rune('0'+tr.seq))
+}
+
+func (tr *tracer) Events() []string {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return slices.Clone(tr.events)
+}
+
+func stamp(md proc.Metadata, key, val string) proc.Metadata {
+	out := proc.Metadata{key: val}
+	for k, v := range md {
+		if k != key {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (tr *tracer) OnSend(s proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+	id := tr.next()
+	kind := "send"
+	if s.Call {
+		kind = "call"
+	}
+	tr.log(kind + " " + id + " parent=" + md["span"] + " label=" + s.FromLabel)
+	return stamp(md, "span", id), func(err error) {
+		msg := "end " + id
+		if err != nil {
+			msg += " err=" + err.Error()
+		}
+		tr.log(msg)
+	}
+}
+
+func (tr *tracer) OnReceive(r proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+	id := tr.next()
+	what := "msg"
+	if r.Down != nil {
+		what = "down"
+	}
+	tr.log("recv " + id + " parent=" + md["span"] + " " + what + " label=" + r.Label)
+	return stamp(md, "span", id), func(err error) {
+		msg := "handled " + id
+		if err != nil {
+			msg += " err=" + err.Error()
+		}
+		tr.log(msg)
+	}
+}
+
+func TestMetadataFlowsThroughProcesses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := &tracer{name: "s"}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(tr)}, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+
+		sink, got := collector(t, b)
+		// relay forwards what it receives: its sends inherit the message's
+		// metadata (tenant) and the span OnReceive stamped.
+		relay, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				if err := sink.Send(p.Context(), p, m.Body); err != nil {
+					return err
+				}
+			}
+		}, proc.WithLabel("relay"))
+		ctx := proc.WithMetadata(t.Context(), proc.Metadata{"tenant": "acme"})
+		if err := relay.Send(ctx, a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		m := recv(t, got)
+		if m.Metadata["tenant"] != "acme" {
+			t.Fatalf("tenant lost: %v", m.Metadata)
+		}
+		// The chain: node send s1 -> relay handles as s2 -> relay's send s3 is
+		// a child of s2 -> the collector handles it as s4, child of s3.
+		if m.Metadata["span"] != "s4" {
+			t.Fatalf("span chain: %v\n%s", m.Metadata, strings.Join(tr.Events(), "\n"))
+		}
+		events := tr.Events()
+		for _, want := range []string{
+			"send s1 parent= label=",
+			"recv s2 parent=s1 msg label=relay",
+			"send s3 parent=s2 label=relay",
+			"recv s4 parent=s3 msg label=collector",
+			"end s1",
+		} {
+			if !slices.Contains(events, want) {
+				t.Errorf("missing %q in\n%s", want, strings.Join(events, "\n"))
+			}
+		}
+		// Handling ends at the next Receive: send another message and s2 closes.
+		// By then the relay's send has returned too: s3 ended. (The collector
+		// may have its message before that.)
+		_ = relay.Send(ctx, a, &testpb.Ping{N: 2})
+		recv(t, got)
+		for _, want := range []string{"handled s2", "end s3"} {
+			if !slices.Contains(tr.Events(), want) {
+				t.Fatalf("missing %q in\n%s", want, strings.Join(tr.Events(), "\n"))
+			}
+		}
+	})
+}
+
+func TestDoneReportsOutcomes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := &tracer{name: "d"}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(tr)}, "a")
+		a := c.Node("a")
+		e, _ := a.Spawn(echo, proc.WithLabel("echo"))
+		// A call ends with its error.
+		if _, err := e.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{N: -1}); err == nil {
+			t.Fatal("expected error")
+		}
+		// A send that cannot route ends with that error.
+		_ = a.SendTo(t.Context(), proc.Named[*testpb.Ping]("nowhere", "x"), &testpb.Ping{})
+		// A process that exits abnormally ends its handling with the reason.
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: -100})
+		w, ch := watcher(t, a)
+		w.Monitor(e)
+		recv(t, ch)
+		time.Sleep(20 * time.Millisecond)
+		ev := strings.Join(tr.Events(), "\n")
+		for _, want := range []string{"err=negative: -1", "err=grpcproc: link to nowhere", "err=boom"} {
+			if !strings.Contains(ev, want) {
+				t.Errorf("missing %q in\n%s", want, ev)
+			}
+		}
+		// A Down is received like a message.
+		if !strings.Contains(ev, " down label=") {
+			t.Errorf("no down receive in\n%s", ev)
+		}
+	})
+}
+
+func TestJoinHooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		if proc.JoinHooks() != nil || proc.JoinHooks(nil, nil) != nil {
+			t.Fatal("empty join must be nil")
+		}
+		one := &tracer{name: "x"}
+		if proc.JoinHooks(nil, one) != proc.Hooks(one) {
+			t.Fatal("single hook must be returned as is")
+		}
+		first, second := &tracer{name: "f"}, &tracer{name: "s"}
+		counts := &countingHooks{}
+		h := proc.JoinHooks(first, counts, second)
+		// Metadata threads through in order; Done runs in reverse.
+		md, done := h.OnSend(proc.SendInfo{}, proc.Metadata{"span": "root"})
+		if md["span"] != "s1" {
+			t.Fatalf("%v", md)
+		}
+		if got := second.Events()[0]; got != "send s1 parent=f1 label=" {
+			t.Fatal(got)
+		}
+		done(errors.New("x"))
+		md, done = h.OnReceive(proc.ReceiveInfo{}, nil)
+		done(nil)
+		if md["span"] != "s2" || first.Events()[len(first.Events())-1] != "handled f2" {
+			t.Fatalf("%v %v", md, first.Events())
+		}
+		// Hooks that start nothing leave no Done.
+		if _, d := proc.JoinHooks(proc.NopHooks{}, counts).OnSend(proc.SendInfo{}, nil); d != nil {
+			t.Fatal("no Done expected")
+		}
+		if _, d := proc.JoinHooks(proc.NopHooks{}, first).OnReceive(proc.ReceiveInfo{}, nil); d == nil {
+			t.Fatal("single Done expected")
+		}
+		h.OnSpawn(proc.ProcessInfo{})
+		h.OnExit(proc.ProcessInfo{}, "")
+		h.OnDeadLetter(proc.PID{}, proc.PID{}, nil, "")
+		h.OnLinkUp(proc.NodeID{})
+		h.OnLinkDown(proc.NodeID{}, nil)
+		h.OnMemberUp(proc.Member{})
+		h.OnMemberDown(proc.Member{})
+		if counts.spawns.Load() != 1 || counts.exits.Load() != 1 || counts.deadLetters.Load() != 1 || counts.linkUps.Load() != 1 || counts.linkDowns.Load() != 1 ||
+			counts.memberUps.Load() != 1 || counts.memberDowns.Load() != 1 {
+			t.Fatal("join did not fan out")
+		}
+	})
+}
+
+// exitOrderHooks notes whether a caller heard ErrNoProc before the dead letter
+// for its call was counted: OnDeadLetter waits a moment for the caller.
+type exitOrderHooks struct {
+	proc.NopHooks
+	answered, counted chan struct{}
+	early             bool // read after counted
+}
+
+func (h *exitOrderHooks) OnDeadLetter(_, _ proc.PID, _ proto.Message, reason string) {
+	if reason != proc.ReasonNoProc {
+		return
+	}
+	select {
+	case <-h.answered:
+		h.early = true
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(h.counted)
+}
+
+// A call still queued when its process exits is a dead letter, counted
+// before its caller hears ErrNoProc, as when a call finds no process.
+func TestExitCountsQueuedCallBeforeAnswering(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &exitOrderHooks{answered: make(chan struct{}), counted: make(chan struct{})}
+		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Hooks: h})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = n.Stop(t.Context()) })
+		release := make(chan struct{})
+		pid, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-release
+			return nil // exits with the call still queued
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := make(chan error, 1)
+		go func() {
+			_, err := pid.Call[*testpb.Ping](t.Context(), n, &testpb.Ping{})
+			close(h.answered)
+			errs <- err
+		}()
+		eventually(t, "the call to be queued", func() bool {
+			info, _ := n.Process(pid.PID())
+			return info.Mailbox.Depth == 1
+		})
+		close(release)
+		if err := <-errs; !errors.Is(err, proc.ErrNoProc) {
+			t.Fatalf("got %v", err)
+		}
+		<-h.counted
+		if h.early {
+			t.Fatal("the caller heard before its dead letter was counted")
+		}
+	})
+}
+
+func TestNopHooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var h proc.Hooks = proc.NopHooks{}
+		h.OnSpawn(proc.ProcessInfo{})
+		h.OnExit(proc.ProcessInfo{}, "")
+		if md, d := h.OnSend(proc.SendInfo{}, proc.Metadata{"k": "v"}); md["k"] != "v" || d != nil {
+			t.Fatal("OnSend must pass metadata through")
+		}
+		if md, d := h.OnReceive(proc.ReceiveInfo{}, proc.Metadata{"k": "v"}); md["k"] != "v" || d != nil {
+			t.Fatal("OnReceive must pass metadata through")
+		}
+		h.OnDeadLetter(proc.PID{}, proc.PID{}, nil, "")
+		h.OnLinkUp(proc.NodeID{})
+		h.OnLinkDown(proc.NodeID{}, nil)
+		h.OnMemberUp(proc.Member{})
+		h.OnMemberDown(proc.Member{})
+	})
+}

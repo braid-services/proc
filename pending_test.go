@@ -1,0 +1,141 @@
+package proc
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+)
+
+// Every way a call to a peer can end leaves nothing in pending: an answer
+// takes its entry, and a call that ends unanswered removes its own. (A call
+// to a process of the node never enters it.)
+func TestCallsLeaveNothingPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 2})
+		type ping = grpcprocv1.Hello
+		peer := Addr[*ping]{pid: PID{Node: "b", Incarnation: 2, ID: 1}}
+		queued := func() *grpcprocv1.Envelope {
+			for deadline := time.Now().Add(5 * time.Second); l.q.len() == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the call was never queued")
+				}
+			}
+			return l.q.drain()[0]
+		}
+
+		answered := make(chan error, 1)
+		go func() {
+			_, err := peer.Call[*ping](t.Context(), n, &ping{})
+			answered <- err
+		}()
+		call := queued()
+		reply := &grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_REPLY, ToIncarnation: call.GetFromIncarnation(), ToId: call.GetFromId(),
+			FromIncarnation: 2, FromId: 1, Ref: call.GetRef(), Status: grpcprocv1.Status_STATUS_OK}
+		if err := encodeBody(reply, &ping{}); err != nil {
+			t.Fatal(err)
+		}
+		n.dispatch(nil, "b", nil, reply)
+		if err := <-answered; err != nil {
+			t.Fatal(err)
+		}
+
+		short, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+		defer cancel()
+		if _, err := peer.Call[*ping](short, n, &ping{}); !errors.Is(err, context.DeadlineExceeded) { // ctx
+			t.Fatal(err)
+		}
+		if _, err := Named[*ping]("", "x").Call[*ping](t.Context(), n, &ping{}); err == nil { // route: no node
+			t.Fatal("routed to no node")
+		}
+		n.pendingMu.Lock()
+		defer n.pendingMu.Unlock()
+		if len(n.pending) != 0 {
+			t.Fatalf("%d calls left pending", len(n.pending))
+		}
+	})
+}
+
+// Stop fails the local calls open on a process that outlives it, queued or
+// taken, and leaves a peer's, whose caller hears of it from its link. The
+// process's Reply for one it failed is dropped.
+func TestFailLocalCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		local, peer := make(chan callResult, 1), openCall{from: PID{Node: "b", Incarnation: 2, ID: 7}, ref: 3}
+		for _, c := range []struct {
+			from PID
+			ref  uint64
+			ch   chan<- callResult
+		}{{n.PID(), 1, local}, {peer.from, peer.ref, nil}} {
+			if ok, _ := p.queueCall(item{from: c.from, ref: c.ref}, c.ch); !ok {
+				t.Fatal("not queued")
+			}
+		}
+		p.failLocalCalls(ErrNodeStopped)
+		if r := <-local; !errors.Is(r.err, ErrNodeStopped) {
+			t.Fatal(r.err)
+		}
+		if _, ok := p.open[peer]; !ok || len(p.open) != 1 {
+			t.Fatalf("open %v", p.open)
+		}
+		m := Msg[*grpcprocv1.Hello]{From: n.PID(), ref: 1, taker: p}
+		if err := m.Reply(&grpcprocv1.Hello{}, nil); err != nil || len(local) != 0 {
+			t.Fatalf("a Reply after Stop failed the call: %v, %d answers", err, len(local))
+		}
+	})
+}
+
+// A second answer to a local call is dropped rather than block: it cannot
+// happen, but a blocked send would hang a process's exit.
+func TestSecondLocalAnswerIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		ch := make(chan callResult, 1)
+		me := n.PID()
+		for range 2 {
+			if err := n.reply(me, me, 1, answerTo{ch: ch}, nil, grpcprocv1.Status_STATUS_NOPROC, "", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r := <-ch; !errors.Is(r.err, ErrNoProc) {
+			t.Fatal(r.err)
+		}
+	})
+}
+
+// A local call gives up when its ctx ends; an answer after that goes into
+// its channel, where nothing waits for it.
+func TestLocalCallGivesUpWithItsCtx(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		type ping = grpcprocv1.Hello
+		ctx, cancel := context.WithCancel(t.Context())
+		late, replied := make(chan struct{}), make(chan error, 1)
+		p, err := n.Spawn(func(p *Process[*ping]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			cancel() // the caller gives up once the call is taken
+			<-late
+			replied <- m.Reply(&ping{}, nil)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Call[*ping](ctx, n, &ping{}); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		close(late)
+		if err := <-replied; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
