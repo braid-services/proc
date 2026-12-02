@@ -8,6 +8,15 @@ fixes land there.
 This file lives at the repository's root until v0.1.0 is tagged, then is
 deleted; git keeps it.
 
+## Status
+
+- Phase 0, bootstrap: done 2026-12-02.
+- Phase 1, import: done 2026-12-02. `e385ff7` imports v0.17.0 renamed to
+  `braid.services/proc`; `43fc06e` renames the wire. CI passes, and the
+  stress run (25 times on each of 1, 2, 4 and 8 CPUs, `-race`) passed in
+  142 s on 14 cores.
+- Next: Phase 2, starting with the suspects of 2e.
+
 ## Decisions
 
 | # | Decision | Consequence |
@@ -108,8 +117,8 @@ Done when:
 - `go test -list '.*' .` lists the same 225 tests, fuzzers, examples and
   benchmarks as v0.17.0;
 - `go doc -all .` differs from v0.17.0's only in the package name, paths,
-  `PIDFromProto`'s parameter (`*procv1.PID`), the values of the `Profile*`
-  constants and the text of the error variables;
+  the proto type of `PIDFromProto` and `PID.Proto` (`*procv1.PID`), the
+  values of the `Profile*` constants and the text of the error variables;
 - the tests of a version mismatch at the handshake pass with the new numbers;
 - the fuzz corpus replays and the nightly stress
   (`go test -race -count=25 -cpu=1,2,4,8 ./...`) passes once.
