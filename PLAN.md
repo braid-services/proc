@@ -21,6 +21,7 @@ deleted; git keeps it.
 | D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
 | D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. `protoVersion` becomes 3 in Phase 1 and never reuses 1 or 2, so a v0.17 node is refused at the handshake, not half understood |
 | D9 | Names on the wire say `grpcproc`, names seen from Go say `proc` | Kept: `grpcproc.v1`, the `grpcproc-*` metadata keys. Renamed in Phase 1: error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name` |
+| D10 | Mutation testing with gremlins v0.7.0, run with `go run`, so nothing enters `go.mod` (Q2, settled by the Phase 0 trial) | An equivalent mutant is marked where it lives, `//nomutant:<type> <reason>`, which skips that mutator on that line only; `--threshold-efficacy 100` fails the run on any other survivor. It flips operators but never removes a statement; see Phase 2b |
 
 ## Open questions
 
@@ -29,7 +30,6 @@ Each is settled where its phase says, and recorded in this table when it is.
 | # | Question | Default until decided | Settle in |
 |---|---|---|---|
 | Q1 | Formal model in Quint or TLA+ | Quint: TLA+ semantics, a syntax Go programmers read, a simulator and Apalache, and ITF traces a Go test can replay | Phase 0 spike |
-| Q2 | Mutation tool: gremlins, go-mutesting (avito-tech fork) or ooze | The one that handles generic methods and `testing/synctest` | Phase 0 spike |
 
 ## Phase 0: bootstrap
 
@@ -53,6 +53,9 @@ Each is settled where its phase says, and recorded in this table when it is.
    - Q2: run each mutation tool over `queue.go` of the imported code. It must
      build generic methods (`Addr.Call[R]`), run `synctest` tests, and finish
      the package in minutes; the suite takes 1.5 s without `-race` on 14 cores.
+     Settled: D10. On `queue.go`, gremlins made 37 mutants in 27 s on 14
+     workers; go-mutesting 135 in 400 s, serially, exiting 0 whatever lived;
+     ooze 96 in 168 s, but only as a library the module would require.
 
 Done when: CI runs gofmt, vet, lint and tests on an empty package, and Q1 and
 Q2 are answered.
@@ -155,18 +158,53 @@ or removes in Phase 3 are kept in step.
 
 ### 2b. Mutation baseline
 
-Run the tool chosen in Q2 over every non-test file of the root package, with
+Run gremlins (D10) over every non-test file of the root package, with
 `-race` off (its cost is per mutant, and the race detector adds nothing a
 mutant can kill). Each surviving mutant gets one of three answers:
 
 - a test that kills it;
 - the code it mutated is deleted, because no behaviour depends on it;
-- it is equivalent (the mutation changes nothing observable), recorded in
-  `testdata/mutation/equivalent.txt` with one line on why.
+- it is equivalent (the mutation changes nothing observable), marked on its
+  line with `//nomutant:<type> <reason>`.
+
+The size, from the Phase 0 trial on v0.17.0: 539 mutants, 438 killed, 48
+lived, 24 timed out (tests that hang: detected, not counted as kills), 26
+not viable (string `+` turned into `-`), in 6 min 23 s on 14 cores. Among
+the 48, each with no test that fails:
+
+- `n.epochs[peer]++` and `n.settling[peer]++` turned into `--` (I04, I05,
+  I08);
+- `settle`'s `n.settling[peer] == 0` negated (I05);
+- `peer.Incarnation > n.newest[peer.Name]`, where a new incarnation's count
+  starts from 0, negated (I08).
+
+FuzzScenario may find these with time to fuzz; `go test` replays only its
+seeds, and a weekly job that cannot see them is no gate.
+
+Two things the numbers hide. `go test` exits 1 for a build error as for a
+failing test, so a mutant that does not compile counts as killed: the kill
+rate is inflated, never the survivors. And gremlins never removes a
+statement: a dropped `Unlock`, `defer n.settle(peer)` or `close(ch)` is the
+change the lock and counter invariants fear most. go-mutesting removes them,
+at about three times the mutants (1,778 for the package), but exits 0
+whatever lives and keys its allow-list on a hash of the whole file; on
+`queue.go` it found three survivors gremlins cannot make (a removed
+`q.mu.Unlock()`, a removed `q.peak.Store(n)`, `q.stamped` replaced by
+`true`). Whether a statement pass runs, and how, is decided when 2b starts.
 
 Done when no mutant in `link.go`, `node.go`, `process.go`, `queue.go`,
 `addr.go`, `admit.go` or `names.go` survives unexplained. The run becomes a
-weekly CI job that fails on a new unexplained survivor.
+weekly CI job, failing (exit 10) on any survivor not marked:
+
+```sh
+go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash \
+  --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 \
+  --output mutation.json .
+```
+
+`--exclude-files '/'` keeps it to the root package (`proctest` and
+`internal/testpb` have a slash in their paths); `--timeout-min` keeps a slow
+runner from turning a kill into a timeout.
 
 ### 2c. Formal model of links and sessions
 
@@ -305,7 +343,7 @@ the tag:
 and how to move. No release script.
 
 v0.1.0 is tagged when:
-- Phases 0 to 4 are done and Q1 and Q2 are decided;
+- Phases 0 to 4 are done and no question is left open;
 - the campaign ran clean after the last change to link or session code;
 - the model checks, and the mutation run has no unexplained survivor;
 - every row of `docs/INVARIANTS.md` has a guard.
@@ -339,9 +377,9 @@ is archived, is the owner's call.
 
 ## Risks
 
-- **Tools behind Go 1.27.** A mutation tool or model-to-Go bridge that cannot
-  parse generic methods. The Phase 0 spikes find out before anything depends
-  on them.
+- **Tools behind Go 1.27.** A model-to-Go bridge that cannot parse generic
+  methods. The Q1 spike finds out before anything depends on it; gremlins
+  builds and runs the package as it is (D10).
 - **An old node meets a new one.** Refused at the handshake by
   `protoVersion` 3 (D8). After v0.1.0, a change to anything a peer sees bumps
   it again and the release notes say so; before it, the wire changes freely

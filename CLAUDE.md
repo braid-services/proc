@@ -11,8 +11,8 @@ discovery and telemetry adapters, the CLI and the protoc plugin are
 repositories of their own.
 
 The code is moving here from floatdrop/grpcproc v0.17.0, which is frozen:
-nothing is fixed there. [`PLAN.md`](PLAN.md) is the plan. Its decisions
-(D1 to D9) are settled; its phases say what comes next and when each is done.
+nothing is fixed there. [`PLAN.md`](PLAN.md) is the plan. Its decisions are
+settled; its phases say what comes next and when each is done.
 Read it before starting work, and keep it current: an open question that is
 settled moves into the decisions table, and a phase's step that changes is
 changed there first.
