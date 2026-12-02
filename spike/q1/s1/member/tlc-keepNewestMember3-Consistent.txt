@@ -1,0 +1,66 @@
+[TLC] Compiling to TLA+ (via Apalache)...
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /private/tmp/claude-501/-Users-floatdrop-github-com-floatdrop-grpcproc/4b0ddc2a-2a4a-4901-b298-37007e26ff17/scratchpad/s1member/_apalache-out/server/2026-12-03T00-19-05_15729950896701817816
+# APALACHE version: 0.62.4 | build: 7954daf                       I@00:19:05.880
+Starting checker server on port 8822...                           I@00:19:05.882
+The Apalache server is running on port 8822. Press Ctrl-C to stop.
+Dec 03, 2026 12:19:07 AM com.google.protobuf.GeneratedMessage warnPre22Gencode
+WARNING: Vulnerable protobuf generated type in use: io.grpc.reflection.v1alpha.ServerReflectionRequest
+As of 2022/09/29 (release 21.7) makeExtensionsImmutable should not be called from protobuf gencode. If you are seeing this message, your gencode is vulnerable to a denial of service attack. You should regenerate your code using protobuf 25.6 or later. Use the latest version that meets your needs. However, if you understand the risks and wish to continue with vulnerable gencode, you can set the system property `-Dcom.google.protobuf.use_unsafe_pre22_gencode` on the command line to silence this warning. You also can set `-Dcom.google.protobuf.error_on_unsafe_pre22_gencode` to throw an error instead. See security vulnerability: https://github.com/protocolbuffers/protobuf/security/advisories/GHSA-h4h5-3hr4-j3g2
+PASS #0: SanyParser                                               I@00:19:08.382
+[TLC] Running TLC model checker...
+
+TLC2 Version 2026.12.02.191909
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 109 and seed 7208520289969564759 with 4 workers on 14 cores with 8192MB heap and 64MB offheap memory [pid: 44747] (Mac OS X 26.7 aarch64, Homebrew 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/keepNewestMember3.tla (file:/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/keepNewestMember3.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/Integers.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/Sequences.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/FiniteSets.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/TLC.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/Apalache.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Apalache.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/Variants.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Variants.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/_TLCTrace.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/Naturals.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-A1bkBj/tlc-10999847338382336771/TLCExt.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Apalache
+Semantic processing of module Variants
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module keepNewestMember3
+Linting of module Apalache
+Linting of module Variants
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module keepNewestMember3
+Starting... (2026-12-03 00:19:09)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-03 00:19:09.
+Progress(13) at 2026-12-03 00:19:12: 1,500,907 states generated (1,500,907 s/min), 200,036 distinct states found (200,036 ds/min), 112,115 states left on queue.
+Progress(17) at 2026-12-03 00:20:12: 33,895,940 states generated (32,395,033 s/min), 3,214,810 distinct states found (3,014,774 ds/min), 1,296,691 states left on queue.
+Progress(18) at 2026-12-03 00:21:12: 65,564,701 states generated (31,668,761 s/min), 5,643,634 distinct states found (2,428,824 ds/min), 1,909,411 states left on queue.
+Progress(19) at 2026-12-03 00:22:12: 96,987,809 states generated (31,423,108 s/min), 7,787,662 distinct states found (2,144,028 ds/min), 2,185,843 states left on queue.
+Progress(20) at 2026-12-03 00:23:12: 128,215,483 states generated (31,227,674 s/min), 9,712,224 distinct states found (1,924,562 ds/min), 2,186,416 states left on queue.
+Progress(21) at 2026-12-03 00:24:12: 159,457,052 states generated (31,241,569 s/min), 11,519,775 distinct states found (1,807,551 ds/min), 1,983,912 states left on queue.
+Progress(21) at 2026-12-03 00:25:12: 190,057,505 states generated (30,600,453 s/min), 13,051,557 distinct states found (1,531,782 ds/min), 1,451,260 states left on queue.
+Progress(23) at 2026-12-03 00:26:12: 220,552,636 states generated (30,495,131 s/min), 14,381,841 distinct states found (1,330,284 ds/min), 548,195 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-4
+  based on the actual fingerprints:  val = 1.5E-5
+230928389 states generated, 14727916 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 27.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 12 and the 95th percentile is 4).
+Finished in 07min 24s at (2026-12-03 00:26:34)
+
+[ok] No violation found (444623ms).
+exit=0 wall=455s workers=4

@@ -1,0 +1,153 @@
+20c20,22
+<   const MEMBER: bool  // Membership may report the newest incarnation gone: lift and takeLinks, a dial kept
+---
+>   const MEMBER: bool  // Membership may report the newest incarnation gone: takeLinks, and
+>   const MEMBER_FORGET: bool  // it lifts the fence (forgets newest), as memberEvent does today
+>   const MEMBER_DROP: bool  // it drops a dial under way, as Disconnect does
+306c308,309
+<   // (rightly or not): lift, links taken; a dial under way is kept.
+---
+>   // (rightly or not): links taken; with MEMBER_FORGET the fence lifted, with
+>   // MEMBER_DROP a dial under way dropped.
+314,316c317,321
+<         newest: st.newest.set(n, 0),
+<         lift: if (REFUSE_HELD) st.lift.set(n, st.hellos.get(n)) else st.lift,
+<         lifted: if (LIFT_MAX) st.lifted.set(n, true) else st.lifted,
+---
+>         newest: if (MEMBER_FORGET) st.newest.set(n, 0) else st.newest,
+>         lift: if (REFUSE_HELD and MEMBER_FORGET) st.lift.set(n, st.hellos.get(n)) else st.lift,
+>         lifted: if (LIFT_MAX and MEMBER_FORGET) st.lifted.set(n, true) else st.lifted,
+>         links: if (MEMBER_DROP) st.links.closeDlr(s.dialing.get(n)) else st.links,
+>         dialing: if (MEMBER_DROP) st.dialing.set(n, 0) else st.dialing,
+465c470
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+470c475
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+475c480
+<   import sessions(COUNT = false, DROP_ENDED = false, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = false, DROP_ENDED = false, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+480c485
+<   import sessions(COUNT = true, DROP_ENDED = false, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = false, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+486c491
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+491c496
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+494c499
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+500c505
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+503c508
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+508c513
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+511c516
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+515c520
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+518c523
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+522c527
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+525c530
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+529c534
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+535c540
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+538c543
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+541c546
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+544c549
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+549c554
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+552c557
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+555c560
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+558c563
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+562c567
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+565c570
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+568c573
+<   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+---
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = false, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+569a575,597
+> 
+> // Disconnect keeps newest (keepNewest). Membership as memberEvent does today:
+> // it lifts the fence, takes the links, keeps a dial under way.
+> module keepNewestMember3 {
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+> }
+> // As above, and memberEvent drops a dial under way, as Disconnect does.
+> module keepNewestMemberDrop3 {
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+> }
+> // memberEvent keeps newest too: it only takes the links.
+> module keepNewestMemberKeep3 {
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = false, MEMBER_DROP = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+> }
+> module witnessesKeepNewestMember {
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+> }
+> module witnessesKeepNewestMemberDrop {
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = true, MEMBER_DROP = true, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+> }
+> module witnessesKeepNewestMemberKeep {
+>   import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MEMBER_FORGET = false, MEMBER_DROP = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+> }

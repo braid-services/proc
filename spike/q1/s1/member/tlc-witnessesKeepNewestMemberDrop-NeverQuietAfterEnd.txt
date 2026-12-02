@@ -1,0 +1,824 @@
+[TLC] Compiling to TLA+ (via Apalache)...
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /private/tmp/claude-501/-Users-floatdrop-github-com-floatdrop-grpcproc/4b0ddc2a-2a4a-4901-b298-37007e26ff17/scratchpad/s1member/_apalache-out/server/2026-12-03T00-03-12_17693451627314900211
+# APALACHE version: 0.62.4 | build: 7954daf                       I@00:03:12.584
+Starting checker server on port 8822...                           I@00:03:12.585
+The Apalache server is running on port 8822. Press Ctrl-C to stop.
+Dec 03, 2026 12:03:14 AM com.google.protobuf.GeneratedMessage warnPre22Gencode
+WARNING: Vulnerable protobuf generated type in use: io.grpc.reflection.v1alpha.ServerReflectionRequest
+As of 2022/09/29 (release 21.7) makeExtensionsImmutable should not be called from protobuf gencode. If you are seeing this message, your gencode is vulnerable to a denial of service attack. You should regenerate your code using protobuf 25.6 or later. Use the latest version that meets your needs. However, if you understand the risks and wish to continue with vulnerable gencode, you can set the system property `-Dcom.google.protobuf.use_unsafe_pre22_gencode` on the command line to silence this warning. You also can set `-Dcom.google.protobuf.error_on_unsafe_pre22_gencode` to throw an error instead. See security vulnerability: https://github.com/protocolbuffers/protobuf/security/advisories/GHSA-h4h5-3hr4-j3g2
+PASS #0: SanyParser                                               I@00:03:15.101
+[TLC] Running TLC model checker...
+
+TLC2 Version 2026.12.02.190316
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 57 and seed 4875980590052490451 with 4 workers on 14 cores with 8192MB heap and 64MB offheap memory [pid: 41964] (Mac OS X 26.7 aarch64, Homebrew 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/witnessesKeepNewestMemberDrop.tla (file:/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/witnessesKeepNewestMemberDrop.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/Integers.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/Sequences.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/FiniteSets.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/TLC.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/Apalache.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Apalache.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/Variants.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Variants.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/_TLCTrace.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/Naturals.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/tlc-12566404743464866415/TLCExt.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Apalache
+Semantic processing of module Variants
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module witnessesKeepNewestMemberDrop
+Linting of module Apalache
+Linting of module Variants
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module witnessesKeepNewestMemberDrop
+Starting... (2026-12-03 00:03:16)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-03 00:03:16.
+Progress(13) at 2026-12-03 00:03:19: 1,349,136 states generated (1,349,136 s/min), 182,401 distinct states found (182,401 ds/min), 102,698 states left on queue.
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 0],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 1,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 2: <witnessesKeepNewestMemberDrop_sessions_Dial("A") line 270, col 3 to line 316, col 7 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 0],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 2,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 3: <witnessesKeepNewestMemberDrop_sessions_Dial("B") line 270, col 3 to line 316, col 7 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 0],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 2],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 4: <witnessesKeepNewestMemberDrop_sessions_ServeHello("A",2) line 331, col 3 to line 411, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 0],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 2],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 5: <witnessesKeepNewestMemberDrop_sessions_FinishDial("B",2) line 1417, col 3 to line 1509, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 2],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 6: <witnessesKeepNewestMemberDrop_sessions_Disconnect("B") line 1117, col 3 to line 1195, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 1],
+  newest |-> [A |-> 0, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 7: <witnessesKeepNewestMemberDrop_sessions_ServeHello("B",1) line 331, col 3 to line 411, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 1],
+  newest |-> [A |-> 0, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 0, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 8: <witnessesKeepNewestMemberDrop_sessions_FinishDial("A",1) line 1417, col 3 to line 1509, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 1, B |-> 1],
+  newest |-> [A |-> 1, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 1, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 1, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 9: <witnessesKeepNewestMemberDrop_sessions_Dial("B") line 270, col 3 to line 316, col 7 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 1, B |-> 1],
+  newest |-> [A |-> 1, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 1, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 1, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 3],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 1,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 10: <witnessesKeepNewestMemberDrop_sessions_ServeHello("A",3) line 331, col 3 to line 411, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 1, B |-> 1],
+  newest |-> [A |-> 1, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 1, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 1, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 3],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 1,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "dialing",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 11: <witnessesKeepNewestMemberDrop_sessions_ServeInstall("A",3) line 1285, col 3 to line 1402, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 1, B |-> 1],
+  newest |-> [A |-> 1, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 1, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 1, B |-> 0],
+  inb |-> [A |-> 3, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 3],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 1,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "open",
+              dlr |-> "dialing",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 12: <witnessesKeepNewestMemberDrop_sessions_ServeInstall("B",1) line 1285, col 3 to line 1402, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 1, B |-> 1],
+  newest |-> [A |-> 1, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 1, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 1, B |-> 0],
+  inb |-> [A |-> 3, B |-> 1],
+  dialing |-> [A |-> 0, B |-> 3],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "open",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 1,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "open",
+              dlr |-> "dialing",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 13: <witnessesKeepNewestMemberDrop_sessions_FinishDial("B",3) line 1417, col 3 to line 1509, col 8 of module witnessesKeepNewestMemberDrop>
+witnessesKeepNewestMemberDrop_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 1, B |-> 1],
+  newest |-> [A |-> 1, B |-> 1],
+  hellos |-> [A |-> 0, B |-> 0],
+  lift |-> [A |-> 0, B |-> 0],
+  met |-> [A |-> 1, B |-> 1],
+  lifted |-> [A |-> FALSE, B |-> FALSE],
+  out |-> [A |-> 1, B |-> 3],
+  inb |-> [A |-> 3, B |-> 1],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              seq |-> 0,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "open",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              seq |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 1,
+              hello |-> 1,
+              seq |-> 0,
+              srv |-> "open",
+              dlr |-> "open",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+5375468 states generated, 642003 distinct states found, 330284 states left on queue.
+The depth of the complete state graph search is 14.
+Finished in 10s at (2026-12-03 00:03:26)
+Trace exploration spec path: /var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-aRqOXu/witnessesKeepNewestMemberDrop_TTrace_1796238196.tla
+
+[violation] Found an issue (10802ms).
+error: found a counterexample
+exit=1 wall=21s workers=4
