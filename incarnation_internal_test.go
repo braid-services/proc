@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // helloStream reports the Hello it sends.
@@ -21,7 +21,7 @@ type helloStream struct {
 	hello chan struct{}
 }
 
-func (h helloStream) Send(*grpcprocv1.Frame) error {
+func (h helloStream) Send(*procv1.Frame) error {
 	close(h.hello)
 	return nil
 }
@@ -42,7 +42,7 @@ func TestDialRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 		<-e.h.entered
 		e.n.memberEvent(MemberEvent{Member: Member{Name: "b", Incarnation: 3}, Up: true})
 		close(e.h.release)
-		if err := <-admitted; err == nil || err.Error() != "grpcproc: b#2 is an old incarnation: a has seen b#3" {
+		if err := <-admitted; err == nil || err.Error() != "proc: b#2 is an old incarnation: a has seen b#3" {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -58,7 +58,7 @@ func TestLinkRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 		go func() { e.n.Disconnect("b"); close(disconnected) }()
 		<-e.h.entered
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "b", mdIncarnation, "3", mdVersion, strconv.Itoa(protoVersion)))
-		fs := helloStream{&fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *grpcprocv1.Frame)}, make(chan struct{})}
+		fs := helloStream{&fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}, make(chan struct{})}
 		served := make(chan error, 1)
 		go func() { served <- e.n.serveLink(fs) }()
 		<-fs.hello

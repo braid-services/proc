@@ -8,4 +8,4 @@ plugins:
     out: .
     opt: module=braid.services/proc
     types:
-      - grpcproc.v1.Node
+      - braid.proc.v1.Node

@@ -26,7 +26,7 @@ func TestSubscribe(t *testing.T) {
 			t.Fatalf("%+v", ev)
 		}
 		_ = a.SendTo(t.Context(), e.PID(), &testpb.Pong{})
-		if ev := nextEvent(t, events, proc.EventDeadLetter); ev.To != e.PID() || ev.Type != "grpcproc.test.v1.Pong" || ev.Reason != proc.ReasonType {
+		if ev := nextEvent(t, events, proc.EventDeadLetter); ev.To != e.PID() || ev.Type != "braid.proc.test.v1.Pong" || ev.Reason != proc.ReasonType {
 			t.Fatalf("%+v", ev)
 		}
 		_ = e.Send(t.Context(), a, &testpb.Ping{N: -100})

@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc/internal/testpb"
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // A peer is another program, and may send anything: whatever frame it
@@ -108,34 +108,34 @@ func body(m proto.Message) (string, []byte) {
 
 // fuzzSeeds are frames a peer could send, one per kind of envelope, aimed
 // at what fuzzNode has, and a few that are wrong on purpose.
-func fuzzSeeds() []*grpcprocv1.Frame {
+func fuzzSeeds() []*procv1.Frame {
 	pingType, ping := body(&testpb.Ping{N: 1})
 	pongType, pong := body(&testpb.Pong{N: 2})
-	env := func(kind grpcprocv1.Kind, toID uint64, name string, ref uint64) *grpcprocv1.Envelope {
-		return &grpcprocv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: toID, ToName: name, Ref: ref}
+	env := func(kind procv1.Kind, toID uint64, name string, ref uint64) *procv1.Envelope {
+		return &procv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: toID, ToName: name, Ref: ref}
 	}
-	with := func(e *grpcprocv1.Envelope, typ string, b []byte) *grpcprocv1.Envelope {
+	with := func(e *procv1.Envelope, typ string, b []byte) *procv1.Envelope {
 		e.BodyType, e.Body = typ, b
 		return e
 	}
-	frame := func(envs ...*grpcprocv1.Envelope) *grpcprocv1.Frame { return &grpcprocv1.Frame{Envelopes: envs} }
-	return []*grpcprocv1.Frame{
-		frame(with(env(grpcprocv1.Kind_KIND_SEND, 0, "echo", 0), pingType, ping)),
-		frame(with(env(grpcprocv1.Kind_KIND_SEND, 1, "", 0), pongType, pong)),
-		frame(with(env(grpcprocv1.Kind_KIND_SEND, 2, "", 0), pongType, pong)),
-		frame(with(env(grpcprocv1.Kind_KIND_CALL, 0, "echo", 11), pingType, ping)),
-		frame(with(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}, pingType, ping)),
-		frame(with(env(grpcprocv1.Kind_KIND_CALL, 9, "", 13), "no.such.Type", []byte{1})),
-		frame(with(env(grpcprocv1.Kind_KIND_REPLY, 0, "", 1), pongType, pong)),
-		frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 2, Status: grpcprocv1.Status_STATUS_ERROR, Reason: "boom"}),
-		frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 3, Status: grpcprocv1.Status_STATUS_TYPE}),
-		frame(env(grpcprocv1.Kind_KIND_MONITOR, 1, "", 21), env(grpcprocv1.Kind_KIND_DEMONITOR, 1, "", 21)),
-		frame(env(grpcprocv1.Kind_KIND_MONITOR, 0, "sink", 22), env(grpcprocv1.Kind_KIND_EXIT, 0, "sink", 0)),
-		frame(env(grpcprocv1.Kind_KIND_MONITOR, 99, "", 23)),
-		frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 2, Ref: 1, Reason: "normal"}),
-		frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_EXIT, ToIncarnation: 1, ToId: 1, Reason: "fuzz"}),
-		frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_HELLO, Hello: &grpcprocv1.Hello{Node: "b", Incarnation: 1, Version: protoVersion}}),
-		frame(&grpcprocv1.Envelope{Kind: 99}, &grpcprocv1.Envelope{}),
+	frame := func(envs ...*procv1.Envelope) *procv1.Frame { return &procv1.Frame{Envelopes: envs} }
+	return []*procv1.Frame{
+		frame(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, ping)),
+		frame(with(env(procv1.Kind_KIND_SEND, 1, "", 0), pongType, pong)),
+		frame(with(env(procv1.Kind_KIND_SEND, 2, "", 0), pongType, pong)),
+		frame(with(env(procv1.Kind_KIND_CALL, 0, "echo", 11), pingType, ping)),
+		frame(with(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}, pingType, ping)),
+		frame(with(env(procv1.Kind_KIND_CALL, 9, "", 13), "no.such.Type", []byte{1})),
+		frame(with(env(procv1.Kind_KIND_REPLY, 0, "", 1), pongType, pong)),
+		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 2, Status: procv1.Status_STATUS_ERROR, Reason: "boom"}),
+		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 3, Status: procv1.Status_STATUS_TYPE}),
+		frame(env(procv1.Kind_KIND_MONITOR, 1, "", 21), env(procv1.Kind_KIND_DEMONITOR, 1, "", 21)),
+		frame(env(procv1.Kind_KIND_MONITOR, 0, "sink", 22), env(procv1.Kind_KIND_EXIT, 0, "sink", 0)),
+		frame(env(procv1.Kind_KIND_MONITOR, 99, "", 23)),
+		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 2, Ref: 1, Reason: "normal"}),
+		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_EXIT, ToIncarnation: 1, ToId: 1, Reason: "fuzz"}),
+		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: protoVersion}}),
+		frame(&procv1.Envelope{Kind: 99}, &procv1.Envelope{}),
 	}
 }
 
@@ -148,7 +148,7 @@ func FuzzDispatch(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		var fr grpcprocv1.Frame
+		var fr procv1.Frame
 		if proto.Unmarshal(data, &fr) != nil {
 			return // not a frame: the stream's decoder refuses it before dispatch
 		}
@@ -179,9 +179,9 @@ func FuzzDispatch(f *testing.F) {
 
 // answeredEmpty reports whether fr holds an OK reply with no body for ref:
 // a call may be answered with nothing, and its caller then gets nil.
-func answeredEmpty(fr *grpcprocv1.Frame, ref uint64) bool {
+func answeredEmpty(fr *procv1.Frame, ref uint64) bool {
 	for _, env := range fr.GetEnvelopes() {
-		if env.GetKind() == grpcprocv1.Kind_KIND_REPLY && env.GetRef() == ref && env.GetBodyType() == "" {
+		if env.GetKind() == procv1.Kind_KIND_REPLY && env.GetRef() == ref && env.GetBodyType() == "" {
 			return true
 		}
 	}
@@ -200,7 +200,7 @@ func FuzzServeLink(f *testing.F) {
 	f.Add("a", "1", strconv.Itoa(protoVersion), []byte{}, false)
 	f.Add("b", "x", "2", []byte{0xff}, true)
 	f.Fuzz(func(t *testing.T, name, incarnation, version string, data []byte, cancelStream bool) {
-		var fr grpcprocv1.Frame
+		var fr procv1.Frame
 		if proto.Unmarshal(data, &fr) != nil {
 			return
 		}
@@ -222,7 +222,7 @@ func FuzzServeLink(f *testing.F) {
 			ctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(context.Background(),
 				mdNode, name, mdIncarnation, incarnation, mdVersion, version))
 			defer cancel()
-			stream, err := grpcprocv1.NewNodeClient(cc).Link(ctx)
+			stream, err := procv1.NewNodeClient(cc).Link(ctx)
 			if err != nil {
 				// gRPC would not send it: header values of non-printable
 				// bytes, say. It never reaches a node that runs gRPC either.

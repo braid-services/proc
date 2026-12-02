@@ -23,7 +23,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc/internal/testpb"
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 func TestLostStaleAndSendClosed(t *testing.T) {
@@ -64,12 +64,12 @@ func TestLinkHandlerBranches(t *testing.T) {
 		n := newTestNode(t, "a")
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "b", mdIncarnation, "2", mdVersion, strconv.Itoa(protoVersion)))
 		// Hello cannot be sent.
-		fs := &fakeStream{ctx: ctx, sendErr: io.ErrClosedPipe, recv: make(chan *grpcprocv1.Frame)}
+		fs := &fakeStream{ctx: ctx, sendErr: io.ErrClosedPipe, recv: make(chan *procv1.Frame)}
 		if err := n.serveLink(fs); !errors.Is(err, io.ErrClosedPipe) {
 			t.Fatalf("%v", err)
 		}
 		// Closed from this side while the peer is still sending.
-		fs = &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *grpcprocv1.Frame)}
+		fs = &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}
 		done := make(chan error, 1)
 		go func() { done <- n.serveLink(fs) }()
 		time.Sleep(20 * time.Millisecond)
@@ -82,7 +82,7 @@ func TestLinkHandlerBranches(t *testing.T) {
 		fs.end()
 		// A node that has stopped refuses links.
 		_ = n.Stop(context.Background())
-		fs = &fakeStream{ctx: ctx, recv: make(chan *grpcprocv1.Frame)}
+		fs = &fakeStream{ctx: ctx, recv: make(chan *procv1.Frame)}
 		if err := n.serveLink(fs); err == nil {
 			t.Fatal("link after stop")
 		}
@@ -93,14 +93,14 @@ func TestRecvGoroutineStopsWhenClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "b", mdIncarnation, "2", mdVersion, strconv.Itoa(protoVersion)))
-		fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *grpcprocv1.Frame)}
+		fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}
 		done := make(chan error, 1)
 		go func() { done <- n.serveLink(fs) }()
 		time.Sleep(20 * time.Millisecond)
 		n.Disconnect("b")
 		<-done //nolint:errcheck // how the link ended is not what this test checks
 		// The handler is gone; an envelope arriving now finds nobody to hand it to.
-		fs.recv <- &grpcprocv1.Frame{}
+		fs.recv <- &procv1.Frame{}
 		fs.end()
 	})
 }
@@ -111,7 +111,7 @@ func TestNoDispatchAfterClose(t *testing.T) {
 		n := newTestNode(t, "a")
 		l := &inLink{peer: NodeID{Name: "b"}, done: make(chan struct{})}
 		l.close()
-		if l.deliver(n, &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{{}}}) {
+		if l.deliver(n, &procv1.Frame{Envelopes: []*procv1.Envelope{{}}}) {
 			t.Fatal("dispatched after close")
 		}
 	})
@@ -143,8 +143,8 @@ func TestOutboundWriteFailure(t *testing.T) {
 			n.pendingMu.Unlock()
 			// The first call fills a frame on its own, so the second waits for
 			// the next.
-			_ = l.send(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_CALL, Ref: 9, Body: make([]byte, 2*maxFrame)})
-			_ = l.send(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_CALL, Ref: 10})
+			_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, Ref: 9, Body: make([]byte, 2*maxFrame)})
+			_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, Ref: 10})
 			go l.writeLoop()
 			<-entered
 			if q := l.info().Queued; q != 2 {
@@ -181,7 +181,7 @@ func TestOutboundWriteFailure(t *testing.T) {
 func TestFinishArms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mk := func() *outLink {
-			return &outLink{peer: NodeID{Name: "b"}, q: newQueue[*grpcprocv1.Envelope](false), done: make(chan struct{}),
+			return &outLink{peer: NodeID{Name: "b"}, q: newQueue[*procv1.Envelope](false), done: make(chan struct{}),
 				cancel: func() {}}
 		}
 		// Caller's ctx expires before the peer ends the stream.
@@ -208,7 +208,7 @@ func TestFinishArms(t *testing.T) {
 func TestOutboundLostWhileInboundAlive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		out := &outLink{peer: NodeID{Name: "b"}, q: newQueue[*grpcprocv1.Envelope](false), done: make(chan struct{}),
+		out := &outLink{peer: NodeID{Name: "b"}, q: newQueue[*procv1.Envelope](false), done: make(chan struct{}),
 			cancel: func() {}}
 		out.once.Do(func() {})
 		in := &inLink{peer: NodeID{Name: "b"}, done: make(chan struct{})}
@@ -245,13 +245,13 @@ func TestLostEnvelopes(t *testing.T) {
 		n.pendingMu.Unlock()
 		events := n.Subscribe(t.Context(), 8)
 		l := testOutLink(t, n, NodeID{Name: "b"})
-		send := wire(grpcprocv1.Kind_KIND_SEND, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b", Incarnation: 2, ID: 4}, "")
-		if err := encodeBody(send, &grpcprocv1.Hello{Node: "x"}); err != nil {
+		send := wire(procv1.Kind_KIND_SEND, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b", Incarnation: 2, ID: 4}, "")
+		if err := encodeBody(send, &procv1.Hello{Node: "x"}); err != nil {
 			t.Fatal(err)
 		}
-		call := wire(grpcprocv1.Kind_KIND_CALL, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b"}, "stock")
+		call := wire(procv1.Kind_KIND_CALL, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b"}, "stock")
 		call.Ref = 7
-		for _, env := range []*grpcprocv1.Envelope{send, call, wire(grpcprocv1.Kind_KIND_MONITOR, PID{}, PID{}, "")} {
+		for _, env := range []*procv1.Envelope{send, call, wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, "")} {
 			_ = l.send(env)
 		}
 		if q := l.info().Queued; q != 3 {
@@ -267,7 +267,7 @@ func TestLostEnvelopes(t *testing.T) {
 		}
 		e := <-events
 		if e.Kind != EventDeadLetter || e.Reason != ReasonNoConnection || e.From != (PID{Node: "a", Incarnation: 1, ID: 3}) ||
-			e.To != (PID{Node: "b", Incarnation: 2, ID: 4}) || e.Type != "grpcproc.v1.Hello" {
+			e.To != (PID{Node: "b", Incarnation: 2, ID: 4}) || e.Type != "braid.proc.v1.Hello" {
 			t.Fatalf("%+v", e)
 		}
 		// A call already ended is left alone.
@@ -286,7 +286,7 @@ func TestLinkBound(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = n.Stop(context.Background()) })
 		l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 2})
-		type ping = grpcprocv1.Hello
+		type ping = procv1.Hello
 		from, to := PID{Node: "a", Incarnation: 1, ID: 1}, PID{Node: "b", Incarnation: 2, ID: 1}
 		peer := Addr[*ping]{pid: to}
 		for range 2 {
@@ -306,7 +306,7 @@ func TestLinkBound(t *testing.T) {
 		busy("a call", err)
 
 		for _, err := range []error{
-			n.reply(from, to, 1, answerTo{}, &ping{}, grpcprocv1.Status_STATUS_OK, "", false),
+			n.reply(from, to, 1, answerTo{}, &ping{}, procv1.Status_STATUS_OK, "", false),
 			n.down(from, to, 2, ReasonNormal, nil, false),
 			n.monitor(from, to, 3, l),
 			n.demonitor(from, to, 3),
@@ -334,31 +334,31 @@ func TestLinkBound(t *testing.T) {
 
 func TestFrameSplitting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		env := func(body, md int) *grpcprocv1.Envelope {
-			e := &grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_SEND, Body: make([]byte, body)}
+		env := func(body, md int) *procv1.Envelope {
+			e := &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, Body: make([]byte, body)}
 			if md > 0 {
 				e.Metadata = map[string]string{"k": string(make([]byte, md))}
 			}
 			return e
 		}
-		size := func(e *grpcprocv1.Envelope) int { return proto.Size(e) + frameOverhead }
+		size := func(e *procv1.Envelope) int { return proto.Size(e) + frameOverhead }
 		// Small envelopes all fit; their bodies are counted.
-		if n, body := frameOf([]*grpcprocv1.Envelope{env(10, 0), env(20, 5), {Kind: grpcprocv1.Kind_KIND_MONITOR}}, maxFrame); n != 3 || body != 30 {
+		if n, body := frameOf([]*procv1.Envelope{env(10, 0), env(20, 5), {Kind: procv1.Kind_KIND_MONITOR}}, maxFrame); n != 3 || body != 30 {
 			t.Fatalf("%d %d", n, body)
 		}
 		// A frame stops before it would pass its budget, metadata included.
 		e := env(1000, 0)
-		if n, _ := frameOf([]*grpcprocv1.Envelope{e, e, e}, 2*size(e)); n != 2 {
+		if n, _ := frameOf([]*procv1.Envelope{e, e, e}, 2*size(e)); n != 2 {
 			t.Fatalf("split at %d", n)
 		}
-		if n, _ := frameOf([]*grpcprocv1.Envelope{e, env(10, 1000)}, size(e)+500); n != 1 {
+		if n, _ := frameOf([]*procv1.Envelope{e, env(10, 1000)}, size(e)+500); n != 1 {
 			t.Fatalf("metadata ignored: %d", n)
 		}
 		// An envelope larger than a frame still goes, alone.
-		if n, body := frameOf([]*grpcprocv1.Envelope{env(2*maxFrame, 0), env(1, 0)}, maxFrame); n != 1 || body != 2*maxFrame {
+		if n, body := frameOf([]*procv1.Envelope{env(2*maxFrame, 0), env(1, 0)}, maxFrame); n != 1 || body != 2*maxFrame {
 			t.Fatalf("%d %d", n, body)
 		}
-		if bodySize(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_REPLY, Body: []byte("ab")}) != 2 {
+		if bodySize(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Body: []byte("ab")}) != 2 {
 			t.Fatal("reply body not counted")
 		}
 	})
@@ -638,7 +638,7 @@ func TestPeerTextThatCannotTravel(t *testing.T) {
 			t.Fatal("dialed a name that is not UTF-8")
 		}
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "\xff", mdIncarnation, "2", mdVersion, strconv.Itoa(protoVersion)))
-		if err := n.serveLink(&fakeStream{ctx: ctx, recv: make(chan *grpcprocv1.Frame)}); status.Code(err) != codes.InvalidArgument {
+		if err := n.serveLink(&fakeStream{ctx: ctx, recv: make(chan *procv1.Frame)}); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("link from a name that is not UTF-8: %v", err)
 		}
 		if _, err := n.getOut(t.Context(), "b"); err == nil {

@@ -26,7 +26,7 @@ The package: `node.go` (`Config`, `Node`, `NewNode`, `Start`, `Stop`,
 mailbox and link queue), `admit.go` (`Policy`, `Export`), `names.go` (global
 names), `hooks.go`, `events.go`, `info.go` (the inspection types, the pprof
 label keys). `proctest` runs clusters over bufconn; `internal/testpb` holds the
-tests' messages; `proto/grpcproc/v1` is the wire.
+tests' messages; `proto/braid/proc/v1` is the wire.
 
 ## Working rules
 
@@ -43,8 +43,7 @@ tests' messages; `proto/grpcproc/v1` is the wire.
   this one defines.
 - **Names on the wire say `braid`, names seen from Go say `proc`** (D5, D9):
   the proto package `braid.proc.v1` and the `braid-*` metadata keys; error
-  prefixes `proc: ` and pprof label keys `proc.*`. Until Phase 1's second
-  commit, the imported code still says `grpcproc`.
+  prefixes `proc: ` and pprof label keys `proc.*`.
 - **Comments are short.** State what the code does or which invariant it
   carries, in one line where possible. Do not narrate the change, justify the
   edit, compare with the previous version, or record history: the deep
@@ -112,7 +111,7 @@ is dispatched after its `Down{noconnection}`.
 
 **Sessions are counted on both ends.** `Node.epochs` counts, per peer, the
 sessions with it that ended. The dialer sends its count in metadata
-(`grpcproc-session`); the server answers in its `Hello` with the larger of
+(`braid-session`); the server answers in its `Hello` with the larger of
 its own and the dialer's, its own taken as 0 for an incarnation it has not
 met before. A node hearing a larger count than its own ends the session it
 thought was current and *takes* the count, without counting one more, so

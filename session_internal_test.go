@@ -10,16 +10,16 @@ import (
 
 	"google.golang.org/grpc/metadata"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // sessionStream hands over the Hello the server sends.
 type sessionStream struct {
 	*fakeStream
-	hello chan *grpcprocv1.Hello
+	hello chan *procv1.Hello
 }
 
-func (s sessionStream) Send(f *grpcprocv1.Frame) error {
+func (s sessionStream) Send(f *procv1.Frame) error {
 	s.hello <- f.GetEnvelopes()[0].GetHello()
 	return nil
 }
@@ -42,7 +42,7 @@ func TestLinkFromAPeerThatEndedItsSession(t *testing.T) {
 
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(
 			mdNode, "b", mdIncarnation, "2", mdVersion, strconv.Itoa(protoVersion), mdSession, "3"))
-		fs := sessionStream{&fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *grpcprocv1.Frame)}, make(chan *grpcprocv1.Hello, 1)}
+		fs := sessionStream{&fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}, make(chan *procv1.Hello, 1)}
 		served := make(chan error, 1)
 		go func() { served <- n.serveLink(fs) }()
 		if h := <-fs.hello; h.GetSession() != 3 {

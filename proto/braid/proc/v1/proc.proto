@@ -1,16 +1,16 @@
-// grpcproc.v1 is the wire protocol between grpcproc nodes. One stream per
+// braid.proc.v1 is the wire protocol between proc nodes. One stream per
 // (sender node -> receiver node) direction carries every interaction between
 // the two, in order: messages, calls, replies, monitors and down notifications.
 syntax = "proto3";
 
-package grpcproc.v1;
+package braid.proc.v1;
 
-option go_package = "braid.services/proc/proto/grpcproc/v1;grpcprocv1";
+option go_package = "braid.services/proc/proto/braid/proc/v1;procv1";
 
 // Node is registered by a node on the application's gRPC server.
 service Node {
   // Link is opened by the sending node. The client sends its identity in the
-  // request metadata (grpcproc-node, grpcproc-incarnation, grpcproc-version); the
+  // request metadata (braid-node, braid-incarnation, braid-version); the
   // server answers with one Frame holding a Hello and then only reads.
   // Application envelopes flow client -> server only.
   rpc Link(stream Frame) returns (stream Frame);
@@ -61,7 +61,7 @@ message Envelope {
   // left rather than a deadline, so that clocks need not agree.
   int64 timeout_nanos = 13;
   // Propagated context: trace headers, tenant. Never interpreted by
-  // grpcproc itself.
+  // proc itself.
   map<string, string> metadata = 15;
   // A call's: its caller watches, monitors or is linked to, the process the
   // callee places the watch on, under the call's ref. The callee places it

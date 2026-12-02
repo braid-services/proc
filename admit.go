@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // AdmitAll is a Config.Admit that admits every peer, with no Policy: for a
@@ -18,7 +18,7 @@ import (
 // such a peer may claim any node name and exit any process.
 func AdmitAll(context.Context, NodeID) (Policy, error) { return nil, nil }
 
-var errNoCertificate = errors.New("grpcproc: no verified client certificate")
+var errNoCertificate = errors.New("proc: no verified client certificate")
 
 // AdmitTLS is a Config.Admit that admits a peer whose verified TLS client
 // certificate names the node it claims to be, and judges it by pol, nil for
@@ -43,7 +43,7 @@ func AdmitTLS(pol Policy) func(ctx context.Context, peer NodeID) (Policy, error)
 		}
 		cert, ip := info.State.VerifiedChains[0][0], net.ParseIP(id.Name)
 		if !slices.Contains(cert.DNSNames, id.Name) && (ip == nil || !slices.ContainsFunc(cert.IPAddresses, ip.Equal)) {
-			return nil, fmt.Errorf("grpcproc: the certificate does not name node %q", id.Name)
+			return nil, fmt.Errorf("proc: the certificate does not name node %q", id.Name)
 		}
 		return pol, nil
 	}
@@ -106,15 +106,15 @@ func Export(names ...string) Policy {
 
 // opOf is the request an envelope of kind makes, or 0 for one a Policy does
 // not judge.
-func opOf(kind grpcprocv1.Kind) Op {
+func opOf(kind procv1.Kind) Op {
 	switch kind {
-	case grpcprocv1.Kind_KIND_SEND:
+	case procv1.Kind_KIND_SEND:
 		return OpSend
-	case grpcprocv1.Kind_KIND_CALL:
+	case procv1.Kind_KIND_CALL:
 		return OpCall
-	case grpcprocv1.Kind_KIND_MONITOR:
+	case procv1.Kind_KIND_MONITOR:
 		return OpMonitor
-	case grpcprocv1.Kind_KIND_EXIT:
+	case procv1.Kind_KIND_EXIT:
 		return OpExit
 	}
 	return 0

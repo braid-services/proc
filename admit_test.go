@@ -14,7 +14,7 @@ import (
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // admitted is a cluster of a and b in which b admits a's link with pol.
@@ -208,7 +208,7 @@ func TestDialOptionsFor(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = cc.Close() }()
-		if _, err := grpcprocv1.NewNodeClient(cc).Link(ctx(t)); err == nil || !strings.Contains(err.Error(), "b's own dialer") {
+		if _, err := procv1.NewNodeClient(cc).Link(ctx(t)); err == nil || !strings.Contains(err.Error(), "b's own dialer") {
 			t.Fatalf("Dial to b: %v", err)
 		}
 	})

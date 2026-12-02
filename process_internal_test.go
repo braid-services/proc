@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // A link's Down that arrives after Unlink took the link is dropped; Link
@@ -100,7 +100,7 @@ func TestDemonitorSendsOneEnvelope(t *testing.T) {
 		l := queuedLink(t, n, NodeID{Name: "b"})
 		targets := []Target{PID{Node: "b", Incarnation: 1, ID: 5}, Name{Node: "b", Name: "x"}}
 		done := make(chan struct{})
-		if _, err := n.Spawn(func(p *Process[*grpcprocv1.Hello]) error {
+		if _, err := n.Spawn(func(p *Process[*procv1.Hello]) error {
 			for _, target := range targets {
 				p.Demonitor(p.Monitor(target))
 			}
@@ -116,7 +116,7 @@ func TestDemonitorSendsOneEnvelope(t *testing.T) {
 		}
 		for i, target := range targets {
 			m, d := sent[2*i], sent[2*i+1]
-			if m.GetKind() != grpcprocv1.Kind_KIND_MONITOR || d.GetKind() != grpcprocv1.Kind_KIND_DEMONITOR ||
+			if m.GetKind() != procv1.Kind_KIND_MONITOR || d.GetKind() != procv1.Kind_KIND_DEMONITOR ||
 				d.GetToIncarnation() != m.GetToIncarnation() || d.GetToId() != m.GetToId() ||
 				d.GetToName() != m.GetToName() || d.GetRef() != m.GetRef() {
 				t.Errorf("%v: monitor %v, demonitor %v", target, m, d)

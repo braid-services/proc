@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strconv"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // PID identifies a process anywhere in the cluster. It is a plain comparable
@@ -28,17 +28,17 @@ func (p PID) String() string {
 // IsZero reports whether p is the zero PID.
 func (p PID) IsZero() bool { return p == PID{} }
 
-// Proto returns p as a grpcproc.v1.PID, for a PID that travels inside an
+// Proto returns p as a braid.proc.v1.PID, for a PID that travels inside an
 // application's own messages; nil for the zero PID.
-func (p PID) Proto() *grpcprocv1.PID {
+func (p PID) Proto() *procv1.PID {
 	if p.IsZero() {
 		return nil
 	}
-	return &grpcprocv1.PID{Node: p.Node, Incarnation: p.Incarnation, Id: p.ID}
+	return &procv1.PID{Node: p.Node, Incarnation: p.Incarnation, Id: p.ID}
 }
 
-// PIDFromProto returns the PID a grpcproc.v1.PID holds: the zero PID for nil.
-func PIDFromProto(p *grpcprocv1.PID) PID {
+// PIDFromProto returns the PID a braid.proc.v1.PID holds: the zero PID for nil.
+func PIDFromProto(p *procv1.PID) PID {
 	return PID{Node: p.GetNode(), Incarnation: p.GetIncarnation(), ID: p.GetId()}
 }
 
@@ -93,11 +93,11 @@ type Exited struct {
 	Reason string
 }
 
-// Metadata is propagated with every message, unchanged by grpcproc: trace
+// Metadata is propagated with every message, unchanged by proc: trace
 // context, tenant, anything the application's interceptors would carry.
 type Metadata map[string]string
 
-// Exit reasons used by grpcproc itself. Applications use any string.
+// Exit reasons used by proc itself. Applications use any string.
 const (
 	ReasonNormal       = "normal"
 	ReasonNoProc       = "noproc"
@@ -113,22 +113,22 @@ const (
 )
 
 var (
-	ErrNoProc       = errors.New("grpcproc: no such process")
-	ErrNoConnection = errors.New("grpcproc: no connection to node")
-	ErrLinkBusy     = errors.New("grpcproc: link queue full")   // see Config.MaxQueued
-	ErrMailboxFull  = errors.New("grpcproc: mailbox full")      // see WithMailboxLimit
-	ErrTooLarge     = errors.New("grpcproc: message too large") // see Config.MaxMessageSize
-	ErrNameTaken    = errors.New("grpcproc: name already registered")
-	ErrNotLocal     = errors.New("grpcproc: pid does not belong to this node")
-	ErrNodeStopped  = errors.New("grpcproc: node stopped")
-	ErrNotCall      = errors.New("grpcproc: message is not a call")
-	ErrType         = errors.New("grpcproc: process does not accept this message type")
-	ErrNoQuery      = errors.New("grpcproc: process answers no queries") // see WithQuery
+	ErrNoProc       = errors.New("proc: no such process")
+	ErrNoConnection = errors.New("proc: no connection to node")
+	ErrLinkBusy     = errors.New("proc: link queue full")   // see Config.MaxQueued
+	ErrMailboxFull  = errors.New("proc: mailbox full")      // see WithMailboxLimit
+	ErrTooLarge     = errors.New("proc: message too large") // see Config.MaxMessageSize
+	ErrNameTaken    = errors.New("proc: name already registered")
+	ErrNotLocal     = errors.New("proc: pid does not belong to this node")
+	ErrNodeStopped  = errors.New("proc: node stopped")
+	ErrNotCall      = errors.New("proc: message is not a call")
+	ErrType         = errors.New("proc: process does not accept this message type")
+	ErrNoQuery      = errors.New("proc: process answers no queries") // see WithQuery
 )
 
 // RemoteError is the error a Call handler returned, carried back to the
 // caller. Only its text crosses the wire, so errors.Is matches it by its
-// text: a handler that answers with a sentinel error, one of grpcproc's or
+// text: a handler that answers with a sentinel error, one of proc's or
 // its own, gives the caller an error that is that sentinel to errors.Is.
 type RemoteError struct{ Msg string }
 
@@ -141,7 +141,7 @@ func (e *RemoteError) Is(target error) bool { return e.Msg == target.Error() }
 // or a process it is linked to exited.
 type ExitError struct{ Reason string }
 
-func (e *ExitError) Error() string { return "grpcproc: exit: " + e.Reason }
+func (e *ExitError) Error() string { return "proc: exit: " + e.Reason }
 
 func exitReasonOf(ctx context.Context) (string, bool) {
 	if ee, ok := errors.AsType[*ExitError](context.Cause(ctx)); ok {
@@ -163,7 +163,7 @@ type LinkError struct {
 	Unsent bool
 }
 
-func (e *LinkError) Error() string { return fmt.Sprintf("grpcproc: link to %s: %v", e.Peer, e.Err) }
+func (e *LinkError) Error() string { return fmt.Sprintf("proc: link to %s: %v", e.Peer, e.Err) }
 func (e *LinkError) Unwrap() error { return e.Err }
 
 // Is reports true for ErrNoConnection: every link failure is one, a full

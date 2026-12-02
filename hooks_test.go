@@ -165,7 +165,7 @@ func TestDoneReportsOutcomes(t *testing.T) {
 		recv(t, ch)
 		time.Sleep(20 * time.Millisecond)
 		ev := strings.Join(tr.Events(), "\n")
-		for _, want := range []string{"err=negative: -1", "err=grpcproc: link to nowhere", "err=boom"} {
+		for _, want := range []string{"err=negative: -1", "err=proc: link to nowhere", "err=boom"} {
 			if !strings.Contains(ev, want) {
 				t.Errorf("missing %q in\n%s", want, ev)
 			}

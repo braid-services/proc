@@ -131,21 +131,21 @@ func TestProfileLabels(t *testing.T) {
 		return writer != nil && reader != nil
 	})
 	for _, r := range append(writer, reader...) {
-		if strings.Contains(r.labels, "grpcproc.") {
+		if strings.Contains(r.labels, `"proc.`) {
 			t.Errorf("a link's goroutine has labels %s:\n%s", r.labels, r.stack)
 		}
 	}
 }
 
 // unlabelledWhere fails t unless the goroutines whose stacks hold frame
-// carry no grpcproc labels, and there is one.
+// carry no proc labels, and there is one.
 func unlabelledWhere(t *testing.T, frame string) {
 	t.Helper()
 	found := false
 	for _, r := range goroutines(t) {
 		if strings.Contains(r.stack, frame) {
 			found = true
-			if strings.Contains(r.labels, "grpcproc.") {
+			if strings.Contains(r.labels, `"proc.`) {
 				t.Errorf("labels %s:\n%s", r.labels, r.stack)
 			}
 		}

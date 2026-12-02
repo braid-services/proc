@@ -17,7 +17,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // item is what sits in a mailbox: a message, a call, a Down or an Exited.
@@ -251,12 +251,12 @@ func (h *heldCall) check(n *Node) error {
 }
 
 var (
-	errNoParent      = errors.New("grpcproc: LinkParent and LinkChild need a parent: spawn with Process.Spawn")
-	errMailboxLimit  = errors.New("grpcproc: WithMailboxLimit needs n >= 0")
-	errBadName       = errors.New("grpcproc: a process name must be valid UTF-8 and at most 16 KiB")
-	errHeldElsewhere = errors.New("grpcproc: the call's watch goes on a process of the node that holds it")
-	errAnswered      = errors.New("grpcproc: the call is answered already, so its watch cannot be placed")
-	errWatchPlaced   = errors.New("grpcproc: the call's watch is placed already")
+	errNoParent      = errors.New("proc: LinkParent and LinkChild need a parent: spawn with Process.Spawn")
+	errMailboxLimit  = errors.New("proc: WithMailboxLimit needs n >= 0")
+	errBadName       = errors.New("proc: a process name must be valid UTF-8 and at most 16 KiB")
+	errHeldElsewhere = errors.New("proc: the call's watch goes on a process of the node that holds it")
+	errAnswered      = errors.New("proc: the call is answered already, so its watch cannot be placed")
+	errWatchPlaced   = errors.New("proc: the call's watch is placed already")
 )
 
 func parentPID(p *proc) PID {
@@ -350,9 +350,9 @@ func (m Msg[M]) Reply(resp proto.Message, err error) error {
 	delete(t.open, c)
 	t.mu.Unlock()
 	if err != nil {
-		return t.n.reply(t.pid, m.From, m.ref, a, resp, grpcprocv1.Status_STATUS_ERROR, err.Error(), false)
+		return t.n.reply(t.pid, m.From, m.ref, a, resp, procv1.Status_STATUS_ERROR, err.Error(), false)
 	}
-	return t.n.reply(t.pid, m.From, m.ref, a, resp, grpcprocv1.Status_STATUS_OK, "", false)
+	return t.n.reply(t.pid, m.From, m.ref, a, resp, procv1.Status_STATUS_OK, "", false)
 }
 
 // Watch places the watch m's caller asked for, a monitor or a link (see
@@ -1124,16 +1124,16 @@ func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
 	case p.sys <- r:
 	case <-ctx.Done():
 		if _, busyFor, waiting := p.busyTimes(); !waiting {
-			return nil, fmt.Errorf("grpcproc: inspect %s: busy for %s: %w", p.pid, busyFor.Round(time.Millisecond), ctx.Err())
+			return nil, fmt.Errorf("proc: inspect %s: busy for %s: %w", p.pid, busyFor.Round(time.Millisecond), ctx.Err())
 		}
-		return nil, fmt.Errorf("grpcproc: inspect %s: %w", p.pid, ctx.Err())
+		return nil, fmt.Errorf("proc: inspect %s: %w", p.pid, ctx.Err())
 	case <-p.ctx.Done():
 		return nil, ErrNoProc
 	}
 	select {
 	case m, ok := <-r.ch:
 		if !ok {
-			return nil, fmt.Errorf("grpcproc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
+			return nil, fmt.Errorf("proc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
 		}
 		return m, nil
 	case <-ctx.Done():
@@ -1410,7 +1410,7 @@ func (p *proc) terminate(reason string) {
 		}
 	}
 	for c, a := range open { // queued or taken
-		_ = n.reply(p.pid, c.from, c.ref, a, nil, grpcprocv1.Status_STATUS_NOPROC, "", false)
+		_ = n.reply(p.pid, c.from, c.ref, a, nil, procv1.Status_STATUS_NOPROC, "", false)
 	}
 	// The exit is reported before its watchers hear of it, so an observer
 	// sees it before anything it causes: a supervisor's restart, say.

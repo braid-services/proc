@@ -18,11 +18,11 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // Protocol version carried in the handshake. Bumped on incompatible change.
-const protoVersion = 2
+const protoVersion = 1
 
 // maxFrame is how large a Frame the writer builds, at most, from many
 // envelopes; one larger than that goes alone.
@@ -41,10 +41,10 @@ const maxText = 16 << 10
 const minMessageSize = 64 << 10
 
 const (
-	mdNode        = "grpcproc-node"
-	mdIncarnation = "grpcproc-incarnation"
-	mdVersion     = "grpcproc-version"
-	mdSession     = "grpcproc-session" // the dialer's count of ended sessions (see supersede)
+	mdNode        = "braid-node"
+	mdIncarnation = "braid-incarnation"
+	mdVersion     = "braid-version"
+	mdSession     = "braid-session" // the dialer's count of ended sessions (see supersede)
 )
 
 // Topology: a node opens one Link stream to each peer it sends to and only
@@ -74,9 +74,9 @@ type outLink struct {
 	node    *Node
 	peer    NodeID
 	cc      *grpc.ClientConn
-	stream  grpc.BidiStreamingClient[grpcprocv1.Frame, grpcprocv1.Frame]
+	stream  grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]
 	cancel  context.CancelFunc
-	q       *queue[*grpcprocv1.Envelope]
+	q       *queue[*procv1.Envelope]
 	done    chan struct{}
 	once    sync.Once
 	closing atomic.Bool
@@ -90,9 +90,9 @@ type outLink struct {
 // send queues env for the writer. A message or a call is refused while the
 // link holds as much as Config.MaxQueued and MaxQueuedBytes allow; the rest
 // is queued regardless.
-func (l *outLink) send(env *grpcprocv1.Envelope) error {
+func (l *outLink) send(env *procv1.Envelope) error {
 	var limit bound
-	if k := env.GetKind(); k == grpcprocv1.Kind_KIND_SEND || k == grpcprocv1.Kind_KIND_CALL {
+	if k := env.GetKind(); k == procv1.Kind_KIND_SEND || k == procv1.Kind_KIND_CALL {
 		limit = l.node.linkBound
 	}
 	ok, full := l.q.offer(env, int64(bodySize(env)), limit)
@@ -138,7 +138,7 @@ func (l *outLink) writeLoop() {
 		batch := l.q.drain()
 		for len(batch) > 0 {
 			k, body := frameOf(batch, min(maxFrame, n.cfg.MaxMessageSize))
-			err := l.stream.Send(&grpcprocv1.Frame{Envelopes: batch[:k]})
+			err := l.stream.Send(&procv1.Frame{Envelopes: batch[:k]})
 			// Written or lost, the frame is off the link's hands: room for
 			// more (Config.MaxQueued).
 			l.q.release(int64(k), int64(body))
@@ -215,10 +215,10 @@ func (l *outLink) close(err error) {
 // left alone: the peer learns of a lost reply or Down when its link from
 // this node ends, a lost monitor fires when this node declares the peer
 // down, and a lost exit is lost, as in Erlang.
-func (n *Node) lost(peer string, envs []*grpcprocv1.Envelope, unsent error) {
+func (n *Node) lost(peer string, envs []*procv1.Envelope, unsent error) {
 	for _, env := range envs {
 		kind := env.GetKind()
-		if kind != grpcprocv1.Kind_KIND_SEND && kind != grpcprocv1.Kind_KIND_CALL {
+		if kind != procv1.Kind_KIND_SEND && kind != procv1.Kind_KIND_CALL {
 			continue
 		}
 		body, _ := decodeBody(env)
@@ -227,7 +227,7 @@ func (n *Node) lost(peer string, envs []*grpcprocv1.Envelope, unsent error) {
 		n.deadLetter(from, to, body, ReasonNoConnection)
 		// Counted before failCall, as deliver does before replying: a caller
 		// woken here sees its dead letter.
-		if kind == grpcprocv1.Kind_KIND_CALL && unsent != nil {
+		if kind == procv1.Kind_KIND_CALL && unsent != nil {
 			n.failCall(env.GetRef(), &LinkError{Peer: peer, Err: unsent, Unsent: true})
 		}
 	}
@@ -260,7 +260,7 @@ type dialOp struct {
 	// answers are replies and Downs that dispatch made while the dial was
 	// under way, written first once the link is up, and cut the inbound
 	// links they answer, to be cut if they cannot go; guarded by n.mu.
-	answers []*grpcprocv1.Envelope
+	answers []*procv1.Envelope
 	cut     []*inLink
 }
 
@@ -273,10 +273,10 @@ type dialOp struct {
 // unless yet another session ends meanwhile, or the peer is not one.)
 func (n *Node) getOut(ctx context.Context, peer string) (*outLink, error) {
 	if peer == "" {
-		return nil, errors.New("grpcproc: empty destination node")
+		return nil, errors.New("proc: empty destination node")
 	}
 	if !validName(peer) {
-		return nil, errors.New("grpcproc: the destination node is not valid UTF-8, or is over 16 KiB")
+		return nil, errors.New("proc: the destination node is not valid UTF-8, or is over 16 KiB")
 	}
 	l, err := n.getOutOnce(ctx, peer)
 	if errors.Is(err, errSessionEnded) {
@@ -489,7 +489,7 @@ func (n *Node) dial(peer string) (*outLink, error) {
 	if err != nil {
 		if ctx.Err() != nil {
 			// The dial's deadline, not the caller's: do not wrap it.
-			err = fmt.Errorf("grpcproc: no address within DialTimeout (%v): %v", n.cfg.DialTimeout, err)
+			err = fmt.Errorf("proc: no address within DialTimeout (%v): %v", n.cfg.DialTimeout, err)
 		}
 		return nil, err
 	}
@@ -515,8 +515,8 @@ func (n *Node) dial(peer string) (*outLink, error) {
 	// connection lasts gRPC's connect timeout (20s), or forever with
 	// WaitForReady, and the wait for the Hello forever.
 	stop := context.AfterFunc(ctx, unlabelled(scancel))
-	stream, err := grpcprocv1.NewNodeClient(cc).Link(sctx)
-	var hello *grpcprocv1.Hello
+	stream, err := procv1.NewNodeClient(cc).Link(sctx)
+	var hello *procv1.Hello
 	if err == nil {
 		hello, err = handshake(peer, stream)
 	}
@@ -529,7 +529,7 @@ func (n *Node) dial(peer string) (*outLink, error) {
 		if stream != nil {
 			what = "Hello"
 		}
-		msg := fmt.Sprintf("grpcproc: no %s within DialTimeout (%v)", what, n.cfg.DialTimeout)
+		msg := fmt.Sprintf("proc: no %s within DialTimeout (%v)", what, n.cfg.DialTimeout)
 		if err != nil {
 			msg += ": " + status.Convert(err).Message()
 		}
@@ -548,7 +548,7 @@ func (n *Node) dial(peer string) (*outLink, error) {
 		cc:          cc,
 		stream:      stream,
 		cancel:      scancel,
-		q:           newQueue[*grpcprocv1.Envelope](false),
+		q:           newQueue[*procv1.Envelope](false),
 		done:        make(chan struct{}),
 	}
 	return l, nil
@@ -556,23 +556,23 @@ func (n *Node) dial(peer string) (*outLink, error) {
 
 // handshake waits for the server's Hello and checks it names the peer we
 // meant to reach. The dial's deadline ends the wait by cancelling the stream.
-func handshake(peer string, stream grpc.BidiStreamingClient[grpcprocv1.Frame, grpcprocv1.Frame]) (*grpcprocv1.Hello, error) {
+func handshake(peer string, stream grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]) (*procv1.Hello, error) {
 	f, err := stream.Recv()
 	if err != nil {
 		return nil, err
 	}
-	var h *grpcprocv1.Hello
-	if envs := f.GetEnvelopes(); len(envs) == 1 && envs[0].GetKind() == grpcprocv1.Kind_KIND_HELLO {
+	var h *procv1.Hello
+	if envs := f.GetEnvelopes(); len(envs) == 1 && envs[0].GetKind() == procv1.Kind_KIND_HELLO {
 		h = envs[0].GetHello()
 	}
 	if h == nil {
-		return nil, errors.New("grpcproc: handshake: expected Hello")
+		return nil, errors.New("proc: handshake: expected Hello")
 	}
 	if h.GetVersion() != protoVersion {
-		return nil, fmt.Errorf("grpcproc: handshake: peer speaks protocol %d, this node %d", h.GetVersion(), protoVersion)
+		return nil, fmt.Errorf("proc: handshake: peer speaks protocol %d, this node %d", h.GetVersion(), protoVersion)
 	}
 	if h.GetNode() != peer {
-		return nil, fmt.Errorf("grpcproc: handshake: dialed %q but reached %q", peer, h.GetNode())
+		return nil, fmt.Errorf("proc: handshake: dialed %q but reached %q", peer, h.GetNode())
 	}
 	return h, nil
 }
@@ -626,7 +626,7 @@ func (l *inLink) close() {
 
 // deliver dispatches a frame's envelopes in order, unless the link has
 // closed; it reports whether it did.
-func (l *inLink) deliver(n *Node, f *grpcprocv1.Frame) bool {
+func (l *inLink) deliver(n *Node, f *procv1.Frame) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stopped {
@@ -647,7 +647,7 @@ func (l *inLink) deliver(n *Node, f *grpcprocv1.Frame) bool {
 // frameOf says how many leading envelopes of batch fit in one frame of at
 // most budget bytes (at least one) and how many message-body bytes they
 // carry.
-func frameOf(batch []*grpcprocv1.Envelope, budget int) (n, body int) {
+func frameOf(batch []*procv1.Envelope, budget int) (n, body int) {
 	size := 0
 	for i, env := range batch {
 		est := proto.Size(env) + frameOverhead
@@ -660,11 +660,11 @@ func frameOf(batch []*grpcprocv1.Envelope, budget int) (n, body int) {
 	return len(batch), body
 }
 
-func bodySize(env *grpcprocv1.Envelope) int { return len(env.GetBody()) }
+func bodySize(env *procv1.Envelope) int { return len(env.GetBody()) }
 
 // serveLink is the server side of a link: the peer's stream of frames to
 // this node.
-func (n *Node) serveLink(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcprocv1.Frame]) error {
+func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
 	ctx := stream.Context()
 	md, _ := metadata.FromIncomingContext(ctx)
 	peer := NodeID{Name: first(md, mdNode)}
@@ -673,14 +673,14 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcp
 	session, _ := strconv.ParseUint(first(md, mdSession), 10, 64)
 	switch {
 	case version != protoVersion:
-		return status.Errorf(codes.FailedPrecondition, "grpcproc: protocol version %d, this node speaks %d", version, protoVersion)
+		return status.Errorf(codes.FailedPrecondition, "proc: protocol version %d, this node speaks %d", version, protoVersion)
 	case peer.Name == "" || peer.Name == n.id.Name || !validName(peer.Name):
-		return status.Errorf(codes.InvalidArgument, "grpcproc: bad node name %q", wireText(peer.Name))
+		return status.Errorf(codes.InvalidArgument, "proc: bad node name %q", wireText(peer.Name))
 	}
 	pol, err := n.cfg.Admit(ctx, peer)
 	if err != nil {
 		n.log.Warn("rejected peer", "peer", peer, "err", err)
-		return status.Errorf(codes.PermissionDenied, "grpcproc: %v", err)
+		return status.Errorf(codes.PermissionDenied, "proc: %v", err)
 	}
 	// Refused before the Hello, so that the peer's dial fails, and backs off.
 	// The Hello counts the sessions ended as the link will go in: the
@@ -696,7 +696,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcp
 		return n.refuse(peer, err)
 	}
 	no, hello := helloNo{incarnation: peer.Incarnation, n: n.hellos.Add(1)}, max(ours, session)
-	if err := stream.Send(&grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{{Kind: grpcprocv1.Kind_KIND_HELLO, Hello: &grpcprocv1.Hello{
+	if err := stream.Send(&procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{
 		Node: n.id.Name, Incarnation: n.id.Incarnation, Version: protoVersion, Session: hello,
 	}}}}); err != nil {
 		return err
@@ -734,7 +734,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcp
 			} else {
 				n.log.Debug("refused a link the peer gave up", "peer", peer)
 			}
-			return status.Error(codes.Aborted, "grpcproc: a later link from this peer went in")
+			return status.Error(codes.Aborted, "proc: a later link from this peer went in")
 		}
 		dropped, err := n.supersede(peer, session, true)
 		if err != nil { // a newer incarnation came up since the Hello
@@ -788,7 +788,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcp
 	case <-l.done:
 		if l.why != nil {
 			n.inLost(l, l.why)
-			return status.Errorf(codes.Unavailable, "grpcproc: %s cannot reach %s back: %v", n.id.Name, peer.Name, l.why)
+			return status.Errorf(codes.Unavailable, "proc: %s cannot reach %s back: %v", n.id.Name, peer.Name, l.why)
 		}
 		err = errors.New("closed")
 	}
@@ -814,7 +814,7 @@ func (n *Node) refuse(peer NodeID, err error) error {
 // Called with n.mu held, shared or not.
 func (n *Node) stale(peer NodeID) error {
 	if newest := n.newest[peer.Name]; peer.Incarnation < newest {
-		return fmt.Errorf("grpcproc: %v is an old incarnation: %s has seen %v", peer, n.id.Name, NodeID{Name: peer.Name, Incarnation: newest})
+		return fmt.Errorf("proc: %v is an old incarnation: %s has seen %v", peer, n.id.Name, NodeID{Name: peer.Name, Incarnation: newest})
 	}
 	return nil
 }

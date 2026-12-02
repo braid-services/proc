@@ -14,7 +14,7 @@ import (
 
 // ErrNamesUnreachable is what a node cut off from the names (Cluster.CutNames)
 // gets from a claim or a Resolve.
-var ErrNamesUnreachable = errors.New("grpcproctest: names out of reach")
+var ErrNamesUnreachable = errors.New("proctest: names out of reach")
 
 // Names is an in-memory store of global names, shared by a Cluster's nodes:
 // each node's Config.Names is a view of it (For). It has no lag: a node's

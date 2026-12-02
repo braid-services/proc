@@ -21,7 +21,7 @@ import (
 // three-node cluster: processes spawned, sending, calling, monitoring and
 // linking each other, asked to exit or ending by themselves, and nodes
 // partitioned, healed, killed and restarted, with time passing between.
-// Then it checks what grpcproc promises of any run, whatever the order the
+// Then it checks what proc promises of any run, whatever the order the
 // goroutines ran in:
 //
 //   - messages from one sender reach a process in the order they were sent,

@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	"braid.services/proc/internal/testpb"
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // bufconnPair is nodes a and b, each behind an in-memory listener and
@@ -214,7 +214,7 @@ func TestADispatchedAnswerCutsOnlyTheLinkItCameBy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a") // its Resolver knows no b: the dial fails
 		old, replaced := cutLinks(n)
-		env := wire(grpcprocv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 1, ID: 1}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
+		env := wire(procv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 1, ID: 1}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
 		env.Ref = 1
 		n.dispatch(old, "b", nil, env) // no such process: the answer goes on a dial
 		synctest.Wait()
@@ -246,7 +246,7 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 			t.Fatal(err)
 		}
 		old, replaced := cutLinks(n)
-		env := wire(grpcprocv1.Kind_KIND_MONITOR, PID{Node: "b", Incarnation: 1, ID: 1}, addr.PID(), "")
+		env := wire(procv1.Kind_KIND_MONITOR, PID{Node: "b", Incarnation: 1, ID: 1}, addr.PID(), "")
 		env.Ref = 1
 		n.dispatch(old, "b", nil, env)
 		n.mu.Lock()
@@ -292,7 +292,7 @@ func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 		}
 		peer := NodeID{Name: "b", Incarnation: 1}
 		old := &inLink{peer: peer, done: make(chan struct{})}
-		env := wire(grpcprocv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 1, ID: 1}, addr.PID(), "")
+		env := wire(procv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 1, ID: 1}, addr.PID(), "")
 		env.Ref = 1
 		if err := encodeBody(env, &testpb.Ping{}); err != nil {
 			t.Fatal(err)

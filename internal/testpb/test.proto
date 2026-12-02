@@ -1,7 +1,7 @@
-// Messages used by grpcproc's own tests and benchmarks.
+// Messages used by proc's own tests and benchmarks.
 syntax = "proto3";
 
-package grpcproc.test.v1;
+package braid.proc.test.v1;
 
 option go_package = "braid.services/proc/internal/testpb;testpb";
 

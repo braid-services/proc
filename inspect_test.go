@@ -48,7 +48,7 @@ func TestInspectAndInfo(t *testing.T) {
 		}
 		info, _ := a.Process(e.PID())
 		if info.Label != "order" || info.Name != "insp" || info.Received != 3 || info.State != proc.StateIdle ||
-			info.LastMessage != "grpcproc.test.v1.Ping" || info.Type != "*testpb.Ping" {
+			info.LastMessage != "braid.proc.test.v1.Ping" || info.Type != "*testpb.Ping" {
 			t.Fatalf("info %+v", info)
 		}
 		// Busy process: inspect times out with a reason, and the mailbox shows the backlog.

@@ -8,7 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // newTestNode is node name of incarnation 1, stopped when the test ends.
@@ -36,7 +36,7 @@ func testConn(t *testing.T) *grpc.ClientConn {
 // testOutLink is an outbound link from n to peer built by hand, with no
 // stream and no writer until the test gives it them.
 func testOutLink(t *testing.T, n *Node, peer NodeID) *outLink {
-	return &outLink{node: n, peer: peer, cc: testConn(t), q: newQueue[*grpcprocv1.Envelope](false), done: make(chan struct{}),
+	return &outLink{node: n, peer: peer, cc: testConn(t), q: newQueue[*procv1.Envelope](false), done: make(chan struct{}),
 		cancel: func() {}}
 }
 
@@ -63,7 +63,7 @@ type fakeStream struct {
 	ctx     context.Context
 	sendErr error
 	recvErr error
-	recv    chan *grpcprocv1.Frame
+	recv    chan *procv1.Frame
 	ended   sync.Once
 }
 
@@ -73,11 +73,11 @@ func (f *fakeStream) end() { f.ended.Do(func() { close(f.recv) }) }
 
 func (f *fakeStream) Context() context.Context { return f.ctx }
 
-func (f *fakeStream) Send(*grpcprocv1.Frame) error {
+func (f *fakeStream) Send(*procv1.Frame) error {
 	return f.sendErr
 }
 
-func (f *fakeStream) Recv() (*grpcprocv1.Frame, error) {
+func (f *fakeStream) Recv() (*procv1.Frame, error) {
 	if env, ok := <-f.recv; ok {
 		return env, nil
 	}
@@ -91,14 +91,14 @@ type fakeClientStream struct {
 	onCloseSend func()
 }
 
-func (f *fakeClientStream) Send(*grpcprocv1.Frame) error {
+func (f *fakeClientStream) Send(*procv1.Frame) error {
 	if f.onSend != nil {
 		f.onSend()
 	}
 	return f.sendErr
 }
 
-func (f *fakeClientStream) Recv() (*grpcprocv1.Frame, error) { select {} }
+func (f *fakeClientStream) Recv() (*procv1.Frame, error) { select {} }
 
 func (f *fakeClientStream) CloseSend() error {
 	if f.onCloseSend != nil {

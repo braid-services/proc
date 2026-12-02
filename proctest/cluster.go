@@ -1,4 +1,4 @@
-// Package proctest runs a grpcproc cluster inside one test binary. Nodes talk
+// Package proctest runs a proc cluster inside one test binary. Nodes talk
 // over in-memory gRPC connections (bufconn), so a multi-node scenario,
 // including a partition or a node dying, needs no sockets and no registry.
 //
@@ -157,7 +157,7 @@ func (c *Cluster) Node(name string) *proc.Node {
 	defer c.mu.Unlock()
 	m := c.nodes[name]
 	if m == nil || m.dead {
-		c.t.Fatalf("grpcproctest: no running node %q", name)
+		c.t.Fatalf("proctest: no running node %q", name)
 	}
 	return m.node
 }
@@ -217,7 +217,7 @@ func (c *Cluster) Kill(name string) {
 	m := c.nodes[name]
 	if m == nil || m.dead {
 		c.mu.Unlock()
-		c.t.Fatalf("grpcproctest: no running node %q", name)
+		c.t.Fatalf("proctest: no running node %q", name)
 	}
 	m.dead, m.killed = true, true
 	conns := m.conns
@@ -272,7 +272,7 @@ func (c *Cluster) Stop(name string) {
 	m := c.nodes[name]
 	if m == nil || m.dead {
 		c.mu.Unlock()
-		c.t.Fatalf("grpcproctest: no running node %q", name)
+		c.t.Fatalf("proctest: no running node %q", name)
 	}
 	m.dead = true
 	c.mu.Unlock()
@@ -286,7 +286,7 @@ func (c *Cluster) Restart(name string) *proc.Node {
 	m := c.nodes[name]
 	if m != nil && !m.dead {
 		c.mu.Unlock()
-		c.t.Fatalf("grpcproctest: node %q is running", name)
+		c.t.Fatalf("proctest: node %q is running", name)
 	}
 	c.mu.Unlock()
 	return c.start(name)
@@ -337,7 +337,7 @@ func (c *Cluster) start(name string) *proc.Node {
 		// A Restart that ran alongside this one got there first.
 		c.mu.Unlock()
 		stopMember(m, 2*time.Second)
-		c.t.Fatalf("grpcproctest: node %q is running", name)
+		c.t.Fatalf("proctest: node %q is running", name)
 	}
 	c.nodes[name] = m
 	c.mu.Unlock()
@@ -366,11 +366,11 @@ func (c *Cluster) dialer(from string, src *member) func(context.Context, string)
 		case killed:
 			// Its processes exit as it stops, and would tell their callers
 			// and watchers so; a crash tells no one.
-			return nil, fmt.Errorf("grpcproctest: %s was killed", from)
+			return nil, fmt.Errorf("proctest: %s was killed", from)
 		case cut:
-			return nil, fmt.Errorf("grpcproctest: %s -> %s is partitioned", from, to)
+			return nil, fmt.Errorf("proctest: %s -> %s is partitioned", from, to)
 		case down:
-			return nil, errors.New("grpcproctest: connection refused")
+			return nil, errors.New("proctest: connection refused")
 		}
 		conn, err := m.ln.DialContext(ctx)
 		if err != nil || src == nil {
@@ -380,7 +380,7 @@ func (c *Cluster) dialer(from string, src *member) func(context.Context, string)
 		defer c.mu.Unlock()
 		if src.killed { // killed while this dial connected
 			_ = conn.Close()
-			return nil, fmt.Errorf("grpcproctest: %s was killed", from)
+			return nil, fmt.Errorf("proctest: %s was killed", from)
 		}
 		src.conns = append(src.conns, conn)
 		return conn, nil

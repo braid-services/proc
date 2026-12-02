@@ -151,7 +151,7 @@ func (o origin) callWatch(ctx context.Context, to dest, req proto.Message, link 
 	return ref, nil
 }
 
-var errWatchFromNode = errors.New("grpcproc: only a process can monitor or link: call as one")
+var errWatchFromNode = errors.New("proc: only a process can monitor or link: call as one")
 
 // Send delivers m to the address, local or remote, from the Node or a
 // Process, and returns once m is queued. From a process, m carries the

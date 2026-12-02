@@ -369,7 +369,7 @@ func TestDialBackoffInAOneWayPartition(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 			waits = append(waits, time.Until(downLink(t, a).RetryAt))
-			if err := call(); !backedOff(err) || !strings.Contains(err.Error(), "after it came up: rpc error: code = Unavailable desc = grpcproc: a cannot reach b back") {
+			if err := call(); !backedOff(err) || !strings.Contains(err.Error(), "after it came up: rpc error: code = Unavailable desc = proc: a cannot reach b back") {
 				t.Fatalf("b must back off: %v", err)
 			}
 			time.Sleep(time.Until(downLinkTo(t, b, "a").RetryAt))

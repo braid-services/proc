@@ -221,7 +221,7 @@ func TestAddrForms(t *testing.T) {
 		if proc.StateIdle.String() != "idle" || proc.StateExiting.String() != "exiting" || proc.LinkUp.String() != "up" {
 			t.Fatal("state strings")
 		}
-		if (&proc.RemoteError{Msg: "x"}).Error() != "x" || (&proc.ExitError{Reason: "r"}).Error() != "grpcproc: exit: r" {
+		if (&proc.RemoteError{Msg: "x"}).Error() != "x" || (&proc.ExitError{Reason: "r"}).Error() != "proc: exit: r" {
 			t.Fatal("error strings")
 		}
 		le := &proc.LinkError{Peer: "b", Err: io.EOF}

@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // Resolver turns a node name into an address grpc can dial. Resolve must
@@ -95,7 +95,7 @@ func (s StaticResolver) Resolve(_ context.Context, node string) (string, error) 
 	if addr, ok := s[node]; ok {
 		return addr, nil
 	}
-	return "", fmt.Errorf("grpcproc: unknown node %q", node)
+	return "", fmt.Errorf("proc: unknown node %q", node)
 }
 
 // Config configures a Node. Name, Resolver and Admit are required.
@@ -125,11 +125,11 @@ type Config struct {
 	Registrar Registrar
 	// Names, if set, is the store of the installation's global names, which
 	// Global targets resolve through and Process.Claim claims in. Start
-	// watches it before the Registrar; grpcproc/etcd keeps it in etcd.
+	// watches it before the Registrar; braid.services/etcd keeps it in etcd.
 	Names Names
 	// Metadata describes this start of the node to the cluster: the
 	// application's version, its zone, whatever placement or a rolling
-	// deploy decides by. grpcproc reads none of it. It is published with the
+	// deploy decides by. proc reads none of it. It is published with the
 	// node's Member through the Registrar, so peers find it in their
 	// Membership (Node.Members), and NodeInfo and the Inspector show it. It
 	// is fixed for the node's life, so a change is a new start.
@@ -316,16 +316,16 @@ type callResult struct {
 // outcome is what a caller gets for an answer with status. A full mailbox
 // is answered STATUS_NOPROC with ReasonMailboxFull, which no handler can
 // send, and which nodes that know no limit read as ErrNoProc.
-func outcome(body proto.Message, status grpcprocv1.Status, errText string) callResult {
+func outcome(body proto.Message, status procv1.Status, errText string) callResult {
 	switch status {
-	case grpcprocv1.Status_STATUS_OK:
+	case procv1.Status_STATUS_OK:
 		return callResult{body: body}
-	case grpcprocv1.Status_STATUS_NOPROC:
+	case procv1.Status_STATUS_NOPROC:
 		if errText == ReasonMailboxFull {
 			return callResult{err: ErrMailboxFull}
 		}
 		return callResult{err: ErrNoProc}
-	case grpcprocv1.Status_STATUS_TYPE:
+	case procv1.Status_STATUS_TYPE:
 		return callResult{err: ErrType}
 	default:
 		return callResult{body: body, err: &RemoteError{Msg: errText}}
@@ -335,22 +335,22 @@ func outcome(body proto.Message, status grpcprocv1.Status, errText string) callR
 // NewNode validates cfg and returns a node that is not yet started.
 func NewNode(cfg Config) (*Node, error) {
 	if cfg.Name == "" || !validName(cfg.Name) {
-		return nil, errors.New("grpcproc: Config.Name is required, valid UTF-8 and at most 16 KiB")
+		return nil, errors.New("proc: Config.Name is required, valid UTF-8 and at most 16 KiB")
 	}
 	if cfg.Resolver == nil {
-		return nil, errors.New("grpcproc: Config.Resolver is required")
+		return nil, errors.New("proc: Config.Resolver is required")
 	}
 	if cfg.Admit == nil {
-		return nil, errors.New("grpcproc: Config.Admit is required: AdmitTLS admits peers whose certificates name them, AdmitAll every peer")
+		return nil, errors.New("proc: Config.Admit is required: AdmitTLS admits peers whose certificates name them, AdmitAll every peer")
 	}
 	if !validName(cfg.Advertise) {
-		return nil, errors.New("grpcproc: Config.Advertise must be valid UTF-8 and at most 16 KiB")
+		return nil, errors.New("proc: Config.Advertise must be valid UTF-8 and at most 16 KiB")
 	}
 	if !validMetadata(cfg.Metadata) {
-		return nil, errors.New("grpcproc: Config.Metadata must be valid UTF-8, each key and value at most 16 KiB")
+		return nil, errors.New("proc: Config.Metadata must be valid UTF-8, each key and value at most 16 KiB")
 	}
 	if cfg.MaxMessageSize != 0 && cfg.MaxMessageSize < minMessageSize {
-		return nil, fmt.Errorf("grpcproc: Config.MaxMessageSize is %d, less than %d", cfg.MaxMessageSize, minMessageSize)
+		return nil, fmt.Errorf("proc: Config.MaxMessageSize is %d, less than %d", cfg.MaxMessageSize, minMessageSize)
 	}
 	if cfg.Incarnation == 0 {
 		cfg.Incarnation = nextIncarnation()
@@ -390,21 +390,21 @@ func NewNode(cfg Config) (*Node, error) {
 	return n, nil
 }
 
-// Register mounts the grpcproc.v1.Node service on s. Call it before the server
+// Register mounts the braid.proc.v1.Node service on s. Call it before the server
 // starts serving.
 func (n *Node) Register(s grpc.ServiceRegistrar) {
-	grpcprocv1.RegisterNodeServer(s, linkServer{n: n})
+	procv1.RegisterNodeServer(s, linkServer{n: n})
 }
 
-// linkServer is the grpcproc.v1.Node service. It is a type of its own so that
+// linkServer is the braid.proc.v1.Node service. It is a type of its own so that
 // Node's API does not carry the generated server's methods.
 type linkServer struct {
-	grpcprocv1.UnimplementedNodeServer
+	procv1.UnimplementedNodeServer
 	n *Node
 }
 
 // Link serves one inbound link; see serveLink.
-func (s linkServer) Link(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcprocv1.Frame]) error {
+func (s linkServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
 	return s.n.serveLink(stream)
 }
 
@@ -443,7 +443,7 @@ func (n *Node) Start(ctx context.Context) error {
 		select {
 		case <-previous:
 		case <-ctx.Done():
-			return fmt.Errorf("grpcproc: start: the last watch has not ended: %w", context.Cause(ctx))
+			return fmt.Errorf("proc: start: the last watch has not ended: %w", context.Cause(ctx))
 		}
 	}
 	now := time.Now()
@@ -467,7 +467,7 @@ func (n *Node) Start(ctx context.Context) error {
 		}
 		if err != nil {
 			close(watched)
-			return failed(fmt.Errorf("grpcproc: membership: %w", err))
+			return failed(fmt.Errorf("proc: membership: %w", err))
 		}
 		n.mu.Lock()
 		stopping = n.stopping
@@ -493,13 +493,13 @@ func (n *Node) Start(ctx context.Context) error {
 			err = context.Cause(ctx)
 		}
 		if err != nil {
-			return failed(fmt.Errorf("grpcproc: names: %w", err))
+			return failed(fmt.Errorf("proc: names: %w", err))
 		}
 	}
 	if r := n.cfg.Registrar; r != nil {
 		withdraw, err := r.Register(ctx, Member{Name: n.id.Name, Incarnation: n.id.Incarnation, Addr: n.cfg.Advertise, Metadata: maps.Clone(n.cfg.Metadata)})
 		if err != nil {
-			return failed(fmt.Errorf("grpcproc: register: %w", err))
+			return failed(fmt.Errorf("proc: register: %w", err))
 		}
 		n.mu.Lock()
 		stopping := n.stopping
@@ -667,7 +667,7 @@ func (n *Node) Stop(ctx context.Context) error {
 	select {
 	case <-done:
 	case <-ctx.Done():
-		err = fmt.Errorf("grpcproc: stop: %w", ctx.Err())
+		err = fmt.Errorf("proc: stop: %w", ctx.Err())
 	}
 	// The Membership closes its channel once its ctx is done: no member
 	// hook or event comes once Stop has returned.
@@ -679,7 +679,7 @@ func (n *Node) Stop(ctx context.Context) error {
 		case <-watched:
 		case <-ctx.Done():
 			if err == nil {
-				err = fmt.Errorf("grpcproc: stop: %w", ctx.Err())
+				err = fmt.Errorf("proc: stop: %w", ctx.Err())
 			}
 		}
 	}
@@ -702,7 +702,7 @@ func (n *Node) Stop(ctx context.Context) error {
 		}
 	}
 	if !flushed && err == nil {
-		err = fmt.Errorf("grpcproc: stop: %w", ctx.Err())
+		err = fmt.Errorf("proc: stop: %w", ctx.Err())
 	}
 	for _, l := range ins {
 		l.close()
@@ -722,7 +722,7 @@ func (n *Node) Stop(ctx context.Context) error {
 	case <-announced:
 	case <-ctx.Done():
 		if err == nil {
-			err = fmt.Errorf("grpcproc: stop: %w", ctx.Err())
+			err = fmt.Errorf("proc: stop: %w", ctx.Err())
 		}
 	}
 	// Calls still waiting on a peer will get no answer, and nothing declares
@@ -751,7 +751,7 @@ func (n *Node) Stop(ctx context.Context) error {
 	case <-dialed:
 	case <-ctx.Done():
 		if err == nil {
-			err = fmt.Errorf("grpcproc: stop: %w", ctx.Err())
+			err = fmt.Errorf("proc: stop: %w", ctx.Err())
 		}
 	}
 	// Global names its processes held are given up before the node is
@@ -762,7 +762,7 @@ func (n *Node) Stop(ctx context.Context) error {
 	case <-released:
 	case <-ctx.Done():
 		if err == nil {
-			err = fmt.Errorf("grpcproc: stop: %w", ctx.Err())
+			err = fmt.Errorf("proc: stop: %w", ctx.Err())
 		}
 	}
 	n.mu.Lock()
@@ -777,7 +777,7 @@ func (n *Node) Stop(ctx context.Context) error {
 		}
 		defer cancel()
 		if werr := withdraw(wctx); werr != nil {
-			err = errors.Join(err, fmt.Errorf("grpcproc: withdraw: %w", werr))
+			err = errors.Join(err, fmt.Errorf("proc: withdraw: %w", werr))
 		}
 	}
 	return err
@@ -845,7 +845,7 @@ func (n *Node) Query(ctx context.Context, pid PID, q proto.Message) (answer prot
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			answer, err = nil, fmt.Errorf("grpcproc: query %s panicked: %v", pid, r)
+			answer, err = nil, fmt.Errorf("proc: query %s panicked: %v", pid, r)
 		}
 	}()
 	answer, err = p.query(ctx, q)
@@ -956,7 +956,7 @@ func (n *Node) Peers() []string {
 // Dial opens a connection to peer's gRPC server as the node reaches it,
 // through Config.Resolver and with Config.DialOptions and DialOptionsFor,
 // credentials and all:
-// for a service registered there beside grpcproc's own, the peer's Inspector
+// for a service registered there beside proc's own, the peer's Inspector
 // say. ctx bounds resolving peer's address. The connection is the caller's
 // to close; the node's links do not use it.
 func (n *Node) Dial(ctx context.Context, peer string) (*grpc.ClientConn, error) {
@@ -977,7 +977,7 @@ func (n *Node) dialOptions(peer string) []grpc.DialOption {
 }
 
 // Membership returns Config.Membership, or nil: for a component that follows
-// the cluster as the node does, grpcproc/leader say.
+// the cluster as the node does, braid.services/leader say.
 func (n *Node) Membership() Membership { return n.cfg.Membership }
 
 func (n *Node) local(pid PID) *proc {
@@ -1037,7 +1037,7 @@ func (n *Node) Wait(ctx context.Context, to Target) (string, error) {
 	to, _ = n.resolveTarget(to)
 	pid, name := to.target()
 	if pid.Node != n.id.Name && pid.Node != "" {
-		return "", fmt.Errorf("grpcproc: %v is a process of %s: Wait is for a process of this node", to, pid.Node)
+		return "", fmt.Errorf("proc: %v is a process of %s: Wait is for a process of this node", to, pid.Node)
 	}
 	p := n.lookup(pid, name)
 	if p == nil {
@@ -1099,7 +1099,7 @@ func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body p
 		n.deliver(pid, name, item{from: from, body: body, md: md}, nil)
 		return nil
 	}
-	env := wire(grpcprocv1.Kind_KIND_SEND, from, pid, name)
+	env := wire(procv1.Kind_KIND_SEND, from, pid, name)
 	env.Metadata = md
 	if err := n.encode(env, body); err != nil {
 		return err
@@ -1175,7 +1175,7 @@ func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req pro
 // it waits for a dial is not one it went on, so its end does not fail it.
 func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata, watch uint64, await func() bool) callResult {
 	ref := n.callRef(watch)
-	env := wire(grpcprocv1.Kind_KIND_CALL, from, to, name)
+	env := wire(procv1.Kind_KIND_CALL, from, to, name)
 	env.Ref, env.Metadata, env.Watch = ref, md, watch != 0
 	if err := n.encode(env, req); err != nil {
 		return callResult{err: err}
@@ -1225,23 +1225,23 @@ func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req pr
 // watch placed for the caller, a.watched; another takes it back. dispatching
 // is set when the answer comes from dispatch, on the link the call arrived by;
 // see routeOrCut.
-func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, status grpcprocv1.Status, errText string, dispatching bool) error {
+func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, status procv1.Status, errText string, dispatching bool) error {
 	remote := to.Node != n.id.Name
-	var env *grpcprocv1.Envelope
+	var env *procv1.Envelope
 	var failed error
 	if remote {
 		// An answer that cannot be carried, one that does not encode or is
 		// too large, is answered as that error: its caller must not wait
 		// for ever, and the link must not carry what its peer would refuse.
 		if env, failed = n.replyEnv(from, to, ref, body, status, errText); failed != nil {
-			status, errText = grpcprocv1.Status_STATUS_ERROR, failed.Error()
+			status, errText = procv1.Status_STATUS_ERROR, failed.Error()
 			if errors.Is(failed, ErrTooLarge) {
 				errText = ErrTooLarge.Error() // what the caller's errors.Is matches
 			}
 			env, _ = n.replyEnv(from, to, ref, nil, status, errText)
 		}
 	}
-	if status != grpcprocv1.Status_STATUS_OK {
+	if status != procv1.Status_STATUS_OK {
 		n.unwatch(openCall{to, ref}, a.watched)
 		a.watched = PID{}
 	}
@@ -1260,8 +1260,8 @@ func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, s
 
 // replyEnv is the envelope of a reply to a caller of a peer, and why it
 // cannot be sent as it is, if it cannot.
-func (n *Node) replyEnv(from, to PID, ref uint64, body proto.Message, status grpcprocv1.Status, errText string) (*grpcprocv1.Envelope, error) {
-	env := wire(grpcprocv1.Kind_KIND_REPLY, from, to, "")
+func (n *Node) replyEnv(from, to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*procv1.Envelope, error) {
+	env := wire(procv1.Kind_KIND_REPLY, from, to, "")
 	env.Ref, env.Status, env.Reason = ref, status, wireText(errText)
 	if body == nil {
 		return env, nil // its reason is cut to maxText, well within any MaxMessageSize
@@ -1283,7 +1283,7 @@ func (n *Node) replyEnv(from, to PID, ref uint64, body proto.Message, status grp
 // frame. It must not wait for a dial there. With no link to the peer yet, it
 // is queued on the dial, which writes it first, in order with the other
 // answers, once the link is up.
-func (n *Node) routeOrCut(node string, env *grpcprocv1.Envelope, via *inLink, dispatching bool) error {
+func (n *Node) routeOrCut(node string, env *procv1.Envelope, via *inLink, dispatching bool) error {
 	var err error
 	if dispatching {
 		n.mu.Lock()
@@ -1340,7 +1340,7 @@ func (n *Node) monitor(from PID, to Target, ref uint64, l *outLink) error {
 		n.deliverMonitor(from, pid, name, ref, nil)
 		return nil
 	}
-	env := wire(grpcprocv1.Kind_KIND_MONITOR, from, pid, name)
+	env := wire(procv1.Kind_KIND_MONITOR, from, pid, name)
 	env.Ref = ref
 	return l.send(env)
 }
@@ -1351,7 +1351,7 @@ func (n *Node) demonitor(from PID, to Target, ref uint64) error {
 		n.deliverDemonitor(from, pid, name, ref)
 		return nil
 	}
-	env := wire(grpcprocv1.Kind_KIND_DEMONITOR, from, pid, name)
+	env := wire(procv1.Kind_KIND_DEMONITOR, from, pid, name)
 	env.Ref = ref
 	return n.route(context.Background(), pid.Node, env)
 }
@@ -1363,7 +1363,7 @@ func (n *Node) down(from, to PID, ref uint64, reason string, via *inLink, dispat
 		n.deliverDown(from, to, ref, reason)
 		return nil
 	}
-	env := wire(grpcprocv1.Kind_KIND_DOWN, from, to, "")
+	env := wire(procv1.Kind_KIND_DOWN, from, to, "")
 	env.Ref, env.Reason = ref, wireText(reason)
 	return n.routeOrCut(to.Node, env, via, dispatching)
 }
@@ -1375,7 +1375,7 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 		n.deliverExit(pid, name, reason)
 		return nil
 	}
-	env := wire(grpcprocv1.Kind_KIND_EXIT, from, pid, name)
+	env := wire(procv1.Kind_KIND_EXIT, from, pid, name)
 	env.Reason = wireText(reason)
 	return n.route(ctx, pid.Node, env)
 }
@@ -1386,7 +1386,7 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 // context.Background(): replies, monitors, Downs, a process's SendTo and
 // Exit, and timers wait for the dial, which Config.DialTimeout bounds.
 // While dials to node are backed off, route fails at once.
-func (n *Node) route(ctx context.Context, node string, env *grpcprocv1.Envelope) error {
+func (n *Node) route(ctx context.Context, node string, env *procv1.Envelope) error {
 	l, err := n.getOut(ctx, node)
 	if err != nil {
 		return err
@@ -1404,14 +1404,14 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	if p == nil {
 		n.deadLetter(it.from, to, it.body, ReasonNoProc)
 		if it.ref != 0 {
-			_ = n.reply(to, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, grpcprocv1.Status_STATUS_NOPROC, "", true)
+			_ = n.reply(to, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
 		}
 		return
 	}
 	if !p.accept(it.body) {
 		n.deadLetter(it.from, p.pid, it.body, ReasonType)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, grpcprocv1.Status_STATUS_TYPE, "", true)
+			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_TYPE, "", true)
 		}
 		return
 	}
@@ -1429,12 +1429,12 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	case full:
 		n.deadLetter(it.from, p.pid, it.body, ReasonMailboxFull)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, grpcprocv1.Status_STATUS_NOPROC, ReasonMailboxFull, true)
+			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, ReasonMailboxFull, true)
 		}
 	default:
 		n.deadLetter(it.from, p.pid, it.body, ReasonNoProc)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, grpcprocv1.Status_STATUS_NOPROC, "", true)
+			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
 		}
 	}
 }
@@ -1451,7 +1451,7 @@ func answer(ch chan<- callResult, r callResult) {
 }
 
 // deliverReply answers a call this node made to a peer.
-func (n *Node) deliverReply(ref uint64, body proto.Message, status grpcprocv1.Status, errText string) {
+func (n *Node) deliverReply(ref uint64, body proto.Message, status procv1.Status, errText string) {
 	if pc := n.takePending(ref); pc != nil { // or the caller gave up
 		pc.ch <- outcome(body, status, errText)
 	}
@@ -1520,7 +1520,7 @@ func (n *Node) deadLetter(from, to PID, body proto.Message, reason string) {
 // the link's Policy, judges what the peer asks; what it refuses is answered
 // as for a process that does not exist. An answer that cannot go back cuts
 // via (see routeOrCut).
-func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *grpcprocv1.Envelope) {
+func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelope) {
 	from := PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
 	to := PID{Node: n.id.Name, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
 	name, ref := env.GetToName(), env.GetRef()
@@ -1528,14 +1528,14 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *grpcprocv1.En
 		n.deadLetter(from, to, nil, ReasonDenied)
 		switch op {
 		case OpCall:
-			_ = n.reply(to, from, ref, answerTo{via: via}, nil, grpcprocv1.Status_STATUS_NOPROC, "", true)
+			_ = n.reply(to, from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_NOPROC, "", true)
 		case OpMonitor:
 			_ = n.down(to, from, ref, ReasonNoProc, via, true)
 		}
 		return
 	}
 	switch env.GetKind() {
-	case grpcprocv1.Kind_KIND_SEND:
+	case procv1.Kind_KIND_SEND:
 		body, err := decodeBody(env)
 		if err != nil {
 			n.log.Warn("undecodable message", "err", err)
@@ -1543,11 +1543,11 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *grpcprocv1.En
 			return
 		}
 		n.deliver(to, name, item{from: from, body: body, md: env.GetMetadata()}, nil)
-	case grpcprocv1.Kind_KIND_CALL:
+	case procv1.Kind_KIND_CALL:
 		body, err := decodeBody(env)
 		if err != nil {
 			n.log.Warn("undecodable call", "err", err)
-			_ = n.reply(to, from, ref, answerTo{via: via}, nil, grpcprocv1.Status_STATUS_TYPE, "", true)
+			_ = n.reply(to, from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
 			return
 		}
 		it := item{from: from, body: body, md: env.GetMetadata(), ref: ref, watch: env.GetWatch(), via: via}
@@ -1555,7 +1555,7 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *grpcprocv1.En
 			it.deadline = unixNanos(time.Now().Add(time.Duration(t)))
 		}
 		n.deliver(to, name, it, nil)
-	case grpcprocv1.Kind_KIND_REPLY:
+	case procv1.Kind_KIND_REPLY:
 		if to.Incarnation != n.id.Incarnation {
 			// A reply to a call of an earlier incarnation of this node,
 			// whose refs this one reuses: its caller is gone.
@@ -1568,18 +1568,18 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *grpcprocv1.En
 		if env.GetBodyType() != "" {
 			var err error
 			if body, err = decodeBody(env); err != nil {
-				n.deliverReply(ref, nil, grpcprocv1.Status_STATUS_TYPE, "")
+				n.deliverReply(ref, nil, procv1.Status_STATUS_TYPE, "")
 				return
 			}
 		}
 		n.deliverReply(ref, body, env.GetStatus(), env.GetReason())
-	case grpcprocv1.Kind_KIND_MONITOR:
+	case procv1.Kind_KIND_MONITOR:
 		n.deliverMonitor(from, to, name, ref, via)
-	case grpcprocv1.Kind_KIND_DEMONITOR:
+	case procv1.Kind_KIND_DEMONITOR:
 		n.deliverDemonitor(from, to, name, ref)
-	case grpcprocv1.Kind_KIND_DOWN:
+	case procv1.Kind_KIND_DOWN:
 		n.deliverDown(from, to, ref, env.GetReason())
-	case grpcprocv1.Kind_KIND_EXIT:
+	case procv1.Kind_KIND_EXIT:
 		n.deliverExit(to, name, env.GetReason())
 	}
 }
@@ -1638,8 +1638,8 @@ func unixNanos(t time.Time) int64 {
 
 var latest = time.Unix(0, math.MaxInt64)
 
-func wire(kind grpcprocv1.Kind, from, to PID, name string) *grpcprocv1.Envelope {
-	return &grpcprocv1.Envelope{
+func wire(kind procv1.Kind, from, to PID, name string) *procv1.Envelope {
+	return &procv1.Envelope{
 		Kind:            kind,
 		FromIncarnation: from.Incarnation, FromId: from.ID,
 		ToIncarnation: to.Incarnation, ToId: to.ID, ToName: wireName(name),
@@ -1683,13 +1683,13 @@ func wireText(s string) string {
 
 // encode puts m in env, a message or a call to a peer, or a reply, and
 // checks that the peer can be sent it (see fits).
-func (n *Node) encode(env *grpcprocv1.Envelope, m proto.Message) error {
+func (n *Node) encode(env *procv1.Envelope, m proto.Message) error {
 	if err := encodeBody(env, m); err != nil {
 		return err
 	}
 	for k, v := range env.GetMetadata() {
 		if !utf8.ValidString(k) || !utf8.ValidString(v) {
-			return fmt.Errorf("grpcproc: encode: metadata %q is not valid UTF-8", k)
+			return fmt.Errorf("proc: encode: metadata %q is not valid UTF-8", k)
 		}
 	}
 	return n.fits(env)
@@ -1697,25 +1697,25 @@ func (n *Node) encode(env *grpcprocv1.Envelope, m proto.Message) error {
 
 // fits fails an envelope larger than a peer's server takes, which would end
 // the link it went on.
-func (n *Node) fits(env *grpcprocv1.Envelope) error {
+func (n *Node) fits(env *procv1.Envelope) error {
 	if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit {
 		return fmt.Errorf("%w: %d bytes encoded, Config.MaxMessageSize allows %d", ErrTooLarge, size, limit)
 	}
 	return nil
 }
 
-func encodeBody(env *grpcprocv1.Envelope, m proto.Message) error {
+func encodeBody(env *procv1.Envelope, m proto.Message) error {
 	b, err := proto.Marshal(m)
 	if err != nil {
-		return fmt.Errorf("grpcproc: encode: %w", err)
+		return fmt.Errorf("proc: encode: %w", err)
 	}
 	env.BodyType, env.Body = typeName(m), b
 	return nil
 }
 
-func decodeBody(env *grpcprocv1.Envelope) (proto.Message, error) {
+func decodeBody(env *procv1.Envelope) (proto.Message, error) {
 	if env.GetBodyType() == "" {
-		return nil, errors.New("grpcproc: empty body")
+		return nil, errors.New("proc: empty body")
 	}
 	mt, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(env.GetBodyType()))
 	if err != nil {

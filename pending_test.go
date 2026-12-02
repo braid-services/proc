@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // Every way a call to a peer can end leaves nothing in pending: an answer
@@ -17,9 +17,9 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 2})
-		type ping = grpcprocv1.Hello
+		type ping = procv1.Hello
 		peer := Addr[*ping]{pid: PID{Node: "b", Incarnation: 2, ID: 1}}
-		queued := func() *grpcprocv1.Envelope {
+		queued := func() *procv1.Envelope {
 			for deadline := time.Now().Add(5 * time.Second); l.q.len() == 0; time.Sleep(time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the call was never queued")
@@ -34,8 +34,8 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 			answered <- err
 		}()
 		call := queued()
-		reply := &grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_REPLY, ToIncarnation: call.GetFromIncarnation(), ToId: call.GetFromId(),
-			FromIncarnation: 2, FromId: 1, Ref: call.GetRef(), Status: grpcprocv1.Status_STATUS_OK}
+		reply := &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: call.GetFromIncarnation(), ToId: call.GetFromId(),
+			FromIncarnation: 2, FromId: 1, Ref: call.GetRef(), Status: procv1.Status_STATUS_OK}
 		if err := encodeBody(reply, &ping{}); err != nil {
 			t.Fatal(err)
 		}
@@ -84,8 +84,8 @@ func TestFailLocalCalls(t *testing.T) {
 		if _, ok := p.open[peer]; !ok || len(p.open) != 1 {
 			t.Fatalf("open %v", p.open)
 		}
-		m := Msg[*grpcprocv1.Hello]{From: n.PID(), ref: 1, taker: p}
-		if err := m.Reply(&grpcprocv1.Hello{}, nil); err != nil || len(local) != 0 {
+		m := Msg[*procv1.Hello]{From: n.PID(), ref: 1, taker: p}
+		if err := m.Reply(&procv1.Hello{}, nil); err != nil || len(local) != 0 {
 			t.Fatalf("a Reply after Stop failed the call: %v, %d answers", err, len(local))
 		}
 	})
@@ -99,7 +99,7 @@ func TestSecondLocalAnswerIsDropped(t *testing.T) {
 		ch := make(chan callResult, 1)
 		me := n.PID()
 		for range 2 {
-			if err := n.reply(me, me, 1, answerTo{ch: ch}, nil, grpcprocv1.Status_STATUS_NOPROC, "", false); err != nil {
+			if err := n.reply(me, me, 1, answerTo{ch: ch}, nil, procv1.Status_STATUS_NOPROC, "", false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -114,7 +114,7 @@ func TestSecondLocalAnswerIsDropped(t *testing.T) {
 func TestLocalCallGivesUpWithItsCtx(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		type ping = grpcprocv1.Hello
+		type ping = procv1.Hello
 		ctx, cancel := context.WithCancel(t.Context())
 		late, replied := make(chan struct{}), make(chan error, 1)
 		p, err := n.Spawn(func(p *Process[*ping]) error {

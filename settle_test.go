@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // holdHooks holds the first dead letter until released. Closing an outbound
@@ -67,8 +67,8 @@ func newSettleEnv(t *testing.T) settleEnv {
 func (e settleEnv) links(t *testing.T, inc uint64) *inLink {
 	t.Helper()
 	out := testOutLink(t, e.n, NodeID{Name: "b", Incarnation: inc})
-	env := wire(grpcprocv1.Kind_KIND_SEND, e.p.pid, PID{Node: "b", Incarnation: inc, ID: 9}, "")
-	if err := encodeBody(env, &grpcprocv1.Hello{}); err != nil {
+	env := wire(procv1.Kind_KIND_SEND, e.p.pid, PID{Node: "b", Incarnation: inc, ID: 9}, "")
+	if err := encodeBody(env, &procv1.Hello{}); err != nil {
 		t.Fatal(err)
 	}
 	out.q.push(env)
@@ -89,7 +89,7 @@ func (e settleEnv) stream(t *testing.T, inc string) (*fakeStream, chan error) {
 // as a real one does when its server stops.
 func serveStream(t *testing.T, n *Node, inc string) (*fakeStream, chan error) {
 	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "b", mdIncarnation, inc, mdVersion, strconv.Itoa(protoVersion)))
-	fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *grpcprocv1.Frame)}
+	fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}
 	t.Cleanup(fs.end)
 	served := make(chan error, 1)
 	go func() {
@@ -106,12 +106,12 @@ func serveStream(t *testing.T, n *Node, inc string) (*fakeStream, chan error) {
 // monitor has b's process 7 monitor process 5 over fs; the channel is closed
 // once that was dispatched.
 func (e settleEnv) monitor(fs *fakeStream, inc uint64) (Ref, chan struct{}) {
-	mon := wire(grpcprocv1.Kind_KIND_MONITOR, PID{Node: "b", Incarnation: inc, ID: 7}, e.p.pid, "")
+	mon := wire(procv1.Kind_KIND_MONITOR, PID{Node: "b", Incarnation: inc, ID: 7}, e.p.pid, "")
 	mon.Ref = 42
 	dispatched := make(chan struct{})
 	go func() {
-		fs.recv <- &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{mon}}
-		fs.recv <- &grpcprocv1.Frame{} // taken: the monitor was dispatched
+		fs.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{mon}}
+		fs.recv <- &procv1.Frame{} // taken: the monitor was dispatched
 		close(dispatched)
 	}()
 	return Ref{Node: "b", ID: 42}, dispatched
@@ -225,12 +225,12 @@ func TestOldDispatchDoesNotCutTheNewLink(t *testing.T) {
 		fs1, served1 := e.stream(t, "2")
 		// A call to a process that does not exist: dispatch dead-letters it (the
 		// hook holds it, under the old link's mu), then answers noproc.
-		call := wire(grpcprocv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 2, ID: 7}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
+		call := wire(procv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 2, ID: 7}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
 		call.Ref = 1
-		if err := encodeBody(call, &grpcprocv1.Hello{}); err != nil {
+		if err := encodeBody(call, &procv1.Hello{}); err != nil {
 			t.Fatal(err)
 		}
-		fs1.recv <- &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{call}}
+		fs1.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{call}}
 		<-e.h.entered
 		e.n.mu.Lock()
 		first := e.n.in["b"]
@@ -279,12 +279,12 @@ func TestReplacedLinkDownsFirst(t *testing.T) {
 		e.n.in["b"] = &inLink{peer: NodeID{Name: "b", Incarnation: 2}, done: make(chan struct{})}
 		e.n.mu.Unlock()
 		fs, _ := e.stream(t, "2")
-		send := wire(grpcprocv1.Kind_KIND_SEND, r, e.p.pid, "")
-		if err := encodeBody(send, &grpcprocv1.Hello{}); err != nil {
+		send := wire(procv1.Kind_KIND_SEND, r, e.p.pid, "")
+		if err := encodeBody(send, &procv1.Hello{}); err != nil {
 			t.Fatal(err)
 		}
-		fs.recv <- &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{send}}
-		fs.recv <- &grpcprocv1.Frame{}
+		fs.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{send}}
+		fs.recv <- &procv1.Frame{}
 		if first, ok := e.p.mbox.tryPop(); !ok || first.down == nil {
 			t.Fatalf("first item %+v", first)
 		}
@@ -310,13 +310,13 @@ func TestFailedDialCutsOnlyTheLinksItAnswers(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = n.Stop(context.Background()) })
 		fs1, served1 := serveStream(t, n, "2")
-		call := wire(grpcprocv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 2, ID: 7}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
+		call := wire(procv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 2, ID: 7}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
 		call.Ref = 1
-		if err := encodeBody(call, &grpcprocv1.Hello{}); err != nil {
+		if err := encodeBody(call, &procv1.Hello{}); err != nil {
 			t.Fatal(err)
 		}
-		fs1.recv <- &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{call}}
-		fs1.recv <- &grpcprocv1.Frame{} // dispatched: its noproc waits on a dial
+		fs1.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{call}}
+		fs1.recv <- &procv1.Frame{} // dispatched: its noproc waits on a dial
 		<-entered
 		n.mu.Lock()
 		old, d := n.in["b"], n.dialing["b"]

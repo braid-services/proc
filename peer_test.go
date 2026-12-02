@@ -26,20 +26,20 @@ import (
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
-	grpcprocv1 "braid.services/proc/proto/grpcproc/v1"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// fakePeer is a grpcproc.v1.Node server that misbehaves in a chosen way.
+// fakePeer is a braid.proc.v1.Node server that misbehaves in a chosen way.
 type fakePeer struct {
-	grpcprocv1.UnimplementedNodeServer
-	hello *grpcprocv1.Frame
+	procv1.UnimplementedNodeServer
+	hello *procv1.Frame
 	err   error
 	hang  bool
 	held  chan struct{} // if set, the Hello waits until it is closed
 	drop  chan struct{} // if set, the stream ends once it is closed
 }
 
-func (f *fakePeer) Link(stream grpc.BidiStreamingServer[grpcprocv1.Frame, grpcprocv1.Frame]) error {
+func (f *fakePeer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
 	if f.err != nil {
 		return f.err
 	}
@@ -68,7 +68,7 @@ func nodeAgainst(t *testing.T, peer *fakePeer, dialTimeout time.Duration) *proc.
 	t.Helper()
 	ln := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	grpcprocv1.RegisterNodeServer(srv, peer)
+	procv1.RegisterNodeServer(srv, peer)
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 	n, err := proc.NewNode(proc.Config{
@@ -89,9 +89,9 @@ func nodeAgainst(t *testing.T, peer *fakePeer, dialTimeout time.Duration) *proc.
 }
 
 func TestHandshakeFailures(t *testing.T) {
-	frame := func(envs ...*grpcprocv1.Envelope) *grpcprocv1.Frame { return &grpcprocv1.Frame{Envelopes: envs} }
-	hello := func(node string, version uint32) *grpcprocv1.Frame {
-		return frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_HELLO, Hello: &grpcprocv1.Hello{Node: node, Incarnation: 1, Version: version}})
+	frame := func(envs ...*procv1.Envelope) *procv1.Frame { return &procv1.Frame{Envelopes: envs} }
+	hello := func(node string, version uint32) *procv1.Frame {
+		return frame(&procv1.Envelope{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: node, Incarnation: 1, Version: version}})
 	}
 	cases := []struct {
 		name string
@@ -99,10 +99,10 @@ func TestHandshakeFailures(t *testing.T) {
 		want string
 	}{
 		{"server error", &fakePeer{err: status.Error(codes.PermissionDenied, "no")}, "PermissionDenied"},
-		{"not a hello", &fakePeer{hello: frame(&grpcprocv1.Envelope{Kind: grpcprocv1.Kind_KIND_EXIT})}, "expected Hello"},
+		{"not a hello", &fakePeer{hello: frame(&procv1.Envelope{Kind: procv1.Kind_KIND_EXIT})}, "expected Hello"},
 		{"empty frame", &fakePeer{hello: frame()}, "expected Hello"},
 		{"wrong version", &fakePeer{hello: hello("b", 99)}, "protocol 99"},
-		{"wrong node", &fakePeer{hello: hello("c", 2)}, `reached "c"`},
+		{"wrong node", &fakePeer{hello: hello("c", 1)}, `reached "c"`},
 		{"no hello", &fakePeer{hang: true}, "no Hello within DialTimeout (200ms): context canceled"},
 	}
 	for _, tc := range cases {
@@ -124,7 +124,7 @@ func TestHandshakeFailures(t *testing.T) {
 func TestDisconnectDropsADialUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		held := make(chan struct{})
-		hello := &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{{Kind: grpcprocv1.Kind_KIND_HELLO, Hello: &grpcprocv1.Hello{Node: "b", Incarnation: 1, Version: 2}}}}
+		hello := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1}}}}
 		n := nodeAgainst(t, &fakePeer{hello: hello, held: held}, time.Minute)
 		sent := make(chan error, 1)
 		go func() { sent <- n.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }()
@@ -144,8 +144,8 @@ func TestDisconnectDropsADialUnderWay(t *testing.T) {
 }
 
 // sessionHello is b's Hello, counting ended sessions as given.
-func sessionHello(session uint64) *grpcprocv1.Frame {
-	return &grpcprocv1.Frame{Envelopes: []*grpcprocv1.Envelope{{Kind: grpcprocv1.Kind_KIND_HELLO, Hello: &grpcprocv1.Hello{Node: "b", Incarnation: 1, Version: 2, Session: session}}}}
+func sessionHello(session uint64) *procv1.Frame {
+	return &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: session}}}}
 }
 
 // A Hello that counts more ended sessions than the node does tells it the
@@ -354,7 +354,7 @@ func TestInboundRejections(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = cc.Close() })
-		client := grpcprocv1.NewNodeClient(cc)
+		client := procv1.NewNodeClient(cc)
 		open := func(md ...string) error {
 			c, cancel := context.WithTimeout(t.Context(), time.Second)
 			if len(md) > 0 {
@@ -377,20 +377,20 @@ func TestInboundRejections(t *testing.T) {
 			t.Fatalf("no metadata: %v", err)
 		}
 		// A node speaking another protocol version is refused, saying which.
-		if err := open("grpcproc-version", "9", "grpcproc-node", "other"); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "protocol version 9") {
+		if err := open("braid-version", "9", "braid-node", "other"); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "protocol version 9") {
 			t.Fatalf("protocol 9: %v", err)
 		}
-		if err := open("grpcproc-version", "2"); status.Code(err) != codes.InvalidArgument {
+		if err := open("braid-version", "1"); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("no name: %v", err)
 		}
-		if err := open("grpcproc-version", "2", "grpcproc-node", "a"); status.Code(err) != codes.InvalidArgument {
+		if err := open("braid-version", "1", "braid-node", "a"); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("own name: %v", err)
 		}
-		if err := open("grpcproc-version", "2", "grpcproc-node", "z", "grpcproc-incarnation", "5"); err != nil {
+		if err := open("braid-version", "1", "braid-node", "z", "braid-incarnation", "5"); err != nil {
 			t.Fatalf("good hello: %v", err)
 		}
 		// A second link from the same peer replaces the first, which is still open.
-		if err := open("grpcproc-version", "2", "grpcproc-node", "z", "grpcproc-incarnation", "6"); err != nil {
+		if err := open("braid-version", "1", "braid-node", "z", "braid-incarnation", "6"); err != nil {
 			t.Fatalf("replacement: %v", err)
 		}
 		eventually(t, "the replacement link", func() bool {

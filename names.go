@@ -37,8 +37,8 @@ type GlobalName struct {
 // Names is a store of global names: the names of the installation, each held
 // by one process at a time. The core resolves Global targets through it and
 // ties each claim to its process; the store keeps the names, and says when it
-// can no longer vouch for a claim. grpcproc/etcd keeps them in etcd;
-// grpcproctest keeps them in memory.
+// can no longer vouch for a claim. braid.services/etcd keeps them in etcd;
+// proctest keeps them in memory.
 type Names interface {
 	// Watch begins keeping this node's copy of the names, until ctx is done.
 	// Start calls it before the Registrar, and it returns once the copy holds
@@ -130,9 +130,9 @@ var (
 	// ErrTaken is the error of a claim of a name another process holds; the
 	// error itself is a *TakenError, which says which. Across the wire only
 	// its text travels, which errors.Is still matches.
-	ErrTaken = errors.New("grpcproc: name taken")
+	ErrTaken = errors.New("proc: name taken")
 	// ErrNoNames is the error of a claim on a node without Config.Names.
-	ErrNoNames = errors.New("grpcproc: no Config.Names")
+	ErrNoNames = errors.New("proc: no Config.Names")
 )
 
 // TakenError is the error of a claim of a name another process holds.
