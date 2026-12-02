@@ -1,0 +1,11 @@
+#!/bin/sh
+# A go that tells a mutant that does not build (or fails go test's vet) from
+# one the tests kill: "go test ..." first compiles the tests and vets them,
+# running none, and exits 2 if that fails; then runs the real go test.
+REAL=/opt/homebrew/bin/go
+if [ "$1" = test ]; then
+  shift
+  "$REAL" test "$@" -run '^$' >/dev/null 2>&1 || { echo "grpcproc-q2-shim: mutant does not build or fails vet" >&2; exit 2; }
+  exec "$REAL" test "$@"
+fi
+exec "$REAL" "$@"

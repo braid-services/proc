@@ -1,0 +1,62 @@
+## events.go (1)
+events.go:115:33  CONDITIONALS_BOUNDARY  return cur != nil && len(*cur) > 0
+
+## info.go (1)
+info.go:94:7  CONDITIONALS_BOUNDARY  if v < len(names) && names[v] != "" {
+
+## link.go (14)
+link.go:356:34  CONDITIONALS_BOUNDARY  if r != nil && time.Since(r.at) > n.cfg.DialBackoff {
+link.go:368:11  CONDITIONALS_BOUNDARY  if limit < 0 {
+link.go:377:11  CONDITIONALS_BOUNDARY  if prev <= limit/2 { // not 2*prev > limit, which overflows near the largest Duration
+link.go:383:49  ARITHMETIC_BASE        jittered := wait - time.Duration(rand.Float64()*float64(wait)/5)
+link.go:653:26  ARITHMETIC_BASE        est := proto.Size(env) + frameOverhead
+link.go:691:22  CONDITIONALS_BOUNDARY  if peer.Incarnation > n.newest[peer.Name] {
+link.go:691:22  CONDITIONALS_NEGATION  if peer.Incarnation > n.newest[peer.Name] {
+link.go:722:80  CONDITIONALS_BOUNDARY  if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.s
+link.go:919:37  CONDITIONALS_BOUNDARY  young := time.Since(l.established) < n.cfg.DialTimeout
+link.go:930:65  CONDITIONALS_BOUNDARY  backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0
+link.go:938:17  INCREMENT_DECREMENT    n.epochs[peer]++
+link.go:939:19  INCREMENT_DECREMENT    n.settling[peer]++
+link.go:985:17  INCREMENT_DECREMENT    n.epochs[peer]++
+link.go:1013:42  CONDITIONALS_NEGATION  if n.settling[peer]--; n.settling[peer] == 0 {
+
+## names.go (2)
+names.go:254:16  CONDITIONALS_NEGATION  if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+names.go:296:35  CONDITIONALS_NEGATION  if err := nc.Release(ctx); err != nil {
+
+## node.go (17)
+node.go:361:45  ARITHMETIC_BASE        cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 5*time.Second)
+node.go:627:21  CONDITIONALS_NEGATION  restarted = cause != nil
+node.go:640:9  CONDITIONALS_NEGATION  if out != nil || in != nil {
+node.go:640:22  CONDITIONALS_NEGATION  if out != nil || in != nil {
+node.go:681:11  CONDITIONALS_NEGATION  if err == nil {
+node.go:704:21  CONDITIONALS_NEGATION  if !flushed && err == nil {
+node.go:724:10  CONDITIONALS_NEGATION  if err == nil {
+node.go:753:10  CONDITIONALS_NEGATION  if err == nil {
+node.go:946:46  ARITHMETIC_BASE        seen := make(map[string]struct{}, len(n.out)+len(n.in))
+node.go:1078:92  CONDITIONALS_NEGATION  s := SendInfo{From: from, To: pid, ToName: name, Body: body, Call: call, Remote: pid.Node 
+node.go:1128:43  INVERT_NEGATIVES       defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }()
+node.go:1128:43  ARITHMETIC_BASE        defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }()
+node.go:1418:13  CONDITIONALS_NEGATION  if n.hooks != nil {
+node.go:1678:12  CONDITIONALS_BOUNDARY  if len(s) > maxText {
+node.go:1701:57  INVERT_NEGATIVES       if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit {
+node.go:1701:57  ARITHMETIC_BASE        if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit {
+node.go:1701:78  CONDITIONALS_BOUNDARY  if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit {
+
+## process.go (8)
+process.go:596:9  CONDITIONALS_NEGATION  if err != nil && p.ctx.Err() != nil {
+process.go:739:49  CONDITIONALS_NEGATION  match = func(l monitorTarget) bool { return l == t }
+process.go:1080:78  CONDITIONALS_NEGATION  if name := typeName(it.body); p.lastMsg.Load() == nil || *p.lastMsg.Load() != name {
+process.go:1085:125  CONDITIONALS_NEGATION  r := ReceiveInfo{PID: p.pid, Label: p.label, From: it.from, Body: it.body, Down: it.down, 
+process.go:1086:12  CONDITIONALS_NEGATION  if it.at != 0 {
+process.go:1091:16  CONDITIONALS_BOUNDARY  if len(it.md) > 0 {
+process.go:1177:20  CONDITIONALS_NEGATION  if p.busy.Load() == m && p.busySince.Load() == since {
+process.go:1177:47  CONDITIONALS_NEGATION  if p.busy.Load() == m && p.busySince.Load() == since {
+
+## queue.go (5)
+queue.go:80:28  CONDITIONALS_NEGATION  if q.stamped && len(q.in) == 0 {
+queue.go:98:65  CONDITIONALS_BOUNDARY  return b.items > 0 && items >= b.items || b.bytes > 0 && bytes >= b.bytes
+queue.go:173:31  CONDITIONALS_BOUNDARY  if n := int64(len(q.out)); n > q.peak.Load() {
+queue.go:173:31  CONDITIONALS_NEGATION  if n := int64(len(q.out)); n > q.peak.Load() {
+queue.go:176:29  CONDITIONALS_BOUNDARY  if q.stamped && len(q.out) > 0 {
+
