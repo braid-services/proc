@@ -85,11 +85,13 @@ test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... \
 ```
 
 Then coverage, which must stay at 100% for `.` (`./proctest` is measured
-until Phase 2d holds it to 100% too):
+until Phase 2d holds it to 100% too). It lists the statements no test runs,
+and prints nothing when there are none: `go tool cover`'s total is rounded,
+and prints 100.0% with one statement in two thousand missed.
 
 ```sh
 go test -count=1 -coverprofile=coverage.out -coverpkg=. . >/dev/null \
-  && go tool cover -func=coverage.out | awk '/^total:/ {print $3}'
+  && awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' coverage.out
 ```
 
 ## Architecture

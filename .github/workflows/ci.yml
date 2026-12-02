@@ -27,12 +27,14 @@ jobs:
           version: v2.15.0
       - name: Test
         run: go test -race -count=1 ./...
+      # Every statement, not a total rounded to 100.0%, which one missed
+      # statement in two thousand still prints.
       - name: Coverage of the package (must stay at 100%)
         run: |
           go test -count=1 -coverprofile="$RUNNER_TEMP/cover.out" -coverpkg=. .
-          total=$(go tool cover -func="$RUNNER_TEMP/cover.out" | awk '/^total:/ {print $3}')
-          echo "coverage of .: $total"
-          [ "$total" = "100.0%" ] || { go tool cover -func="$RUNNER_TEMP/cover.out" | awk '$3 != "100.0%"'; exit 1; }
+          echo "coverage of .: $(go tool cover -func="$RUNNER_TEMP/cover.out" | awk '/^total:/ {print $3}')"
+          uncovered=$(awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' "$RUNNER_TEMP/cover.out" | sort)
+          [ -z "$uncovered" ] || { echo "statements no test runs:"; echo "$uncovered"; exit 1; }
       # Measured until PLAN.md's Phase 2d brings it to 100%.
       - name: Coverage of proctest
         run: |

@@ -518,3 +518,33 @@ func TestClaimEdges(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// A store that answers a wait cut short with the context's bare error is
+// given the reason the wait ended for, as one that says it is.
+func TestClaimSaysWhyItsWaitEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeNames()
+		f.claim = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		n := fakeNode(t, f)
+		if err := n.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ch := make(chan error, 1)
+		waiting, err := n.Spawn(func(p *proc.Process[proto.Message]) error {
+			_, err := p.Claim(p.Context(), "x", proc.WaitForName())
+			ch <- err
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := n.Exit(t.Context(), waiting.PID(), "give up"); err != nil {
+			t.Fatal(err)
+		}
+		var ee *proc.ExitError
+		if err := <-ch; !errors.As(err, &ee) || ee.Reason != "give up" {
+			t.Fatalf("claim: %v", err)
+		}
+	})
+}
