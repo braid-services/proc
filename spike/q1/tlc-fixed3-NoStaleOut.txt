@@ -1,0 +1,771 @@
+[TLC] Compiling to TLA+ (via Apalache)...
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /private/tmp/claude-501/-Users-floatdrop-github-com-floatdrop-grpcproc/4b0ddc2a-2a4a-4901-b298-37007e26ff17/scratchpad/q1/_apalache-out/server/2026-12-02T21-58-55_14201253535576409926
+# APALACHE version: 0.62.4 | build: 7954daf                       I@21:58:55.691
+Starting checker server on port 8822...                           I@21:58:55.693
+The Apalache server is running on port 8822. Press Ctrl-C to stop.
+Dec 02, 2026 9:58:57 PM com.google.protobuf.GeneratedMessage warnPre22Gencode
+WARNING: Vulnerable protobuf generated type in use: io.grpc.reflection.v1alpha.ServerReflectionRequest
+As of 2022/09/29 (release 21.7) makeExtensionsImmutable should not be called from protobuf gencode. If you are seeing this message, your gencode is vulnerable to a denial of service attack. You should regenerate your code using protobuf 25.6 or later. Use the latest version that meets your needs. However, if you understand the risks and wish to continue with vulnerable gencode, you can set the system property `-Dcom.google.protobuf.use_unsafe_pre22_gencode` on the command line to silence this warning. You also can set `-Dcom.google.protobuf.error_on_unsafe_pre22_gencode` to throw an error instead. See security vulnerability: https://github.com/protocolbuffers/protobuf/security/advisories/GHSA-h4h5-3hr4-j3g2
+PASS #0: SanyParser                                               I@21:58:58.087
+[TLC] Running TLC model checker...
+
+TLC2 Version 2026.12.02.165901
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 110 and seed -7096365602965188520 with 14 workers on 14 cores with 8192MB heap and 64MB offheap memory [pid: 73145] (Mac OS X 26.7 aarch64, Homebrew 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/fixed3.tla (file:/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/fixed3.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/Integers.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/Sequences.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/FiniteSets.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/TLC.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/Apalache.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Apalache.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/Variants.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Variants.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/_TLCTrace.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/Naturals.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/tlc-1734531074482941295/TLCExt.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Apalache
+Semantic processing of module Variants
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module fixed3
+Linting of module Apalache
+Linting of module Variants
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module fixed3
+Starting... (2026-12-02 21:59:01)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-02 21:59:01.
+Progress(13) at 2026-12-02 21:59:04: 1,160,588 states generated (1,160,588 s/min), 169,401 distinct states found (169,401 ds/min), 89,984 states left on queue.
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+fixed3_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 1,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 2: <fixed3_sessions_Dial("A") line 150, col 3 to line 182, col 7 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 1, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 1, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 2,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 3: <fixed3_sessions_Restart("A") line 312, col 3 to line 399, col 7 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "new",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 2,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 4: <fixed3_sessions_Dial("A") line 150, col 3 to line 182, col 7 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 2, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "new",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 5: <fixed3_sessions_ServeHello("B",1) line 193, col 3 to line 233, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 2, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 6: <fixed3_sessions_ServeHello("B",2) line 193, col 3 to line 233, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 0, B |-> 0],
+  out |-> [A |-> 0, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 2, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "dialing",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 7: <fixed3_sessions_FinishDial("A",2) line 800, col 3 to line 870, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 0],
+  out |-> [A |-> 2, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 8: <fixed3_sessions_ServeInstall("B",2) line 745, col 3 to line 789, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 2],
+  out |-> [A |-> 2, B |-> 0],
+  inb |-> [A |-> 0, B |-> 2],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "open",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 9: <fixed3_sessions_Disconnect("B") line 700, col 3 to line 734, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 1],
+  newest |-> [A |-> 1, B |-> 0],
+  out |-> [A |-> 2, B |-> 0],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 10: <fixed3_sessions_ServeInstall("B",1) line 745, col 3 to line 789, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 1],
+  out |-> [A |-> 2, B |-> 0],
+  inb |-> [A |-> 0, B |-> 1],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "open",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] ),
+  next |-> 3,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 11: <fixed3_sessions_Dial("B") line 150, col 3 to line 182, col 7 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 1],
+  out |-> [A |-> 2, B |-> 0],
+  inb |-> [A |-> 0, B |-> 1],
+  dialing |-> [A |-> 0, B |-> 3],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "open",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "new",
+              dlr |-> "dialing",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 12: <fixed3_sessions_ServeHello("A",3) line 193, col 3 to line 233, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 1],
+  out |-> [A |-> 2, B |-> 0],
+  inb |-> [A |-> 0, B |-> 1],
+  dialing |-> [A |-> 0, B |-> 3],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "open",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 2,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "dialing",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 13: <fixed3_sessions_FinishDial("B",3) line 800, col 3 to line 870, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 2],
+  out |-> [A |-> 2, B |-> 3],
+  inb |-> [A |-> 0, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 2,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "hello",
+              dlr |-> "open",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+State 14: <fixed3_sessions_ServeInstall("A",3) line 745, col 3 to line 789, col 8 of module fixed3>
+fixed3_sessions_s = [ inc |-> [A |-> 2, B |-> 1],
+  epochs |-> [A |-> 0, B |-> 0],
+  newest |-> [A |-> 1, B |-> 2],
+  out |-> [A |-> 2, B |-> 3],
+  inb |-> [A |-> 3, B |-> 0],
+  dialing |-> [A |-> 0, B |-> 0],
+  links |->
+      ( 0 :>
+            [ from |-> "",
+              to |-> "",
+              fromInc |-> 0,
+              toInc |-> 0,
+              meta |-> 0,
+              hello |-> -1,
+              srv |-> "unused",
+              dlr |-> "unused",
+              broken |-> FALSE ] @@
+        1 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 1,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "closed",
+              broken |-> FALSE ] @@
+        2 :>
+            [ from |-> "A",
+              to |-> "B",
+              fromInc |-> 2,
+              toInc |-> 1,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "closed",
+              dlr |-> "open",
+              broken |-> FALSE ] @@
+        3 :>
+            [ from |-> "B",
+              to |-> "A",
+              fromInc |-> 1,
+              toInc |-> 2,
+              meta |-> 0,
+              hello |-> 0,
+              srv |-> "open",
+              dlr |-> "open",
+              broken |-> FALSE ] ),
+  next |-> 4,
+  watch |-> [st |-> "none", by |-> "", via |-> 0, down |-> 0] ]
+
+3693831 states generated, 490926 distinct states found, 232976 states left on queue.
+The depth of the complete state graph search is 14.
+Finished in 11s at (2026-12-02 21:59:12)
+Trace exploration spec path: /var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-QWeUXo/fixed3_TTrace_1796230741.tla
+
+[violation] Found an issue (11799ms).
+error: found a counterexample
+$Q verify --backend tlc --main fixed3 --invariant $inv --verbosity 3   36.59s user 1.25s system 199% cpu 18.938 total

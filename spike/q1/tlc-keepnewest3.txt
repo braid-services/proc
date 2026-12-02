@@ -1,0 +1,60 @@
+[TLC] Compiling to TLA+ (via Apalache)...
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /private/tmp/claude-501/-Users-floatdrop-github-com-floatdrop-grpcproc/4b0ddc2a-2a4a-4901-b298-37007e26ff17/scratchpad/q1/_apalache-out/server/2026-12-02T21-51-42_4775524068103013275
+# APALACHE version: 0.62.4 | build: 7954daf                       I@21:51:42.556
+Starting checker server on port 8822...                           I@21:51:42.559
+The Apalache server is running on port 8822. Press Ctrl-C to stop.
+Dec 02, 2026 9:51:44 PM com.google.protobuf.GeneratedMessage warnPre22Gencode
+WARNING: Vulnerable protobuf generated type in use: io.grpc.reflection.v1alpha.ServerReflectionRequest
+As of 2022/09/29 (release 21.7) makeExtensionsImmutable should not be called from protobuf gencode. If you are seeing this message, your gencode is vulnerable to a denial of service attack. You should regenerate your code using protobuf 25.6 or later. Use the latest version that meets your needs. However, if you understand the risks and wish to continue with vulnerable gencode, you can set the system property `-Dcom.google.protobuf.use_unsafe_pre22_gencode` on the command line to silence this warning. You also can set `-Dcom.google.protobuf.error_on_unsafe_pre22_gencode` to throw an error instead. See security vulnerability: https://github.com/protocolbuffers/protobuf/security/advisories/GHSA-h4h5-3hr4-j3g2
+PASS #0: SanyParser                                               I@21:51:45.260
+[TLC] Running TLC model checker...
+
+TLC2 Version 2026.12.02.165146
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 92 and seed -8139911881698099099 with 14 workers on 14 cores with 8192MB heap and 64MB offheap memory [pid: 52681] (Mac OS X 26.7 aarch64, Homebrew 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/keepNewest3.tla (file:/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/keepNewest3.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/Integers.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/Sequences.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/FiniteSets.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/TLC.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/Apalache.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Apalache.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/Variants.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Variants.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/_TLCTrace.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/Naturals.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /private/var/folders/1f/4hhl803x0jgf0r9nh0lc7pfc0000gn/T/quint-tlc-SZZEQz/tlc-4004778142130235957/TLCExt.tla (jar:file:/Users/floatdrop/.quint/apalache-dist-0.62.4/apalache/lib/apalache.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Apalache
+Semantic processing of module Variants
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module keepNewest3
+Linting of module Apalache
+Linting of module Variants
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module keepNewest3
+Starting... (2026-12-02 21:51:47)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-02 21:51:47.
+Progress(13) at 2026-12-02 21:51:50: 1,852,267 states generated (1,852,267 s/min), 250,629 distinct states found (250,629 ds/min), 126,163 states left on queue.
+Progress(19) at 2026-12-02 21:52:50: 37,476,454 states generated (35,624,187 s/min), 3,216,924 distinct states found (2,966,295 ds/min), 551,530 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.1E-5
+  based on the actual fingerprints:  val = 7.1E-7
+54625973 states generated, 4119020 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 26.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 11 and the 95th percentile is 3).
+Finished in 01min 47s at (2026-12-02 21:53:34)
+
+[ok] No violation found (107498ms).
+$Q verify --backend tlc --main keepNewest3 --invariant Safety --verbosity 3   454.13s user 8.62s system 406% cpu 1:53.81 total
