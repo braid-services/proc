@@ -13,25 +13,21 @@ deleted; git keeps it.
 | # | Decision | Consequence |
 |---|---|---|
 | D1 | Module `braid.services/proc`, package `proc`, test harness `braid.services/proc/proctest`; the repository is github.com/braid-services/proc, and braid.services serves the import path | Call sites read `proc.PID`, `proc.Down`, `proc.Named[M]`, `proc.WithName`; the constructor stays `proc.NewNode`, since `proc.New` reads as a new process. `https://braid.services/proc?go-get=1`, and the same for every path under it, must answer with `<meta name="go-import" content="braid.services/proc git https://github.com/braid-services/proc">` before anyone outside can fetch the module; the module proxy and pkg.go.dev read the same tag. CI does not need it: it builds the checkout |
-| D2 | The repository holds the runtime package, its wire proto and `proctest`, nothing else | actor, pubsub, inspect, groups, cron, leader, saga, etcd, otel, grpcprocctl, the protoc plugin with `options.proto`, examples, benchmarks and the site become their own repositories later (Phase 6) |
+| D2 | The repository holds the runtime package, its wire proto and `proctest`, nothing else | actor, pubsub, inspect, groups, cron, leader, saga, etcd, otel, the CLI, the protoc plugin with `options.proto`, examples, benchmarks and the site become their own repositories later (Phase 6) |
 | D3 | Fresh history: one import commit naming floatdrop/grpcproc@v0.17.0 | The rationale that lived in old commit messages moves into `docs/DESIGN.md` as it is needed, or is read in the old repository |
 | D4 | Dependencies: the standard library, gRPC and protobuf | `fsm` goes with leader and saga, its only users |
-| D5 | The proto package stays `grpcproc.v1` (service `grpcproc.v1.Node`) through the import; only `go_package` changes. Its name after that is Q3 | Old and new cannot be linked into one binary: both register `grpcproc/v1/grpcproc.proto`, and protobuf-go refuses a conflicting registration at init. Each extension moves whole, never half ported |
+| D5 | The wire is named for the organization (Q3, settled: everything named `grpcproc` follows the rename): proto package `braid.proc.v1`, service `braid.proc.v1.Node`, file `proto/braid/proc/v1/proc.proto`, Go package `braid.services/proc/proto/braid/proc/v1` (`procv1`); the extensions' protos are `braid.<name>.v1`. The import keeps `grpcproc.v1`, and Phase 1's second commit renames it | Nothing is registered under a name floatdrop/grpcproc uses, so the two modules can be linked into one binary, as a bridge between an old cluster and a new one would be. Their types still differ, so an extension still moves whole, never half ported |
 | D6 | Verification: an invariant map, mutation testing, a formal model of links and sessions, a long fuzz campaign | Phase 2 and Phase 5 |
 | D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
-| D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. `protoVersion` becomes 3 in Phase 1 and never reuses 1 or 2, so a v0.17 node is refused at the handshake, not half understood |
-| D9 | Names on the wire say `grpcproc`, names seen from Go say `proc` | Kept: `grpcproc.v1`, the `grpcproc-*` metadata keys. Renamed in Phase 1: error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name` |
+| D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. A v0.17 node dialling a new one finds no `grpcproc.v1.Node` served and gets `Unimplemented`, so the new protocol counts its versions from 1 again |
+| D9 | Names on the wire say `braid`, names seen from Go say `proc` | Renamed in Phase 1's second commit: the proto package and file (D5), metadata keys `grpcproc-*` to `braid-*`, the test proto `grpcproc.test.v1` to `braid.proc.test.v1`, error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name`. Reasons (`noproc`, `noconnection`, ...) are Erlang's words and stay. The tools follow in Phase 6: `protoc-gen-braid`, `braidctl` |
 | D10 | Mutation testing in two passes (Q2, settled by the Phase 0 trial): gremlins v0.7.0 flips operators; go-mutesting (avito-tech fork, pinned) removes statements and forces conditions, through `scripts/mutate.sh`. Neither enters `go.mod` | Over v0.17.0's root package they left survivors on 41 and 222 lines, 31 of them shared: each reaches what the other cannot, and the removals (a `settle`, an `Unlock`, a `cancel`, a `close`) are what the session and lock invariants fear most. gremlins marks an equivalent mutant on its line, `//nomutant:<type> <reason>`; the runner reads `testdata/mutation/equivalent.txt`. See Phase 2b |
 | D11 | The formal model is written in Quint (0.35.0) and checked with its TLC backend (Q1, settled by the Phase 0 trial) | `quint test` replays counterexamples with Node alone; `quint verify --backend tlc` needs Java 17 or later. Apalache took 468 s for 6 steps where TLC covered the whole 3-link space in 107 s, and the random simulator missed a bug TLC finds in seconds, so neither is the checker. TLA+ stays reachable as `quint compile --target tlaplus` |
 
 ## Open questions
 
 A question goes here with its default until decided and the phase that
-settles it, and moves to the decisions once settled.
-
-| # | Question | Default until decided | Settle in |
-|---|---|---|---|
-| Q3 | The organization is now braid-services, and D5 and D9 named the wire after the old one. Do names on the wire follow it: proto package `braid.proc.v1` (service `braid.proc.v1.Node`), metadata keys `braid-*`, the extensions' protos `braid.<name>.v1`? A new proto name also ends D5's registry conflict with floatdrop/grpcproc | `grpcproc.v1` and `grpcproc-*`, as D5 and D9 have them | Phase 1's second commit, which renames what peers see anyway |
+settles it, and moves to the decisions once settled. None is open.
 
 ## Phase 0: bootstrap
 
@@ -73,9 +69,9 @@ Q2 are answered.
 
 Two commits. The first, `Import the runtime from floatdrop/grpcproc v0.17.0`,
 changes Go names and import paths and nothing else, so it can be checked
-mechanically. The second makes the restart visible (D8, D9): error prefixes
-`proc: `, pprof label keys `proc.*`, `protoVersion = 3`, and the tests that
-spell any of them.
+mechanically. The second makes the restart visible (D5, D8, D9): the wire's
+names, the error prefixes and pprof label keys, `protoVersion = 1`, and the
+tests that spell any of them.
 
 What comes over:
 
@@ -85,11 +81,11 @@ What comes over:
 | `grpcproctest/` | `proctest/` |
 | `internal/testpb/` | `internal/testpb/` |
 | `testdata/fuzz/` (FuzzScenario, FuzzServeLink seeds) | `testdata/fuzz/` |
-| `proto/grpcproc/v1/grpcproc.proto` | same path; `go_package = "braid.services/proc/proto/grpcproc/v1;grpcprocv1"` (both follow Q3 in the second commit) |
+| `proto/grpcproc/v1/grpcproc.proto` | first the same path, with `go_package = "braid.services/proc/proto/grpcproc/v1;grpcprocv1"`; then `proto/braid/proc/v1/proc.proto`, `package braid.proc.v1`, `go_package = "braid.services/proc/proto/braid/proc/v1;procv1"` (D5) |
 
 With the code come the tooling and documentation it needs:
 - `buf.yaml` and `buf.gen.yaml` for `protoc-gen-go` and `protoc-gen-go-grpc`
-  only (service `grpcproc.v1.Node`), over `proto` and `internal`;
+  only (service `braid.proc.v1.Node`), over `proto` and `internal`;
 - in CI, the coverage step (100% for `.`; `./proctest` is measured, 88.1% at
   v0.17.0 with the root package's tests counted, and held to 100% from
   Phase 2d), the generated-code
@@ -103,18 +99,18 @@ which no runtime code uses), every subdirectory package, every nested module,
 `docs/`, `site/`, `scripts/`, the README's embedded examples.
 
 Renamed in the first commit: the package, import paths, `grpcproctest` to
-`proctest`. In the second: what D9 lists, and `protoVersion`. Not renamed: the
-proto package, the metadata keys, reasons.
+`proctest`. In the second: what D5 and D9 list, `grpcprocv1` to `procv1` in
+the Go code, and `protoVersion`. Not renamed: reasons.
 
 Done when:
 - the gate passes: `test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... && go test -race -count=1 ./...`;
 - coverage of `.` is 100%;
 - `go test -list '.*' .` lists the same 225 tests, fuzzers, examples and
   benchmarks as v0.17.0;
-- `go doc -all .` differs from v0.17.0's only in the package name, paths, the
-  values of the `Profile*` constants and the text of the error variables;
-- a test shows a node of protocol 2 refused at the handshake with both
-  versions named;
+- `go doc -all .` differs from v0.17.0's only in the package name, paths,
+  `PIDFromProto`'s parameter (`*procv1.PID`), the values of the `Profile*`
+  constants and the text of the error variables;
+- the tests of a version mismatch at the handshake pass with the new numbers;
 - the fuzz corpus replays and the nightly stress
   (`go test -race -count=25 -cpu=1,2,4,8 ./...`) passes once.
 
@@ -350,10 +346,10 @@ moved out and why.
 | Timers | `Timer`, `Process.SendAfter` | Only groups uses it. Does it promise more than `time.AfterFunc` plus a send (a cancelled timer never delivers)? |
 | Waiting | `Node.Wait` | Needed in the core, or a process with a monitor? |
 | Call metadata | `Metadata`, `WithMetadata`, `MetadataFrom` | pubsub and saga use it. Does it need the wire, or can it ride in the message? |
-| The wire | every message and field of `grpcproc.proto`, the `grpcproc-*` metadata keys, the `Hello` | Audited like the API (D8): each field says who reads it, or goes, and an API change above that removes a feature removes its fields. Nothing is kept for an older peer; there is none |
+| The wire | every message and field of `proc.proto`, the `braid-*` metadata keys, the `Hello` | Audited like the API (D8): each field says who reads it, or goes, and an API change above that removes a feature removes its fields. Nothing is kept for an older peer; there is none |
 | Knobs | `Config.CopyLocal`, `MaxQueued`, `MaxQueuedBytes`, `MaxMessageSize`, `DialTimeout`, `DialBackoff`, `DialOptionsFor`, `Advertise`, `Incarnation`, `Metadata` | Each keeps a sentence saying who needs it, or goes |
 | Names that repeat the package | `ProcessInfo` → `Info`, `ProcessState` → `State`; `ErrNoProc` | Rename while nobody depends on `proc` |
-| Proto in the API | `PIDFromProto` | Stays: extensions' protos embed `grpcproc.v1.PID` |
+| Proto in the API | `PIDFromProto` | Stays: extensions' protos embed `braid.proc.v1.PID` |
 | Membership | `Member`, `MemberEvent`, `Membership`, `Registrar`, `Node.Member`, `Node.Members` | Stays: the core judges links by it. Add `StaticMembership` beside `StaticResolver`, so the cluster always has a member list |
 
 Then the code itself, each step behaviour-preserving and checked by Phase 2's
@@ -444,11 +440,11 @@ its first tag:
 
 1. `actor`: handler loop, supervisors, `Workers`.
 2. `pubsub`.
-3. `protoc-gen-grpcproc` (its name follows Q3): the plugin, with
-   `options.proto` under a proto package of its own; its generated code
-   imports `proc`, and `pubsub` only for a service that marks a topic.
+3. `protoc-gen-braid` (was `protoc-gen-grpcproc`): the plugin, with
+   `options.proto` under a `braid.` proto package of its own; its generated
+   code imports `proc`, and `pubsub` only for a service that marks a topic.
 4. `inspect`: the Inspector service.
-5. `grpcprocctl` (its name follows Q3): with the walk replaced by the member
+5. `braidctl` (was `grpcprocctl`): with the walk replaced by the member
    list (the `Membership`, or `--members`/`--etcd` given to the tool), each
    node's Inspector dialled directly, and per-extension views living in the
    extensions' own client packages rather than as strings in the tool.

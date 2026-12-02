@@ -34,9 +34,10 @@ code in Phase 1.
 - **Dependencies are the standard library, gRPC and protobuf.** Anything that
   needs another belongs in another repository, plugged into an interface
   this one defines.
-- **Names on the wire say `grpcproc`, names seen from Go say `proc`** (D9):
-  the proto package `grpcproc.v1` and the `grpcproc-*` metadata keys; error
-  prefixes `proc: ` and pprof label keys `proc.*`.
+- **Names on the wire say `braid`, names seen from Go say `proc`** (D5, D9):
+  the proto package `braid.proc.v1` and the `braid-*` metadata keys; error
+  prefixes `proc: ` and pprof label keys `proc.*`. Until Phase 1's second
+  commit, the imported code still says `grpcproc`.
 - **Comments are short.** State what the code does or which invariant it
   carries, in one line where possible. Do not narrate the change, justify the
   edit, compare with the previous version, or record history: the deep
