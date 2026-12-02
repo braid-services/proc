@@ -1,4 +1,4 @@
-# Plan: github.com/grpcproc/proc
+# Plan: braid.services/proc
 
 The runtime of floatdrop/grpcproc, moved to its own repository as package
 `proc`: minimal, documented, and checked against a written list of what it
@@ -12,11 +12,11 @@ deleted; git keeps it.
 
 | # | Decision | Consequence |
 |---|---|---|
-| D1 | Module `github.com/grpcproc/proc`, package `proc`, test harness `proc/proctest` | Call sites read `proc.PID`, `proc.Down`, `proc.Named[M]`, `proc.WithName`; the constructor stays `proc.NewNode`, since `proc.New` reads as a new process |
+| D1 | Module `braid.services/proc`, package `proc`, test harness `braid.services/proc/proctest`; the repository is github.com/braid-services/proc, and braid.services serves the import path | Call sites read `proc.PID`, `proc.Down`, `proc.Named[M]`, `proc.WithName`; the constructor stays `proc.NewNode`, since `proc.New` reads as a new process. `https://braid.services/proc?go-get=1`, and the same for every path under it, must answer with `<meta name="go-import" content="braid.services/proc git https://github.com/braid-services/proc">` before anyone outside can fetch the module; the module proxy and pkg.go.dev read the same tag. CI does not need it: it builds the checkout |
 | D2 | The repository holds the runtime package, its wire proto and `proctest`, nothing else | actor, pubsub, inspect, groups, cron, leader, saga, etcd, otel, grpcprocctl, the protoc plugin with `options.proto`, examples, benchmarks and the site become their own repositories later (Phase 6) |
 | D3 | Fresh history: one import commit naming floatdrop/grpcproc@v0.17.0 | The rationale that lived in old commit messages moves into `docs/DESIGN.md` as it is needed, or is read in the old repository |
 | D4 | Dependencies: the standard library, gRPC and protobuf | `fsm` goes with leader and saga, its only users |
-| D5 | The proto package stays `grpcproc.v1` (service `grpcproc.v1.Node`): the protocol keeps the organization's name; only `go_package` changes | Old and new cannot be linked into one binary: both register `grpcproc/v1/grpcproc.proto`, and protobuf-go refuses a conflicting registration at init. Each extension moves whole, never half ported |
+| D5 | The proto package stays `grpcproc.v1` (service `grpcproc.v1.Node`) through the import; only `go_package` changes. Its name after that is Q3 | Old and new cannot be linked into one binary: both register `grpcproc/v1/grpcproc.proto`, and protobuf-go refuses a conflicting registration at init. Each extension moves whole, never half ported |
 | D6 | Verification: an invariant map, mutation testing, a formal model of links and sessions, a long fuzz campaign | Phase 2 and Phase 5 |
 | D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
 | D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. `protoVersion` becomes 3 in Phase 1 and never reuses 1 or 2, so a v0.17 node is refused at the handshake, not half understood |
@@ -26,13 +26,18 @@ deleted; git keeps it.
 
 ## Open questions
 
-None. A question that comes up goes here with its default until decided and
-the phase that settles it, and moves to the decisions once settled.
+A question goes here with its default until decided and the phase that
+settles it, and moves to the decisions once settled.
+
+| # | Question | Default until decided | Settle in |
+|---|---|---|---|
+| Q3 | The organization is now braid-services, and D5 and D9 named the wire after the old one. Do names on the wire follow it: proto package `braid.proc.v1` (service `braid.proc.v1.Node`), metadata keys `braid-*`, the extensions' protos `braid.<name>.v1`? A new proto name also ends D5's registry conflict with floatdrop/grpcproc | `grpcproc.v1` and `grpcproc-*`, as D5 and D9 have them | Phase 1's second commit, which renames what peers see anyway |
 
 ## Phase 0: bootstrap
 
-1. `git init` here, and the public GitHub repository `grpcproc/proc`.
-2. `go.mod`: `module github.com/grpcproc/proc`, `go 1.27.1`, no requirements
+1. `git init` here, and the public GitHub repository `braid-services/proc`
+   (created as `grpcproc/proc`, before the organization was renamed).
+2. `go.mod`: `module braid.services/proc`, `go 1.27.1`, no requirements
    until Phase 1 brings code that has them.
 3. `LICENSE` (MIT, as the old repository), `.golangci.yml` (golangci-lint v2,
    revive's `unused-receiver` and `unused-parameter`, revive off for tests),
@@ -80,7 +85,7 @@ What comes over:
 | `grpcproctest/` | `proctest/` |
 | `internal/testpb/` | `internal/testpb/` |
 | `testdata/fuzz/` (FuzzScenario, FuzzServeLink seeds) | `testdata/fuzz/` |
-| `proto/grpcproc/v1/grpcproc.proto` | same path; `go_package = "github.com/grpcproc/proc/proto/grpcproc/v1;grpcprocv1"` |
+| `proto/grpcproc/v1/grpcproc.proto` | same path; `go_package = "braid.services/proc/proto/grpcproc/v1;grpcprocv1"` (both follow Q3 in the second commit) |
 
 With the code come the tooling and documentation it needs:
 - `buf.yaml` and `buf.gen.yaml` for `protoc-gen-go` and `protoc-gen-go-grpc`
@@ -424,33 +429,39 @@ v0.1.0 is tagged when:
 - Phases 0 to 4 are done and no question is left open;
 - the campaign ran clean after the last change to link or session code;
 - the model checks, and the mutation run has no unexplained survivor;
-- every row of `docs/INVARIANTS.md` has a guard.
+- every row of `docs/INVARIANTS.md` has a guard;
+- braid.services serves the import path (D1): from a clean module outside the
+  repository, `GOPROXY=direct go list -m braid.services/proc@main` and the
+  same for `braid.services/proc/proctest` resolve. Checked before the tag,
+  since a tag the proxy cannot fetch is one nobody can use.
 
 ## Phase 6: the rest of the organization (outline)
 
 Each repository gets its own plan when its turn comes, ported to the `proc`
-of v0.1.0 so it is ported once:
+of v0.1.0 so it is ported once. Each is `github.com/braid-services/<name>`,
+imported as `braid.services/<name>`, and needs its own vanity page before
+its first tag:
 
-1. `grpcproc/actor`: handler loop, supervisors, `Workers`.
-2. `grpcproc/pubsub`.
-3. `grpcproc/protoc-gen-grpcproc`: the plugin, with `options.proto` under a
-   proto package of its own; its generated code imports `proc`, and `pubsub`
-   only for a service that marks a topic.
-4. `grpcproc/inspect`: the Inspector service.
-5. `grpcproc/grpcprocctl`: with the walk replaced by the member list (the
-   `Membership`, or `--members`/`--etcd` given to the tool), each node's
-   Inspector dialled directly, and per-extension views living in the
+1. `actor`: handler loop, supervisors, `Workers`.
+2. `pubsub`.
+3. `protoc-gen-grpcproc` (its name follows Q3): the plugin, with
+   `options.proto` under a proto package of its own; its generated code
+   imports `proc`, and `pubsub` only for a service that marks a topic.
+4. `inspect`: the Inspector service.
+5. `grpcprocctl` (its name follows Q3): with the walk replaced by the member
+   list (the `Membership`, or `--members`/`--etcd` given to the tool), each
+   node's Inspector dialled directly, and per-extension views living in the
    extensions' own client packages rather than as strings in the tool.
-6. `grpcproc/groups`, `grpcproc/cron`, `grpcproc/leader` (takes `fsm` and its
-   diagrams), `grpcproc/saga` (with `postgres` and `sagatest`, takes `fsm`),
-   `grpcproc/etcd`, `grpcproc/otel` (leader's metrics move to the leader
-   repository).
-7. `grpcproc/benchmarks` (against ergo, GoAkt, Hollywood, Proto.Actor) and
-   the documentation site, which needs every module.
+6. `groups`, `cron`, `leader` (takes `fsm` and its diagrams), `saga` (with
+   `postgres` and `sagatest`, takes `fsm`), `etcd`, `otel` (leader's metrics
+   move to the leader repository).
+7. `benchmarks` (against ergo, GoAkt, Hollywood, Proto.Actor) and the
+   documentation site, which needs every module.
 
-For the organization: a `go.work` recipe for working across repositories, and
-a script that bumps every repository to a new `proc` and opens the pull
-requests. Whether floatdrop/grpcproc gets a notice pointing here, and when it
+For the organization: a `go.work` recipe for working across repositories, a
+script that bumps every repository to a new `proc` and opens the pull
+requests, and the vanity pages: one per module, answering for every path
+under it. Whether floatdrop/grpcproc gets a notice pointing here, and when it
 is archived, is the owner's call.
 
 ## Risks

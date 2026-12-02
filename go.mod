@@ -1,3 +1,3 @@
-module github.com/grpcproc/proc
+module braid.services/proc
 
 go 1.27.1

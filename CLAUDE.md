@@ -2,10 +2,11 @@
 
 Guidance for Claude Code (claude.ai/code) working in this repository.
 
-`github.com/grpcproc/proc` gives goroutines Erlang-style processes over gRPC:
+`braid.services/proc` gives goroutines Erlang-style processes over gRPC:
 typed mailboxes, `Send`, `Call`, `Monitor`, `Link` and `Exit`, the same
 whether the target runs in this binary or on another node. It is the runtime
-of the github.com/grpcproc organization and nothing more: actors and
+of the github.com/braid-services organization, whose modules are served at
+braid.services, and nothing more: actors and
 supervisors, pub/sub, the Inspector, groups, cron, leader election, sagas,
 discovery and telemetry adapters, the CLI and the protoc plugin are
 repositories of their own.
