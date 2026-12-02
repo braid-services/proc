@@ -1,0 +1,354 @@
+# Plan: github.com/grpcproc/proc
+
+The runtime of floatdrop/grpcproc, moved to its own repository as package
+`proc`: minimal, documented, and checked against a written list of what it
+promises. The source is floatdrop/grpcproc at v0.17.0, which is frozen: no
+fixes land there.
+
+This file lives at the repository's root until v0.1.0 is tagged, then is
+deleted; git keeps it.
+
+## Decisions
+
+| # | Decision | Consequence |
+|---|---|---|
+| D1 | Module `github.com/grpcproc/proc`, package `proc`, test harness `proc/proctest` | Call sites read `proc.PID`, `proc.Down`, `proc.Named[M]`, `proc.WithName`; the constructor stays `proc.NewNode`, since `proc.New` reads as a new process |
+| D2 | The repository holds the runtime package, its wire proto and `proctest`, nothing else | actor, pubsub, inspect, groups, cron, leader, saga, etcd, otel, grpcprocctl, the protoc plugin with `options.proto`, examples, benchmarks and the site become their own repositories later (Phase 6) |
+| D3 | Fresh history: one import commit naming floatdrop/grpcproc@v0.17.0 | The rationale that lived in old commit messages moves into `docs/DESIGN.md` as it is needed, or is read in the old repository |
+| D4 | Dependencies: the standard library, gRPC and protobuf | `fsm` goes with leader and saga, its only users |
+| D5 | The proto package stays `grpcproc.v1` (service `grpcproc.v1.Node`): the protocol keeps the organization's name; only `go_package` changes | Old and new cannot be linked into one binary: both register `grpcproc/v1/grpcproc.proto`, and protobuf-go refuses a conflicting registration at init. Each extension moves whole, never half ported |
+| D6 | Verification: an invariant map, mutation testing, a formal model of links and sessions, a long fuzz campaign | Phase 2 and Phase 5 |
+| D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
+| D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. `protoVersion` becomes 3 in Phase 1 and never reuses 1 or 2, so a v0.17 node is refused at the handshake, not half understood |
+| D9 | Names on the wire say `grpcproc`, names seen from Go say `proc` | Kept: `grpcproc.v1`, the `grpcproc-*` metadata keys. Renamed in Phase 1: error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name` |
+
+## Open questions
+
+Each is settled where its phase says, and recorded in this table when it is.
+
+| # | Question | Default until decided | Settle in |
+|---|---|---|---|
+| Q1 | Formal model in Quint or TLA+ | Quint: TLA+ semantics, a syntax Go programmers read, a simulator and Apalache, and ITF traces a Go test can replay | Phase 0 spike |
+| Q2 | Mutation tool: gremlins, go-mutesting (avito-tech fork) or ooze | The one that handles generic methods and `testing/synctest` | Phase 0 spike |
+
+## Phase 0: bootstrap
+
+1. `git init` here, and the public GitHub repository `grpcproc/proc`.
+2. `go.mod`: `module github.com/grpcproc/proc`, `go 1.27.1`, no requirements
+   until Phase 1 brings code that has them.
+3. `LICENSE` (MIT, as the old repository), `.golangci.yml` (golangci-lint v2,
+   revive's `unused-receiver` and `unused-parameter`, revive off for tests),
+   a `doc.go` with the package clause, a README that points here.
+4. `CLAUDE.md`, cut down from the old one to the working rules: modern Go
+   through the `use-modern-go` skill, no reimplemented standard library, short
+   comments, the gate and a `code-review` pass before every commit, behaviour
+   claims checked against the code, D9's naming rule. Nothing about nested
+   modules, embedmd, the site or releases of many modules. Its architecture,
+   invariants and testing strategy come in Phase 1, with the code they
+   describe.
+5. Spikes, each a throwaway branch with a short written result:
+   - Q1: model the handshake's session count (`epochs`, the `Hello` maximum,
+     taking rather than incrementing) in Quint, and check that both ends
+     agree. If Quint cannot say it plainly, use TLA+.
+   - Q2: run each mutation tool over `queue.go` of the imported code. It must
+     build generic methods (`Addr.Call[R]`), run `synctest` tests, and finish
+     the package in minutes; the suite takes 1.5 s without `-race` on 14 cores.
+
+Done when: CI runs gofmt, vet, lint and tests on an empty package, and Q1 and
+Q2 are answered.
+
+## Phase 1: import
+
+Two commits. The first, `Import the runtime from floatdrop/grpcproc v0.17.0`,
+changes Go names and import paths and nothing else, so it can be checked
+mechanically. The second makes the restart visible (D8, D9): error prefixes
+`proc: `, pprof label keys `proc.*`, `protoVersion = 3`, and the tests that
+spell any of them.
+
+What comes over:
+
+| From floatdrop/grpcproc | To |
+|---|---|
+| root `*.go`, tests and `bench_test.go` included | root, `package proc` and `package proc_test` |
+| `grpcproctest/` | `proctest/` |
+| `internal/testpb/` | `internal/testpb/` |
+| `testdata/fuzz/` (FuzzScenario, FuzzServeLink seeds) | `testdata/fuzz/` |
+| `proto/grpcproc/v1/grpcproc.proto` | same path; `go_package = "github.com/grpcproc/proc/proto/grpcproc/v1;grpcprocv1"` |
+
+With the code come the tooling and documentation it needs:
+- `buf.yaml` and `buf.gen.yaml` for `protoc-gen-go` and `protoc-gen-go-grpc`
+  only (service `grpcproc.v1.Node`), over `proto` and `internal`;
+- in CI, the coverage step (100% for `.`; `./proctest` is measured, 88.1% at
+  v0.17.0 with the root package's tests counted, and held to 100% from
+  Phase 2d), the generated-code
+  job (`buf lint`, `buf generate`, no diff) and the module cache, once there
+  is a `go.sum`; `nightly.yml` with the stress run and each fuzzer;
+- `CLAUDE.md`'s architecture, invariants and testing strategy, taken from the
+  old one and kept to what this repository holds.
+
+What stays behind: `proto/grpcproc/v1/options.proto` (the protoc plugin's,
+which no runtime code uses), every subdirectory package, every nested module,
+`docs/`, `site/`, `scripts/`, the README's embedded examples.
+
+Renamed in the first commit: the package, import paths, `grpcproctest` to
+`proctest`. In the second: what D9 lists, and `protoVersion`. Not renamed: the
+proto package, the metadata keys, reasons.
+
+Done when:
+- the gate passes: `test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... && go test -race -count=1 ./...`;
+- coverage of `.` is 100%;
+- `go test -list '.*' .` lists the same 225 tests, fuzzers, examples and
+  benchmarks as v0.17.0;
+- `go doc -all .` differs from v0.17.0's only in the package name, paths, the
+  values of the `Profile*` constants and the text of the error variables;
+- a test shows a node of protocol 2 refused at the handshake with both
+  versions named;
+- the fuzz corpus replays and the nightly stress
+  (`go test -race -count=25 -cpu=1,2,4,8 ./...`) passes once.
+
+## Phase 2: the safety net
+
+Before anything is cut or moved, make the tests strong enough to notice.
+2a to 2d run side by side.
+
+### 2a. Invariant map
+
+`docs/INVARIANTS.md`: one row per promise, with an ID, the invariant in one
+sentence, where the code enforces it, and what fails when it breaks (tests,
+FuzzScenario properties, model properties from 2c). The seed list, from the
+old CLAUDE.md and DESIGN.md:
+
+| ID | Invariant | Enforced by |
+|---|---|---|
+| I01 | Messages from one sender to one process arrive in the order sent | one link per direction, in-order link queue |
+| I02 | A process's last message arrives before its `Down` | same link carries both |
+| I03 | Nothing from a link is dispatched after its `Down{noconnection}` | inbound link's `mu` held while dispatching and closing |
+| I04 | Nothing from a new session is dispatched before the old session's `Down`s | `settling`, `settled` |
+| I05 | Every `settling[peer]++` has its `settle(peer)` | `takeLinks`, `outLost`, `serveLink` |
+| I06 | No inbound link goes in after one from the same incarnation whose `Hello` was numbered later | `lastIn` |
+| I07 | A peer is declared down from its inbound link, never from an outbound failure alone | `outLost`, `inLost`, `peerDown` |
+| I08 | Both ends' session counts agree: a larger count is taken, not incremented; a restarted peer's is taken as it comes | `supersede`, `admit`, `finishDial` |
+| I09 | An older incarnation's links are refused, a newer one's replace them | `newest`, `meet` |
+| I10 | A remote call or watch is recorded only after its link is known | `callRemote`, `placeWatch`, `getOut`, `errSessionEnded` |
+| I11 | A session's `linkUp` is announced before its `linkDown`; no hook runs after `Stop` returns | `announcing`, `watched` |
+| I12 | Dispatch never waits for a dial | answers queued on the dial |
+| I13 | An answer that cannot go back cuts the link its request came by, never a newer session's | `answerTo.via`, `routeOrCut` |
+| I14 | A message of the wrong type is a dead letter with reason `type`, never a panic | `decoded.(M)` check |
+| I15 | Delivery is at most once; only a `LinkError` with `Unsent` is safe to send again | link queue, `LinkError` |
+| I16 | Replies and `Down`s are never refused by `MaxQueued` or a mailbox limit | queue, mailbox |
+| I17 | Admission is one decision per link; what a `Policy` refuses is answered as a missing process; answers are never judged | `Admit`, `Policy` |
+| I18 | No panic is reachable from a peer's bytes | FuzzDispatch, FuzzServeLink |
+| I19 | A local `Send` allocates nothing and never panics; configuration errors come from `NewNode` only | `queue_test.go` `AllocsPerRun` |
+| I20 | Nothing is queued on a link that its peer would refuse | `encode`, `fits`, `replyEnv`, `wireText`, `wireName` |
+| I21 | A monitor fires at most once, and exactly once for a target that ended | `deliverDown` |
+| I22 | Nothing is delivered to a restarted node's process | incarnation in PID |
+| I23 | No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`; the lock order is inbound link `mu`, `n.mu`, process `mu`, with `pendingMu` a leaf | lock discipline |
+| I24 | A process's goroutine carries its pprof labels; every other goroutine the core starts is unlabelled | `profileLabels`, `unlabelled` |
+| I25 | The library opens no listener, reads no environment, installs no global; `Stop` waits for every goroutine it started | `n.wg`, `n.dialWG` |
+| I26 | `Wait` is local only | `waiters` |
+
+Procedure, per row: break the invariant on purpose in a scratch branch and
+see what fails. When nothing does, write the test that does. A test that
+guards a row says so in one line, `// Guards I07.`, and
+`scripts/invariants.sh` fails CI when a row has no guard. Rows the audit adds
+or removes in Phase 3 are kept in step.
+
+### 2b. Mutation baseline
+
+Run the tool chosen in Q2 over every non-test file of the root package, with
+`-race` off (its cost is per mutant, and the race detector adds nothing a
+mutant can kill). Each surviving mutant gets one of three answers:
+
+- a test that kills it;
+- the code it mutated is deleted, because no behaviour depends on it;
+- it is equivalent (the mutation changes nothing observable), recorded in
+  `testdata/mutation/equivalent.txt` with one line on why.
+
+Done when no mutant in `link.go`, `node.go`, `process.go`, `queue.go`,
+`addr.go`, `admit.go` or `names.go` survives unexplained. The run becomes a
+weekly CI job that fails on a new unexplained survivor.
+
+### 2c. Formal model of links and sessions
+
+`spec/` holds the model and a README that maps each action to the Go function
+it stands for (`dial`, `admit`, `finishDial`, `serveLink`, `supersede`,
+`outLost`, `inLost`, `takeLinks`, `peerDown`, `settle`, `callRemote`,
+`placeWatch`, `deliverDown`).
+
+State: two or three nodes, each with an incarnation and per peer an outbound
+and an inbound link, `epochs`, `newest`, `lastIn`, `settling`, pending calls
+and watches; messages, calls, replies and `Down`s in flight on each link.
+Faults: a link breaks, a dial fails or lands late, a node restarts with a new
+incarnation, a partition and its heal.
+
+Properties: safety I01 to I10, I13, I15, I21, I22; liveness under fairness: a
+monitor of an ended target fires, a call returns, `settling` returns to zero,
+the two ends' session counts become equal once the network is quiet.
+
+Done when the model checks at two nodes and two incarnations each within the
+bounds the README states, and finds again both session bugs FuzzScenario
+found in the old repository once their fix is taken out of the model:
+
+- old d6dade0: without session counts on both ends, a `Down` goes out over a
+  link the peer already ended, and a monitor never fires;
+- old 89c2f72: without `lastIn`, a held inbound link goes in after a newer
+  one and dispatches older messages after newer ones (`p0 got n=1 from
+  <a.1.0> after n=3`).
+
+A model that cannot find a bug already known is not checking enough.
+
+Stretch, after v0.1.0 if not before: the model's simulator writes ITF traces
+and an internal test replays them against two real nodes, so the model and
+the code are held to each other by CI rather than by review.
+
+### 2d. The harness
+
+Every test trusts `proctest`, so it is held to what the package is: 100%
+coverage, each uncovered function given a test or deleted. At v0.17.0 it was
+at 88.1%. `Cluster.DialOptions` and `Cluster.Conn` had no caller in the root
+package, but inspect's and grpcprocctl's tests dial a cluster's node through
+them, so they stay and get tests of their own.
+
+## Phase 3: audit and shrink
+
+With the net in place, cut. The rule for what stays in `proc`:
+
+1. peers must agree on it (the wire, the handshake), or
+2. it cannot be built outside on the public API, or
+3. almost every program needs it.
+
+Anything else leaves for an extension, which gets a hook in `proc` if it
+needs one. Each decision is a row in `docs/DESIGN.md`'s table of what was
+moved out and why.
+
+| Area | Identifiers | Question |
+|---|---|---|
+| Global names | `Names`, `NameClaim`, `NameLister`, `Claim`, `ClaimEvent`, `ClaimEventKind`, `ClaimOption(s)`, `KeepOnLoss`, `WaitForName`, `Global`, `GlobalName`, `TakenError`, `ErrTaken`, `ErrNameTaken`, `ErrNoNames`, `Process.Claim`, `Config.Names`, `Node.Names` | `names.go` is 336 lines and `Target` is sealed, so a name target cannot be defined outside today. Keep it, or open `Target` and move names out with etcd as its backend? |
+| Introspection | `WithInspect`, `Node.Inspect`, `WithQuery`, `Node.Query`, `ErrNoQuery`, `Node.SetLogLevel` | Built for the Inspector, which is now an extension. Which of these can only the runtime do? |
+| Two taps | `Hooks` (`OnSend`, `OnReceive`, ...) and `Subscribe`/`Event` | Is one enough? otel uses `Hooks`, inspect and actor `Subscribe` |
+| Timers | `Timer`, `Process.SendAfter` | Only groups uses it. Does it promise more than `time.AfterFunc` plus a send (a cancelled timer never delivers)? |
+| Waiting | `Node.Wait` | Needed in the core, or a process with a monitor? |
+| Call metadata | `Metadata`, `WithMetadata`, `MetadataFrom` | pubsub and saga use it. Does it need the wire, or can it ride in the message? |
+| The wire | every message and field of `grpcproc.proto`, the `grpcproc-*` metadata keys, the `Hello` | Audited like the API (D8): each field says who reads it, or goes, and an API change above that removes a feature removes its fields. Nothing is kept for an older peer; there is none |
+| Knobs | `Config.CopyLocal`, `MaxQueued`, `MaxQueuedBytes`, `MaxMessageSize`, `DialTimeout`, `DialBackoff`, `DialOptionsFor`, `Advertise`, `Incarnation`, `Metadata` | Each keeps a sentence saying who needs it, or goes |
+| Names that repeat the package | `ProcessInfo` → `Info`, `ProcessState` → `State`; `ErrNoProc` | Rename while nobody depends on `proc` |
+| Proto in the API | `PIDFromProto` | Stays: extensions' protos embed `grpcproc.v1.PID` |
+| Membership | `Member`, `MemberEvent`, `Membership`, `Registrar`, `Node.Member`, `Node.Members` | Stays: the core judges links by it. Add `StaticMembership` beside `StaticResolver`, so the cluster always has a member list |
+
+Then the code itself, each step behaviour-preserving and checked by Phase 2's
+net:
+
+- split `node.go` (1,736 lines), `process.go` (1,455) and `link.go` (1,068) by
+  concern, for example dispatch, calls and watches, sessions, mailbox, spawn;
+- one comment on `Node` that states the lock order and what each field
+  under `n.mu` means (`epochs`, `newest`, `lastIn`, `settling`, `announcing`,
+  `waiters`);
+- delete what coverage and mutation testing showed nothing depends on;
+- the tests: grouped by behaviour, helpers in one place, names that say
+  what they check.
+
+A bug found here is fixed in `proc` with a test; the old repository is not
+touched.
+
+Done when every row above has a decision, the API diff from Phase 1 is
+reviewed as a whole (`go doc -all .` before and after), and the Phase 1 gate,
+coverage, invariant check and mutation run all pass.
+
+## Phase 4: documentation
+
+- `doc.go`: the package overview godoc shows first: nodes, processes,
+  addresses, `Send` and `Call`, monitors and links, what is guaranteed
+  (I01, I02, I15, I21) and what is not, which errors are safe to retry.
+- Every exported identifier's godoc states its contract: what it does, when
+  it fails and with which error, whether it blocks, whether it is safe from
+  any goroutine.
+- `example_test.go`: runnable examples whose output `go test` checks,
+  inside a `synctest` bubble over `proctest`: `ExampleNewNode`,
+  `ExampleNode_Spawn`, `ExampleAddr_Send`, `ExampleAddr_Call`,
+  `ExampleProcess_Monitor`, `ExampleProcess_Link`, `Example_twoNodes`,
+  `Example_nodeDown`. They replace the README's embedded examples.
+- `README.md`: what it is, `go get`, one example of under 40 lines, the
+  guarantees in a table, links to godoc, `docs/DESIGN.md` and the other
+  repositories of the organization.
+- `docs/DESIGN.md`: the old document's core sections (Principles, Identity,
+  Typed processes, Wire protocol, Links, Admission, Discovery interfaces,
+  `proctest`, Process snapshot, Self-inspection, Hooks, Events, Profiles,
+  Global names if they stay), rewritten as the model of this package; what
+  was rejected; what was moved out (Phase 3); open work that belongs to the
+  core.
+- Code comments keep the old rule: short, stating what the code does or the
+  invariant it carries, citing the invariant's ID where it helps.
+
+Done when `go doc` of every exported identifier reads as a contract, each
+example passes, and a `code-review` pass over the documents checks every
+behaviour claim against the code.
+
+## Phase 5: campaign, CI, release
+
+CI (`.github/workflows/ci.yml`): gofmt, vet, golangci-lint, `go test -race`,
+coverage 100% for `.` and `./proctest`, `buf lint` and `buf generate` with no
+diff, `scripts/invariants.sh`.
+
+Nightly (`nightly.yml`): each fuzzer for 15 minutes, the stress run
+(`-race -count=25 -cpu=1,2,4,8`). Weekly: the mutation run, the model check.
+
+The campaign, after the last change to links, sessions or locking before
+the tag:
+- FuzzScenario, FuzzDispatch and FuzzServeLink for 8 hours each, on a machine
+  with many cores, or a manual workflow sharded into 6-hour jobs (the GitHub
+  Actions limit);
+- the stress run 25 times on 1, 2, 4 and 8 CPUs;
+- every failure becomes a seed under `testdata/fuzz` with its fix, and the
+  campaign starts again.
+
+`RELEASING.md`: one module, so a tag and release notes that say what broke
+and how to move. No release script.
+
+v0.1.0 is tagged when:
+- Phases 0 to 4 are done and Q1 and Q2 are decided;
+- the campaign ran clean after the last change to link or session code;
+- the model checks, and the mutation run has no unexplained survivor;
+- every row of `docs/INVARIANTS.md` has a guard.
+
+## Phase 6: the rest of the organization (outline)
+
+Each repository gets its own plan when its turn comes, ported to the `proc`
+of v0.1.0 so it is ported once:
+
+1. `grpcproc/actor`: handler loop, supervisors, `Workers`.
+2. `grpcproc/pubsub`.
+3. `grpcproc/protoc-gen-grpcproc`: the plugin, with `options.proto` under a
+   proto package of its own; its generated code imports `proc`, and `pubsub`
+   only for a service that marks a topic.
+4. `grpcproc/inspect`: the Inspector service.
+5. `grpcproc/grpcprocctl`: with the walk replaced by the member list (the
+   `Membership`, or `--members`/`--etcd` given to the tool), each node's
+   Inspector dialled directly, and per-extension views living in the
+   extensions' own client packages rather than as strings in the tool.
+6. `grpcproc/groups`, `grpcproc/cron`, `grpcproc/leader` (takes `fsm` and its
+   diagrams), `grpcproc/saga` (with `postgres` and `sagatest`, takes `fsm`),
+   `grpcproc/etcd`, `grpcproc/otel` (leader's metrics move to the leader
+   repository).
+7. `grpcproc/benchmarks` (against ergo, GoAkt, Hollywood, Proto.Actor) and
+   the documentation site, which needs every module.
+
+For the organization: a `go.work` recipe for working across repositories, and
+a script that bumps every repository to a new `proc` and opens the pull
+requests. Whether floatdrop/grpcproc gets a notice pointing here, and when it
+is archived, is the owner's call.
+
+## Risks
+
+- **Tools behind Go 1.27.** A mutation tool or model-to-Go bridge that cannot
+  parse generic methods. The Phase 0 spikes find out before anything depends
+  on them.
+- **An old node meets a new one.** Refused at the handshake by
+  `protoVersion` 3 (D8). After v0.1.0, a change to anything a peer sees bumps
+  it again and the release notes say so; before it, the wire changes freely
+  and the formal model is updated with it.
+- **Every API change ripples to the extensions.** Phase 6 starts after
+  v0.1.0, so they port once; later breaks before 1.0 go out with the bump
+  script.
+- **Lost rationale.** History starts fresh (D3), so a non-obvious line whose
+  reason lived in an old commit gets that reason in DESIGN.md or a comment
+  when it is touched; the old repository stays readable.
