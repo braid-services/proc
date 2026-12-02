@@ -1,0 +1,321 @@
+addr.go:128  - resp, err = typed[R](r) + _, _, _ = resp, err, r 
+addr.go:143  - to = n.resolveDest(to) + _, _, _ = to, n.resolveDest, to 
+addr.go:144  - ref := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)} + ref := Ref{Node: n.id.Name, ID: n.nextRef.Add(2)} 
+addr.go:232  - if old := MetadataFrom(ctx); len(old) > 0 { + if old := MetadataFrom(ctx); len(old) > 1 { 
+admit.go:41  - if !ok || len(info.State.VerifiedChains) == 0 { + if false || len(info.State.VerifiedChains) == 0 { 
+admit.go:45  - if !slices.Contains(cert.DNSNames, id.Name) && (ip == nil || !slices.ContainsFunc(cert.IPAddresses, ip.Equal)) { + if !slices.Contains(cert.DNSNames, id.Name)
+admit.go:58  - OpSend    Op = iota + 1 // a message + OpSend    Op = iota + 2 // a message 
+events.go:115  - return cur != nil && len(*cur) > 0 + return cur != nil && len(*cur) > -1 
+events.go:115  - return cur != nil && len(*cur) > 0 + return cur != nil && len(*cur) >= 0 
+events.go:115  - return cur != nil && len(*cur) > 0 + return cur != nil && true 
+events.go:134  - sub := &subscriber{ch: make(chan Event, max(buffer, 1))} + sub := &subscriber{ch: make(chan Event, max(buffer, 0))} 
+events.go:142  - unhook() + _ = unhook 
+hooks.go:184  - case 1: + case 2: 
+hooks.go:185  - return dones[0] + _ = dones 
+hooks.go:188  - for i := len(dones) - 1; i >= 0; i-- { + for i := len(dones) - 2; i >= 0; i-- { 
+info.go:9  - func itoa(v uint64) string { return strconv.FormatUint(v, 10) } + func itoa(v uint64) string { return strconv.FormatUint(v, 11) } 
+info.go:94  - if v < len(names) && names[v] != "" { + if v <= len(names) && names[v] != "" { 
+link.go:29  - const maxFrame = 1 << 20 + const maxFrame = 1 << 19 
+link.go:29  - const maxFrame = 1 << 20 + const maxFrame = 1 << 21 
+link.go:29  - const maxFrame = 1 << 20 + const maxFrame = 2 << 20 
+link.go:34  - const frameOverhead = 32 + const frameOverhead = 31 
+link.go:34  - const frameOverhead = 32 + const frameOverhead = 33 
+link.go:41  - const minMessageSize = 64 << 10 + const minMessageSize = 63 << 10 
+link.go:41  - const minMessageSize = 64 << 10 + const minMessageSize = 64 << 9 
+link.go:68  - li.Bytes = s.bytes.Load() + _, _ = li.Bytes, s.bytes.Load 
+link.go:122  - err = nil + _ = err 
+link.go:159  - l.bytes.Add(uint64(body)) + _, _ = l.bytes.Add, body 
+link.go:164  - if l.closing.Load() && l.q.sealIfEmpty() { + if l.closing.Load() && true { 
+link.go:205  - l.cancel() + _ = l.cancel 
+link.go:222  - continue + break 
+link.go:230  - if kind == grpcprocv1.Kind_KIND_CALL && unsent != nil { + if true && unsent != nil { 
+link.go:276  - return nil, errors.New("grpcproc: empty destination node") + _ = errors.New 
+link.go:293  - if l != nil || err != nil { + if false || err != nil { 
+link.go:293  - if l != nil || err != nil { + if l != nil || false { 
+link.go:294  - return l, err + _, _ = l, err 
+link.go:297  - return nil, err // it would not wait for the dial, so it starts none + _ = err 
+link.go:356  - if r != nil && time.Since(r.at) > n.cfg.DialBackoff { + if r != nil && time.Since(r.at) >= n.cfg.DialBackoff { 
+link.go:368  - if limit < 0 { + if limit < -1 { 
+link.go:368  - if limit < 0 { + if limit < 1 { 
+link.go:368  - if limit < 0 { + if limit <= 0 { 
+link.go:369  - return 
+link.go:375  - if prev > 0 { + if prev > 1 { 
+link.go:377  - if prev <= limit/2 { // not 2*prev > limit, which overflows near the largest Duration + if prev < limit/2 { // not 2*prev > limit, which overflows near the la
+link.go:377  - if prev <= limit/2 { // not 2*prev > limit, which overflows near the largest Duration + if prev <= limit/3 { // not 2*prev > limit, which overflows near the l
+link.go:383  - jittered := wait - time.Duration(rand.Float64()*float64(wait)/5) + jittered := wait - time.Duration(rand.Float64()*float64(wait)/4) 
+link.go:383  - jittered := wait - time.Duration(rand.Float64()*float64(wait)/5) + jittered := wait - time.Duration(rand.Float64()*float64(wait)/6) 
+link.go:383  - jittered := wait - time.Duration(rand.Float64()*float64(wait)/5) + jittered := wait - time.Duration(rand.Float64()/float64(wait)/5) 
+link.go:428  - if !n.stopped && !d.forgotten && err != errSessionEnded { + if true && !d.forgotten && err != errSessionEnded { 
+link.go:429  - n.failedDial(peer, err, why, 0) + n.failedDial(peer, err, why, -1) 
+link.go:435  - l.wait = r.wait + _, _ = l.wait, r.wait 
+link.go:446  - answers = nil + _ = answers 
+link.go:459  - if _, ok := errors.AsType[*LinkError](err); !ok || len(answers) == 0 { + if _, ok := errors.AsType[*LinkError](err); !ok || false { 
+link.go:459  - if _, ok := errors.AsType[*LinkError](err); !ok || len(answers) == 0 { + if _, ok := errors.AsType[*LinkError](err); !ok || len(answers) == -1 { 
+link.go:470  - n.log.Warn("dialed an old incarnation", "peer", discard.peer, "err", why) + _, _, _ = n.log.Warn, discard.peer, why 
+link.go:491  - // The dial's deadline, not the caller's: do not wrap it. - err = fmt.Errorf("grpcproc: no address within DialTimeout (%v): %v", n.cfg.DialTimeout, err) 
+link.go:510  - mdSession, strconv.FormatUint(session, 10), + mdSession, strconv.FormatUint(session, 11), 
+link.go:510  - mdSession, strconv.FormatUint(session, 10), + mdSession, strconv.FormatUint(session, 9), 
+link.go:539  - scancel() + _ = scancel 
+link.go:565  - if envs := f.GetEnvelopes(); len(envs) == 1 && envs[0].GetKind() == grpcprocv1.Kind_KIND_HELLO { + if envs := f.GetEnvelopes(); len(envs) == 1 && true { 
+link.go:638  - body := 0 + body := -1 
+link.go:638  - body := 0 + body := 1 
+link.go:640  - body += bodySize(env) + _, _ = body, env 
+link.go:640  - body += bodySize(env) + body -= bodySize(env) 
+link.go:640  - body += bodySize(env) + body = bodySize(env) 
+link.go:640  + break 
+link.go:642  - l.messages.Add(uint64(len(f.GetEnvelopes()))) + _, _ = l.messages.Add, f.GetEnvelopes 
+link.go:643  - l.bytes.Add(uint64(body)) + _, _ = l.bytes.Add, body 
+link.go:651  - size := 0 + size := -1 
+link.go:653  - est := proto.Size(env) + frameOverhead + est := proto.Size(env) - frameOverhead 
+link.go:671  - peer.Incarnation, _ = strconv.ParseUint(first(md, mdIncarnation), 10, 64) + peer.Incarnation, _ = strconv.ParseUint(first(md, mdIncarnation), 10, 63) 
+link.go:673  - session, _ := strconv.ParseUint(first(md, mdSession), 10, 64) + session, _ := strconv.ParseUint(first(md, mdSession), 10, 63) 
+link.go:673  - session, _ := strconv.ParseUint(first(md, mdSession), 10, 64) + session, _ := strconv.ParseUint(first(md, mdSession), 11, 64) 
+link.go:673  - session, _ := strconv.ParseUint(first(md, mdSession), 10, 64) + session, _ := strconv.ParseUint(first(md, mdSession), 9, 64) 
+link.go:682  - n.log.Warn("rejected peer", "peer", peer, "err", err) + _, _, _ = n.log.Warn, peer, err 
+link.go:691  - if peer.Incarnation > n.newest[peer.Name] { + if peer.Incarnation >= n.newest[peer.Name] { 
+link.go:698  - no, hello := helloNo{incarnation: peer.Incarnation, n: n.hellos.Add(1)}, max(ours, session) + no, hello := helloNo{incarnation: peer.Incarnation, n: n.hellos.
+link.go:722  - if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { + if last := n.lastIn[peer.Name]; last.incarnati
+link.go:722  - if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { + if last := n.lastIn[peer.Name]; last.incarnati
+link.go:722  - if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { + if last := n.lastIn[peer.Name]; true && last.n
+link.go:727  - if n.in[peer.Name] != nil && n.epochs[peer.Name] == hello { + if true && n.epochs[peer.Name] == hello { 
+link.go:732  - n.log.Warn("a link the peer gave up came after its next one; ending the session", "peer", peer) + _, _ = n.log.Warn, peer 
+link.go:735  - n.log.Debug("refused a link the peer gave up", "peer", peer) + _, _ = n.log.Debug, peer 
+link.go:735  - n.log.Debug("refused a link the peer gave up", "peer", peer) + _, _ = n.log.Debug, peer 
+link.go:740  - if err != nil { // a newer incarnation came up since the Hello - n.mu.Unlock() 
+link.go:773  - errs := make(chan error, 1) + errs := make(chan error, 2) 
+link.go:782  - return 
+link.go:790  - n.inLost(l, l.why) + _, _, _ = n.inLost, l, l.why 
+link.go:796  - err = nil + _ = err 
+link.go:804  - n.log.Warn("refused a link from an old incarnation", "peer", peer, "err", err) + _, _, _ = n.log.Warn, peer, err 
+link.go:861  - ended := !restarted && session > n.epochs[peer.Name] + ended := true && session > n.epochs[peer.Name] 
+link.go:894  - for n.settling[peer.Name] > 0 && !n.stopped { + for n.settling[peer.Name] > 0 && true { 
+link.go:919  - young := time.Since(l.established) < n.cfg.DialTimeout + young := time.Since(l.established) <= n.cfg.DialTimeout 
+link.go:924  - why = wireText(ended.Error()) + _, _, _ = why, wireText, ended.Error 
+link.go:930  - backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0 + backOff := current && true && !n.stopped && n.cfg.DialBackoff >= 0 
+link.go:930  - backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0 + backOff := current && young && !n.stopped && n.cfg.DialBackoff > 0 
+link.go:930  - backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0 + backOff := current && young && !n.stopped && n.cfg.DialBackoff >= -1 
+link.go:930  - backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0 + backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 1 
+link.go:930  - backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0 + backOff := current && young && !n.stopped && true 
+link.go:930  - backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0 + backOff := current && young && true && n.cfg.DialBackoff >= 0 
+link.go:939  - n.settling[peer]++ + _, _ = n.settling, peer 
+link.go:947  - n.log.Warn("outbound link ended soon after it came up; backing off", "peer", peer, "err", err) + _, _, _ = n.log.Warn, peer, err 
+link.go:953  - n.log.Debug("outbound link lost; waiting for inbound", "peer", peer, "err", err) + _, _, _ = n.log.Debug, peer, err 
+link.go:969  - l.close() // already handled + _ = l.close // already handled 
+link.go:1013  - if n.settling[peer]--; n.settling[peer] == 0 { + if n.settling[peer]--; n.settling[peer] == -1 { 
+link.go:1013  - if n.settling[peer]--; n.settling[peer] == 0 { + if n.settling[peer]--; n.settling[peer] == 1 { 
+link.go:1014  - delete(n.settling, peer) + _, _ = n.settling, peer 
+names.go:95  - ClaimLost ClaimEventKind = iota + 1 + ClaimLost ClaimEventKind = iota + 0 
+names.go:95  - ClaimLost ClaimEventKind = iota + 1 + ClaimLost ClaimEventKind = iota + 2 
+names.go:187  - return nil 
+names.go:200  - return false 
+names.go:218  - return 
+names.go:221  - case ev.Kind == ClaimLost && !c.keep: + case true && !c.keep: 
+names.go:254  - if ctx.Err() != nil && errors.Is(err, ctx.Err()) { + if ctx.Err() != nil && true { 
+names.go:254  - if ctx.Err() != nil && errors.Is(err, ctx.Err()) { + if true && errors.Is(err, ctx.Err()) { 
+names.go:255  - err = context.Cause(ctx) // why, whether or not the store says + _, _, _ = err, context.Cause, ctx // why, whether or not the store says 
+names.go:265  - p.mu.Unlock() + _ = p.mu.Unlock 
+names.go:266  - c.end() + _ = c.end 
+names.go:267  - p.n.release(nc) + _, _ = p.n.release, nc 
+names.go:297  - n.log.Warn("release of a global name failed", "err", err) + _, _ = n.log.Warn, err 
+node.go:  
+node.go:79  - inc := max(uint64(time.Now().UnixNano()), last+1) + inc := max(uint64(time.Now().UnixNano()), last+2) 
+node.go:337  - if cfg.Name == "" || !validName(cfg.Name) { + if false || !validName(cfg.Name) { 
+node.go:360  - cfg.DialTimeout = cmp.Or(cfg.DialTimeout, 5*time.Second) + cfg.DialTimeout = cmp.Or(cfg.DialTimeout, 4*time.Second) 
+node.go:360  - cfg.DialTimeout = cmp.Or(cfg.DialTimeout, 5*time.Second) + cfg.DialTimeout = cmp.Or(cfg.DialTimeout, 6*time.Second) 
+node.go:361  - cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 5*time.Second) + cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 4*time.Second) 
+node.go:361  - cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 5*time.Second) + cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 5/time.Second) 
+node.go:361  - cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 5*time.Second) + cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 6*time.Second) 
+node.go:362  - cfg.MaxMessageSize = cmp.Or(cfg.MaxMessageSize, 4<<20) + cfg.MaxMessageSize = cmp.Or(cfg.MaxMessageSize, 3<<20) 
+node.go:362  - cfg.MaxMessageSize = cmp.Or(cfg.MaxMessageSize, 4<<20) + cfg.MaxMessageSize = cmp.Or(cfg.MaxMessageSize, 4<<19) 
+node.go:362  - cfg.MaxMessageSize = cmp.Or(cfg.MaxMessageSize, 4<<20) + cfg.MaxMessageSize = cmp.Or(cfg.MaxMessageSize, 5<<20) 
+node.go:465  - if !stop() && err == nil { + if !stop() && true { 
+node.go:492  - if !stop() && err == nil { + if !stop() && true { 
+node.go:540  - if ev.Up && !listable { + if ev.Up && true { 
+node.go:540  - if ev.Up && !listable { + if true && !listable { 
+node.go:541  - n.log.Warn("left a member out: its name, address or metadata is not valid UTF-8, or is over 16 KiB", "peer", wireText(m.Name)) + _, _ = n.log.Warn, m.Name 
+node.go:547  - case ev.Up && !listable: + case true && !listable: 
+node.go:549  - if ok && (m.Incarnation == 0 || m.Incarnation > kept.Incarnation) { + if ok && (false || m.Incarnation > kept.Incarnation) { 
+node.go:553  - case ev.Up && (!ok || m.Incarnation == 0 || m.Incarnation >= kept.Incarnation): + case ev.Up && (!ok || false || m.Incarnation >= kept.Incarnation): 
+node.go:553  - case ev.Up && (!ok || m.Incarnation == 0 || m.Incarnation >= kept.Incarnation): + case ev.Up && (!ok || m.Incarnation == 1 || m.Incarnation >= kept.Incarnatio
+node.go:553  - case ev.Up && (!ok || m.Incarnation == 0 || m.Incarnation >= kept.Incarnation): + case ev.Up && (false || m.Incarnation == 0 || m.Incarnation >= kept.Incarnat
+node.go:553  - case ev.Up && (!ok || m.Incarnation == 0 || m.Incarnation >= kept.Incarnation): + case ev.Up && (false || m.Incarnation >= kept.Incarnation): 
+node.go:555  - return m, true, !ok || !sameMember(kept, m) // reported again as it is: no change + return m, true, false || !sameMember(kept, m) // reported again as it is: 
+node.go:556  - case !ev.Up && ok && (m.Incarnation == 0 || m.Incarnation == kept.Incarnation): + case !ev.Up && ok && (m.Incarnation == 0 || false): 
+node.go:556  - case !ev.Up && ok && (m.Incarnation == 0 || m.Incarnation == kept.Incarnation): + case true && ok && (m.Incarnation == 0 || m.Incarnation == kept.Incarnation)
+node.go:565  - return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata) + return a.Name == b.Name && a.Incarnation
+node.go:565  - return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata) + return a.Name == b.Name && true && a.Add
+node.go:565  - return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata) + return true && a.Addr == b.Addr && maps.
+node.go:565  - return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata) + return true && a.Incarnation == b.Incarn
+node.go:565  - return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata) + return true && maps.Equal(a.Metadata, b.
+node.go:613  - if newest != 0 && (peer.Incarnation == newest || peer.Incarnation == 0) { + if newest != 1 && (peer.Incarnation == newest || peer.Incarnation == 0) { 
+node.go:613  - if newest != 0 && (peer.Incarnation == newest || peer.Incarnation == 0) { + if true && (peer.Incarnation == newest || peer.Incarnation == 0) { 
+node.go:622  - n.mu.Unlock() - n.log.Warn("ignored an old incarnation reported up", "peer", peer, "err", stale) 
+node.go:623  - n.log.Warn("ignored an old incarnation reported up", "peer", peer, "err", stale) + _, _, _ = n.log.Warn, peer, stale 
+node.go:626  - n.forget(peer.Name) // it is back: dial it at once - restarted = cause != nil 
+node.go:640  - if out != nil || in != nil { + if false || in != nil { 
+node.go:640  - if out != nil || in != nil { + if out != nil || false { 
+node.go:657  - n.mu.Unlock() - return nil 
+node.go:682  - err = fmt.Errorf("grpcproc: stop: %w", ctx.Err()) + _, _, _ = err, fmt.Errorf, ctx.Err 
+node.go:692  - n.settled.Broadcast() // a dial or a link waiting for a peer's links to settle gives up + _ = n.settled.Broadcast // a dial or a link waiting for a peer's lin
+node.go:701  - flushed = false + _ = flushed 
+node.go:704  - if !flushed && err == nil { + if !flushed && true { 
+node.go:705  - err = fmt.Errorf("grpcproc: stop: %w", ctx.Err()) + _, _, _ = err, fmt.Errorf, ctx.Err 
+node.go:708  - l.close() + _ = l.close 
+node.go:708  + break 
+node.go:715  - for len(n.announcing) > 0 { + for 1 < 1 { 
+node.go:715  - for len(n.announcing) > 0 { + for len(n.announcing) > 1 { 
+node.go:725  - err = fmt.Errorf("grpcproc: stop: %w", ctx.Err()) + _, _, _ = err, fmt.Errorf, ctx.Err 
+node.go:725  - err = fmt.Errorf("grpcproc: stop: %w", ctx.Err()) + _, _, _ = err, fmt.Errorf, ctx.Err 
+node.go:852  - if answer == nil && err == nil { + if answer == nil && true { 
+node.go:882  - info.StartedAt = time.Unix(0, s) + info.StartedAt = time.Unix(-1, s) 
+node.go:882  - info.StartedAt = time.Unix(0, s) + info.StartedAt = time.Unix(1, s) 
+node.go:946  - seen := make(map[string]struct{}, len(n.out)+len(n.in)) + seen := make(map[string]struct{}, len(n.out)-len(n.in)) 
+node.go:965  - return nil, err + _ = err 
+node.go:984  - if pid.Node != n.id.Name || pid.Incarnation != n.id.Incarnation { + if false || pid.Incarnation != n.id.Incarnation { 
+node.go:984  - if pid.Node != n.id.Name || pid.Incarnation != n.id.Incarnation { + if pid.Node != n.id.Name || false { 
+node.go:985  - return nil 
+node.go:1018  - return typed[R](n.doCall(ctx, n.PID(), nil, destOf(to), req, MetadataFrom(ctx), 0, nil)) + return typed[R](n.doCall(ctx, n.PID(), nil, destOf(to), req, Metada
+node.go:1037  - to, _ = n.resolveTarget(to) + _, _, _ = to, n.resolveTarget, to 
+node.go:1039  - if pid.Node != n.id.Name && pid.Node != "" { + if pid.Node != n.id.Name && true { 
+node.go:1046  - ref := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)} + ref := Ref{Node: n.id.Name, ID: n.nextRef.Add(2)} 
+node.go:1047  - ch := make(chan string, 1) + ch := make(chan string, 0) 
+node.go:1047  - ch := make(chan string, 1) + ch := make(chan string, 2) 
+node.go:1093  - sender.sent.Add(1) + _ = sender.sent.Add 
+node.go:1093  - sender.sent.Add(1) + sender.sent.Add(0) 
+node.go:1093  - sender.sent.Add(1) + sender.sent.Add(2) 
+node.go:1125  - caller.sent.Add(1) - caller.callsInFlight.Add(1) 
+node.go:1125  - caller.sent.Add(1) + _ = caller.sent.Add 
+node.go:1125  - caller.sent.Add(1) + caller.sent.Add(0) 
+node.go:1125  - caller.sent.Add(1) + caller.sent.Add(2) 
+node.go:1126  - caller.callsInFlight.Add(1) + _ = caller.callsInFlight.Add 
+node.go:1126  - caller.callsInFlight.Add(1) + caller.callsInFlight.Add(0) 
+node.go:1126  - caller.callsInFlight.Add(1) + caller.callsInFlight.Add(2) 
+node.go:1127  - caller.setState(StateWaitingReply) + _, _ = caller.setState, StateWaitingReply 
+node.go:1128  - defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }() + defer func() { _ = caller.callsInFlight.Add; caller.setState(StateRunning) }(
+node.go:1128  - defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }() + defer func() { caller.callsInFlight.Add(-0); caller.setState(StateRunning) }(
+node.go:1128  - defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }() + defer func() { caller.callsInFlight.Add(-1); _, _ = caller.setState, StateRun
+node.go:1128  - defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }() + defer func() { caller.callsInFlight.Add(-2); caller.setState(StateRunning) }(
+node.go:1145  - return n.nextRef.Add(1) + return n.nextRef.Add(2) 
+node.go:1156  - req = proto.Clone(req) + _, _, _ = req, proto.Clone, req 
+node.go:1158  - ch := make(chan callResult, 1) + ch := make(chan callResult, 2) 
+node.go:1191  - env.TimeoutNanos = max(int64(time.Until(d)), 1) + env.TimeoutNanos = max(int64(time.Until(d)), 0) 
+node.go:1191  - env.TimeoutNanos = max(int64(time.Until(d)), 1) + env.TimeoutNanos = max(int64(time.Until(d)), 2) 
+node.go:1196  - pc := &pendingCall{node: to.Node, ch: make(chan callResult, 1)} + pc := &pendingCall{node: to.Node, ch: make(chan callResult, 0)} 
+node.go:1196  - pc := &pendingCall{node: to.Node, ch: make(chan callResult, 1)} + pc := &pendingCall{node: to.Node, ch: make(chan callResult, 2)} 
+node.go:1267  - return env, nil // its reason is cut to maxText, well within any MaxMessageSize + _ = env 
+node.go:1291  - if l == nil && !n.stopped { + if l == nil && true { 
+node.go:1295  - if via != nil && !slices.Contains(d.cut, via) { + if via != nil && true { 
+node.go:1320  - return 
+node.go:1419  - it.at = time.Now().UnixNano() // for OnReceive's exact wait + _ = it.at // for OnReceive's exact wait 
+node.go:1435  - n.deadLetter(it.from, p.pid, it.body, ReasonNoProc) + _, _, _, _, _ = n.deadLetter, it.from, p.pid, it.body, ReasonNoProc 
+node.go:1436  - if it.ref != 0 { + if it.ref != 1 { 
+node.go:1515  - n.log.Debug("dead letter", "from", from, "to", to, "reason", reason, "type", typeName(body)) + _, _, _, _, _ = n.log.Debug, from, to, reason, body 
+node.go:1541  - n.log.Warn("undecodable message", "err", err) - n.deadLetter(from, to, nil, ReasonType) 
+node.go:1541  - n.log.Warn("undecodable message", "err", err) + _, _ = n.log.Warn, err 
+node.go:1549  - n.log.Warn("undecodable call", "err", err) + _, _ = n.log.Warn, err 
+node.go:1554  - if t := env.GetTimeoutNanos(); t > 0 { + if t := env.GetTimeoutNanos(); t > 1 { 
+node.go:1608  - cause = ErrNoConnection + _, _ = cause, ErrNoConnection 
+node.go:1622  - n.log.Debug("node down", "peer", peer, "err", err) + _, _, _ = n.log.Debug, peer, err 
+node.go:1639  - var latest = time.Unix(0, math.MaxInt64) + var latest = time.Unix(-1, math.MaxInt64) 
+node.go:1639  - var latest = time.Unix(0, math.MaxInt64) + var latest = time.Unix(1, math.MaxInt64) 
+node.go:1678  - if len(s) > maxText { + if len(s) >= maxText { 
+node.go:1691  - if !utf8.ValidString(k) || !utf8.ValidString(v) { + if false || !utf8.ValidString(v) { 
+node.go:1701  - if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit { + if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead;
+node.go:1701  - if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit { + if size, limit := proto.Size(env), n.cfg.MaxMessageSize+frameOverhead;
+node.go:1718  - return nil, errors.New("grpcproc: empty body") + _ = errors.New 
+pid.go:25  - return "<" + p.Node + "." + strconv.FormatUint(p.Incarnation, 10) + "." + strconv.FormatUint(p.ID, 10) + ">" + return "<" + p.Node + "." + strconv.FormatUint(
+pid.go:25  - return "<" + p.Node + "." + strconv.FormatUint(p.Incarnation, 10) + "." + strconv.FormatUint(p.ID, 10) + ">" + return "<" + p.Node + "." + strconv.FormatUint(
+pid.go:25  - return "<" + p.Node + "." + strconv.FormatUint(p.Incarnation, 10) + "." + strconv.FormatUint(p.ID, 10) + ">" + return "<" + p.Node + "." + strconv.FormatUint(
+pid.go:25  - return "<" + p.Node + "." + strconv.FormatUint(p.Incarnation, 10) + "." + strconv.FormatUint(p.ID, 10) + ">" + return "<" + p.Node + "." + strconv.FormatUint(
+pid.go:67  - func (r Ref) String() string { return "#" + r.Node + "." + strconv.FormatUint(r.ID, 10) } + func (r Ref) String() string { return "#" + r.Node + "." + strconv
+pid.go:67  - func (r Ref) String() string { return "#" + r.Node + "." + strconv.FormatUint(r.ID, 10) } + func (r Ref) String() string { return "#" + r.Node + "." + strconv
+pid.go:148  - return ee.Reason, true + _ = ee.Reason 
+process.go:  
+process.go:386  - w.mu.Lock() - defer w.mu.Unlock() 
+process.go:430  - monitor = monitor && parent != nil + _, _, _ = monitor, monitor, parent 
+process.go:430  - monitor = monitor && parent != nil + monitor = monitor && true 
+process.go:451  - taker = w.taker + _, _ = taker, w.taker 
+process.go:458  - id := n.nextID.Add(1) + id := n.nextID.Add(2) 
+process.go:503  - case o.name != "" && n.names[o.name] != nil: + case true && n.names[o.name] != nil: 
+process.go:512  - if err == nil && parent != nil { + if err == nil && true { 
+process.go:514  - r := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)} + r := Ref{Node: n.id.Name, ID: n.nextRef.Add(2)} 
+process.go:540  - cancel(nil) + _ = cancel 
+process.go:596  - if err != nil && p.ctx.Err() != nil { + if true && p.ctx.Err() != nil { 
+process.go:597  - err = context.Cause(p.ctx) + _, _, _ = err, context.Cause, p.ctx 
+process.go:632  - return typed[R](p.n.doCall(ctx, p.pid, p.proc, destOf(to), req, p.outgoing(MetadataFrom(ctx)), 0, nil)) + return typed[R](p.n.doCall(ctx, p.pid, p.proc, destO
+process.go:659  - t.t.Stop() + _ = t.t.Stop 
+process.go:708  - if name == "" && pid == p.pid || name != "" && name == p.name && pid.Node == p.n.id.Name { + if name == "" && pid == p.pid || name != "" && name == p.name && 
+process.go:708  - if name == "" && pid == p.pid || name != "" && name == p.name && pid.Node == p.n.id.Name { + if true && pid == p.pid || name != "" && name == p.name && pid.No
+process.go:712  - ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(1)} + ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(2)} 
+process.go:732  - if g, ok := target.(globalTarget); ok && g.globalName() != "" { + if g, ok := target.(globalTarget); ok && true { 
+process.go:784  - ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(1)} + ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(2)} 
+process.go:812  - return 
+process.go:820  - placed := !p.exited && record() + placed := true && record() 
+process.go:899  - p.n.unwatch(c, a.watched) + _, _, _ = p.n.unwatch, c, a.watched 
+process.go:968  - if a == nil { // p exited while the call waited - p.mu.Unlock() 
+process.go:975  - case !ok || a.link && !t.pid.IsZero() && p.hasLink(t): + case !ok || a.link && true && p.hasLink(t): 
+process.go:975  - case !ok || a.link && !t.pid.IsZero() && p.hasLink(t): + case !ok || true && !t.pid.IsZero() && p.hasLink(t): 
+process.go:975  - case !ok || a.link && !t.pid.IsZero() && p.hasLink(t): + case !ok || true && p.hasLink(t): 
+process.go:1022  - case len(md) == 0: + case len(md) == -1: 
+process.go:1023  - return *cur + _ = cur 
+process.go:1036  - p.handling = nil + _ = p.handling 
+process.go:1053  - if p.waits == 0 && p.mbox.tookBatch() { + if true && p.mbox.tookBatch() { 
+process.go:1076  - p.wakeups.Add(1) + _ = p.wakeups.Add 
+process.go:1076  - p.wakeups.Add(1) + p.wakeups.Add(0) 
+process.go:1076  - p.wakeups.Add(1) + p.wakeups.Add(2) 
+process.go:1080  - if name := typeName(it.body); p.lastMsg.Load() == nil || *p.lastMsg.Load() != name { + if name := typeName(it.body); p.lastMsg.Load() == nil || false { 
+process.go:1085  - r := ReceiveInfo{PID: p.pid, Label: p.label, From: it.from, Body: it.body, Down: it.down, Exited: it.exited, Call: it.ref != 0} + r := ReceiveInfo{PID: p.pid,
+process.go:1086  - if it.at != 0 { + if it.at != -1 { 
+process.go:1086  - if it.at != 0 { + if it.at != 1 { 
+process.go:1087  - r.Waited = time.Since(time.Unix(0, it.at)) + _, _, _, _ = r.Waited, time.Since, time.Unix, it.at 
+process.go:1087  - r.Waited = time.Since(time.Unix(0, it.at)) + r.Waited = time.Since(time.Unix(-1, it.at)) 
+process.go:1087  - r.Waited = time.Since(time.Unix(0, it.at)) + r.Waited = time.Since(time.Unix(1, it.at)) 
+process.go:1091  - if len(it.md) > 0 { + if len(it.md) > -1 { 
+process.go:1091  - if len(it.md) > 0 { + if len(it.md) >= 0 { 
+process.go:1122  - r := inspectReq{ch: make(chan map[string]string, 1)} + r := inspectReq{ch: make(chan map[string]string, 2)} 
+process.go:1169  - for range 3 { + for range 2 { 
+process.go:1169  - for range 3 { + for range 4 { 
+process.go:1177  - if p.busy.Load() == m && p.busySince.Load() == since { + if p.busy.Load() == m && true { 
+process.go:1177  - if p.busy.Load() == m && p.busySince.Load() == since { + if true && p.busySince.Load() == since { 
+process.go:1178  - break 
+process.go:1178  - break + continue 
+process.go:1224  - if at := p.mbox.oldestStamp(); at != 0 { + if at := p.mbox.oldestStamp(); at != -1 { 
+process.go:1224  - if at := p.mbox.oldestStamp(); at != 0 { + if at := p.mbox.oldestStamp(); at != 1 { 
+process.go:1225  - info.Mailbox.OldestAge = time.Since(time.Unix(0, at)) + info.Mailbox.OldestAge = time.Since(time.Unix(-1, at)) 
+process.go:1227  - // Peak is measured at batch swaps; a mailbox nobody is taking from has - // its peak right now. 
+process.go:1265  - if a := p.awaiting[ref]; a != nil && !a.down { + if a := p.awaiting[ref]; a != nil && true { 
+process.go:1312  - if a.node == peer && !a.down { + if true && !a.down { 
+process.go:1322  - p.setState(StateRunning) + _, _ = p.setState, StateRunning 
+process.go:1328  - p.log.Error("process panicked", "panic", r, "stack", string(debug.Stack())) + _, _, _ = p.log.Error, r, debug.Stack 
+process.go:1337  - return pprof.Labels(ProfileLabel, label, ProfilePID, pid) + _, _, _, _, _ = pprof.Labels, ProfileLabel, label, ProfilePID, pid 
+process.go:1356  - return reason + _ = reason 
+process.go:1364  - case p.n.ctx.Err() != nil && errors.Is(err, context.Canceled): + case p.n.ctx.Err() != nil && true: 
+process.go:1364  - case p.n.ctx.Err() != nil && errors.Is(err, context.Canceled): + case true && errors.Is(err, context.Canceled): 
+process.go:1377  - p.setState(StateExiting) + _, _ = p.setState, StateExiting 
+process.go:1384  - tm.t.Stop() + _ = tm.t.Stop 
+process.go:1384  + break 
+process.go:1386  - p.cancel(nil) + _ = p.cancel 
+process.go:1400  - n.exited.Add(1) + _ = n.exited.Add 
+process.go:1400  - n.exited.Add(1) + n.exited.Add(0) 
+process.go:1400  - n.exited.Add(1) + n.exited.Add(2) 
+queue.go:53  - return &queue[T]{notify: make(chan struct{}, 1), stamped: stamped} + return &queue[T]{notify: make(chan struct{}, 2), stamped: stamped} 
+queue.go:57  - ok, _ := q.pushBelow(v, 0) + ok, _ := q.pushBelow(v, -1) 
+queue.go:69  - case limit > 0 && q.pushed-q.popped.Load() >= limit: + case limit > 1 && q.pushed-q.popped.Load() >= limit: 
+queue.go:80  - if q.stamped && len(q.in) == 0 { + if q.stamped && len(q.in) == 1 { 
+queue.go:80  - if q.stamped && len(q.in) == 0 { + if q.stamped && true { 
+queue.go:80  - if q.stamped && len(q.in) == 0 { + if true && len(q.in) == 0 { 
+queue.go:98  - return b.items > 0 && items >= b.items || b.bytes > 0 && bytes >= b.bytes + return b.items > 0 && items >= b.items || b.bytes > 0 && bytes > b.bytes 
+queue.go:98  - return b.items > 0 && items >= b.items || b.bytes > 0 && bytes >= b.bytes + return b.items > 0 && items >= b.items || b.bytes > 1 && bytes >= b.bytes 
+queue.go:98  - return b.items > 0 && items >= b.items || b.bytes > 0 && bytes >= b.bytes + return b.items > 1 && items >= b.items || b.bytes > 0 && bytes >= b.bytes 
+queue.go:110  - q.mu.Unlock() + _ = q.mu.Unlock 
+queue.go:156  - if q.stamped && q.head == len(q.out) { + if true && q.head == len(q.out) { 
+queue.go:173  - if n := int64(len(q.out)); n > q.peak.Load() { + if n := int64(len(q.out)); n >= q.peak.Load() { 
+queue.go:174  - q.peak.Store(n) + _, _ = q.peak.Store, n 
+queue.go:176  - if q.stamped && len(q.out) > 0 { + if q.stamped && len(q.out) > -1 { 
+queue.go:176  - if q.stamped && len(q.out) > 0 { + if q.stamped && len(q.out) > 1 { 
+queue.go:176  - if q.stamped && len(q.out) > 0 { + if q.stamped && len(q.out) >= 0 { 
+queue.go:176  - if q.stamped && len(q.out) > 0 { + if q.stamped && true { 
+queue.go:176  - if q.stamped && len(q.out) > 0 { + if true && len(q.out) > 0 { 
+queue.go:191  - if len(q.in) > 0 { + if len(q.in) > 1 { 
+queue.go:251  - q.out, q.head = nil, 0 + q.out, q.head = nil, -1 
+queue.go:251  - q.out, q.head = nil, 0 + q.out, q.head = nil, 1 

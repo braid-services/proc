@@ -1,0 +1,17 @@
+wall: 416s
+1035 killed
+ 321 lived
+ 311 notviable
+ 111 timeout
+lived by file:
+ 106 node.go
+  89 link.go
+  68 process.go
+  21 queue.go
+  13 names.go
+   7 pid.go
+   5 events.go
+   4 addr.go
+   3 hooks.go
+   3 admit.go
+   2 info.go
