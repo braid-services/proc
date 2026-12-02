@@ -1,0 +1,515 @@
+diff --git a/spike/q1/refuse.qnt b/spike/q1/refuse.qnt
+new file mode 100644
+index 0000000..bdaeddd
+--- /dev/null
++++ b/spike/q1/refuse.qnt
+@@ -0,0 +1,144 @@
++// Replays against the two proposed fixes: refuseHeld (module refuse) and
++// refuseHeldEnd (module refuseEnd). Run each with
++// quint test --main <module> refuse.qnt.
++module refuse {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 4, MAX_INC = 2).* from "./sessions"
++
++  // v0.17.0's trace (replay.qnt): the held link from incarnation 1 is now
++  // refused, and B's next link tells A the session ended.
++  run originalClosedTest =
++    init
++      .then(Dial("A")).then(Restart("A")).then(Dial("A"))
++      .then(ServeHello("B", 1)).then(ServeHello("B", 2))
++      .then(FinishDial("A", 2)).then(ServeInstall("B", 2))
++      .then(Disconnect("B")).then(ServeInstall("B", 1))
++      .expect(s.links.get(1).srv == "closed" and s.inb.get("B") == 0)
++      .then(Dial("B")).then(ServeHello("A", 3)).then(ServeInstall("A", 3))
++      .then(FinishDial("B", 3))
++      .expect(NoStaleOut and s.out.get("A") == 0)
++
++  // TLC's shortest (9 steps): the lift finds no link, so the count stays;
++  // the held link is refused after A installed it; B's dial carries the same
++  // count, so A keeps the refused link.
++  run heldNoLinkTest =
++    init
++      .then(Dial("A")).then(ServeHello("B", 1)).then(FinishDial("A", 1))
++      .then(Disconnect("B")).expect(s.epochs.get("B") == 0)
++      .then(Dial("B")).then(ServeHello("A", 2)).then(ServeInstall("A", 2))
++      .then(ServeInstall("B", 1)).expect(s.links.get(1).srv == "closed")
++      .then(FinishDial("B", 2))
++      .expect(not(NoStaleOut))
++
++  run heldNoLinkLostDownTest =
++    heldNoLinkTest
++      .then(PlaceWatch("B")).then(RecordWatch("A")).then(SendDown("A"))
++      .expect(not(NoLostDown))
++
++  // The coordinator's scenario: a teardown first (B's count 1), then A's
++  // link 2 gets a Hello with that count and is held; the lift takes nothing;
++  // B's link 3 goes in first; the Down goes on link 2, then refused unread.
++  run teardownHoleTest =
++    init
++      .then(Dial("A")).then(ServeHello("B", 1)).then(FinishDial("A", 1)).then(ServeInstall("B", 1))
++      .then(Break(1)).then(InNotice("B")).then(OutNotice("A"))
++      .expect(s.epochs.get("A") == 1 and s.epochs.get("B") == 1)
++      .then(Dial("A")).then(ServeHello("B", 2)).then(FinishDial("A", 2))
++      .then(Disconnect("B")).expect(s.epochs.get("B") == 1)
++      .then(Dial("B")).then(ServeHello("A", 3)).then(ServeInstall("A", 3)).then(FinishDial("B", 3))
++      .then(PlaceWatch("B")).then(RecordWatch("A")).then(SendDown("A"))
++      .then(ServeInstall("B", 2))
++      .expect(not(NoLostDown))
++
++  // A link of A's dead incarnation 1, in flight at the lift, is numbered
++  // after it: it goes in as a restart (the escape hatch) and B takes its
++  // count, 0, forgetting the session the lift ended.
++  run inFlightTest =
++    init
++      .then(Dial("A")).then(Restart("A")).then(Dial("A"))
++      .then(ServeHello("B", 2)).then(FinishDial("A", 2)).then(ServeInstall("B", 2))
++      .then(Disconnect("B")).expect(s.epochs.get("B") == 1)
++      .then(ServeHello("B", 1)).then(ServeInstall("B", 1))
++      .expect(s.inb.get("B") == 1 and s.epochs.get("B") == 0 and not(NeverOlderIn))
++      .then(Dial("B")).then(ServeHello("A", 3)).then(ServeInstall("A", 3))
++      .then(FinishDial("B", 3))
++      .expect(not(NoStaleOut))
++
++  run inFlightLostDownTest =
++    inFlightTest
++      .then(PlaceWatch("B")).then(RecordWatch("A")).then(SendDown("A"))
++      .expect(not(NoLostDown))
++}
++
++module refuseEnd {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 4, MAX_INC = 2).* from "./sessions"
++
++  // TLC's shortest, unchanged: when B refuses link 1 it has no link (its
++  // dial is under way), so nothing is ended.
++  run heldNoLinkTest =
++    init
++      .then(Dial("A")).then(ServeHello("B", 1)).then(FinishDial("A", 1))
++      .then(Disconnect("B"))
++      .then(Dial("B")).then(ServeHello("A", 2)).then(ServeInstall("A", 2))
++      .then(ServeInstall("B", 1)).expect(s.epochs.get("B") == 0)
++      .then(FinishDial("B", 2))
++      .expect(not(NoStaleOut))
++
++  run heldNoLinkLostDownTest =
++    heldNoLinkTest
++      .then(PlaceWatch("B")).then(RecordWatch("A")).then(SendDown("A"))
++      .expect(not(NoLostDown))
++
++  // The coordinator's scenario is closed: B holds link 3 and the count is
++  // link 2's Hello's, so refusing link 2 ends the session and the monitor fires.
++  run teardownHoleClosedTest =
++    init
++      .then(Dial("A")).then(ServeHello("B", 1)).then(FinishDial("A", 1)).then(ServeInstall("B", 1))
++      .then(Break(1)).then(InNotice("B")).then(OutNotice("A"))
++      .then(Dial("A")).then(ServeHello("B", 2)).then(FinishDial("A", 2))
++      .then(Disconnect("B"))
++      .then(Dial("B")).then(ServeHello("A", 3)).then(ServeInstall("A", 3)).then(FinishDial("B", 3))
++      .then(PlaceWatch("B")).then(RecordWatch("A")).then(SendDown("A"))
++      .then(ServeInstall("B", 2))
++      .expect(s.watch.st == "fired" and s.epochs.get("B") == 2 and NoLostDown and NoStaleOut)
++
++  // The in-flight link is not a refusal: unchanged.
++  run inFlightTest =
++    init
++      .then(Dial("A")).then(Restart("A")).then(Dial("A"))
++      .then(ServeHello("B", 2)).then(FinishDial("A", 2)).then(ServeInstall("B", 2))
++      .then(Disconnect("B"))
++      .then(ServeHello("B", 1)).then(ServeInstall("B", 1))
++      .expect(s.epochs.get("B") == 0 and not(NeverOlderIn))
++      .then(Dial("B")).then(ServeHello("A", 3)).then(ServeInstall("A", 3))
++      .then(FinishDial("B", 3))
++      .expect(not(NoStaleOut))
++}
++
++module refuseEndAnyMax {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 4, MAX_INC = 2).* from "./sessions"
++
++  // Refusing link 1 counts one more though no link is left; B's dial, opened
++  // before, then hears a smaller count and is dropped (finishDial).
++  run heldNoLinkClosedTest =
++    init
++      .then(Dial("A")).then(ServeHello("B", 1)).then(FinishDial("A", 1))
++      .then(Disconnect("B"))
++      .then(Dial("B")).then(ServeHello("A", 2)).then(ServeInstall("A", 2))
++      .then(ServeInstall("B", 1)).expect(s.epochs.get("B") == 1)
++      .then(FinishDial("B", 2))
++      .expect(s.out.get("B") == 0 and s.dialing.get("B") == 0 and NoStaleOut)
++
++  // The late link of incarnation 1 still goes in (the escape hatch), but the
++  // count is kept: B's next link tells incarnation 2 its session ended.
++  run inFlightClosedTest =
++    init
++      .then(Dial("A")).then(Restart("A")).then(Dial("A"))
++      .then(ServeHello("B", 2)).then(FinishDial("A", 2)).then(ServeInstall("B", 2))
++      .then(Disconnect("B"))
++      .then(ServeHello("B", 1)).then(ServeInstall("B", 1))
++      .expect(s.inb.get("B") == 1 and s.epochs.get("B") == 1 and not(NeverOlderIn))
++      .then(Dial("B")).then(ServeHello("A", 3)).then(ServeInstall("A", 3))
++      .expect(s.out.get("A") == 0)
++      .then(FinishDial("B", 3))
++      .expect(NoStaleOut and s.epochs.get("A") == s.epochs.get("B"))
++}
+diff --git a/spike/q1/replay.qnt b/spike/q1/replay.qnt
+index f04606f..d878018 100644
+--- a/spike/q1/replay.qnt
++++ b/spike/q1/replay.qnt
+@@ -1,6 +1,6 @@
+ // The trace TLC found against today's protocol, replayed step by step.
+ module replay {
+-  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, MAX_LINKS = 4, MAX_INC = 2).* from "./sessions"
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).* from "./sessions"
+ 
+   run staleOutTest =
+     init
+diff --git a/spike/q1/sessions.qnt b/spike/q1/sessions.qnt
+index 3cdbc78..5fe8f36 100644
+--- a/spike/q1/sessions.qnt
++++ b/spike/q1/sessions.qnt
+@@ -1,8 +1,9 @@
+ // Sessions between two grpcproc nodes, as floatdrop/grpcproc v0.17.0 counts
+ // them (link.go: dial, serveLink, supersede, admit, finishDial, outLost,
+-// inLost, takeLinks; node.go: Disconnect). Two nodes, one link per direction,
+-// each a gRPC stream the dialer opens; a link's two ends close and notice
+-// apart. Not modelled: settling, lastIn (89c2f72), backoff, Membership.
++// inLost, takeLinks; node.go: Disconnect, memberEvent). Two nodes, one link
++// per direction, each a gRPC stream the dialer opens; a link's two ends close
++// and notice apart. Not modelled: settling, lastIn (89c2f72), backoff, and of
++// Membership all but the newest incarnation reported gone (MEMBER).
+ //
+ // COUNT and DROP_ENDED are the two halves of d6dade0: the session count in
+ // the dialer's metadata and the server's Hello, taken on a larger count; and
+@@ -11,6 +12,13 @@ module sessions {
+   const COUNT: bool
+   const DROP_ENDED: bool
+   const FORGET: bool  // Disconnect forgets the newest incarnation, as v0.17.0 does
++  const REFUSE_HELD: bool  // a lift records the last Hello sent; an inbound link whose Hello is no later is refused
++  const REFUSE_END: bool  // refusing a held link ends the session first if a link is left and the counts match its Hello
++  const END_ANY: bool  // with REFUSE_END, the refusal ends the session (count + 1) whatever links are left
++  const LIFT_MAX: bool  // after a lift, until an incarnation is met, the Hello and the count taken are the larger one
++  const MONO: bool  // the count never goes down: the Hello says max(own, dialer's), a restart takes max(own, peer's)
++  const MEMBER: bool  // Membership may report the newest incarnation gone: lift and takeLinks, a dial kept
++  const MET: bool  // ghost for witnesses: the newest incarnation met, never forgotten
+   const MAX_LINKS: int
+   const MAX_INC: int
+ 
+@@ -19,7 +27,7 @@ module sessions {
+   // closed. broken: the stream broke under both ends.
+   type Link = {
+     from: str, to: str, fromInc: int, toInc: int,
+-    meta: int, hello: int,
++    meta: int, hello: int, seq: int,
+     srv: str, dlr: str, broken: bool,
+   }
+ 
+@@ -34,6 +42,10 @@ module sessions {
+     inc: str -> int,
+     epochs: str -> int,
+     newest: str -> int,
++    hellos: str -> int,
++    lift: str -> int,
++    met: str -> int,
++    lifted: str -> bool,
+     out: str -> int,
+     inb: str -> int,
+     dialing: str -> int,
+@@ -47,7 +59,7 @@ module sessions {
+   pure def max2(a: int, b: int): int = if (a > b) a else b
+ 
+   pure val NoLink: Link = {
+-    from: "", to: "", fromInc: 0, toInc: 0, meta: 0, hello: -1,
++    from: "", to: "", fromInc: 0, toInc: 0, meta: 0, hello: -1, seq: 0,
+     srv: "unused", dlr: "unused", broken: false,
+   }
+ 
+@@ -93,15 +105,28 @@ module sessions {
+   pure def supersede(st: State, n: str, peerInc: int, session: int, replace: bool): State = {
+     val restarted = peerInc > st.newest.get(n)
+     val ended = COUNT and not(restarted) and session > st.epochs.get(n)
+-    val st1 = { ...st, newest: st.newest.set(n, max2(peerInc, st.newest.get(n))) }
++    val st1 = {
++      ...st,
++      newest: st.newest.set(n, max2(peerInc, st.newest.get(n))),
++      met: if (MET) st.met.set(n, max2(peerInc, st.met.get(n))) else st.met,
++    }
+     val st2 = if (restarted or ended or (replace and st.inb.get(n) != 0)) takeLinks(st1, n) else st1
+-    if (COUNT and (restarted or ended)) { ...st2, epochs: st2.epochs.set(n, session) } else st2
++    val taken =
++      if (MONO) max2(st.epochs.get(n), session)
++      else if (LIFT_MAX and st.lifted.get(n)) max2(st2.epochs.get(n), session)
++      else session
++    val st3 = if (LIFT_MAX) { ...st2, lifted: st2.lifted.set(n, false) } else st2
++    if (COUNT and (restarted or ended)) { ...st3, epochs: st3.epochs.set(n, taken) } else st3
+   }
+ 
+   action init = s' = {
+     inc: NODES.mapBy(_ => 1),
+     epochs: NODES.mapBy(_ => 0),
+     newest: NODES.mapBy(_ => 0),
++    hellos: NODES.mapBy(_ => 0),
++    lift: NODES.mapBy(_ => 0),
++    met: NODES.mapBy(_ => 0),
++    lifted: NODES.mapBy(_ => false),
+     out: NODES.mapBy(_ => 0),
+     inb: NODES.mapBy(_ => 0),
+     dialing: NODES.mapBy(_ => 0),
+@@ -120,7 +145,7 @@ module sessions {
+       ...s,
+       links: s.links.set(s.next, {
+         from: n, to: peer(n), fromInc: s.inc.get(n), toInc: 0,
+-        meta: s.epochs.get(n), hello: -1,
++        meta: s.epochs.get(n), hello: -1, seq: 0,
+         srv: "new", dlr: "dialing", broken: false,
+       }),
+       dialing: s.dialing.set(n, s.next),
+@@ -130,7 +155,8 @@ module sessions {
+ 
+   // serveLink up to its Hello: a stale incarnation is refused, otherwise the
+   // Hello says the larger of the two counts, its own taken as 0 for an
+-  // incarnation it has not met.
++  // incarnation it has not met. With REFUSE_HELD the Hello is numbered as it
++  // is judged (n.hellos).
+   action ServeHello(m: str, k: int): bool = {
+     val l = s.links.get(k)
+     all {
+@@ -140,22 +166,33 @@ module sessions {
+       s' = if (l.fromInc < s.newest.get(m)) {
+         ...s, links: s.links.closeSrv(k),
+       } else {
+-        val ours = if (l.fromInc > s.newest.get(m)) 0 else s.epochs.get(m)
++        val ours = if (l.fromInc > s.newest.get(m) and not(MONO) and not(LIFT_MAX and s.lifted.get(m))) 0 else s.epochs.get(m)
++        val seq = if (REFUSE_HELD) s.hellos.get(m) + 1 else 0
+         {
+           ...s,
+-          links: s.links.set(k, { ...l, srv: "hello", toInc: s.inc.get(m), hello: if (COUNT) max2(ours, l.meta) else 0 }),
++          links: s.links.set(k, { ...l, srv: "hello", toInc: s.inc.get(m), hello: if (COUNT) max2(ours, l.meta) else 0, seq: seq }),
++          hellos: s.hellos.set(m, seq),
+         }
+       },
+     }
+   }
+ 
+-  // serveLink after the Hello: supersede with replace, then the link goes in.
++  // serveLink after the Hello: a link whose Hello came no later than the lift
++  // is refused (REFUSE_HELD), with REFUSE_END after takeLinks if a link with
++  // the peer is left and the count is still the Hello's; a stale incarnation
++  // is refused; otherwise supersede with replace, then the link goes in.
+   action ServeInstall(m: str, k: int): bool = {
+     val l = s.links.get(k)
+     all {
+       l.to == m,
+       l.srv == "hello",
+-      s' = if (l.fromInc < s.newest.get(m)) {
++      s' = if (REFUSE_HELD and l.seq <= s.lift.get(m)) {
++        val st =
++          if (REFUSE_END and (s.inb.get(m) != 0 or s.out.get(m) != 0) and s.epochs.get(m) == l.hello) takeLinks(s, m)
++          else if (REFUSE_END and END_ANY and s.epochs.get(m) == l.hello) { ...s, epochs: s.epochs.setBy(m, e => e + 1) }
++          else s
++        { ...st, links: st.links.closeSrv(k) }
++      } else if (l.fromInc < s.newest.get(m)) {
+         ...s, links: s.links.closeSrv(k),
+       } else {
+         val st = supersede(s, m, l.fromInc, l.meta, true)
+@@ -246,21 +283,41 @@ module sessions {
+     }
+   }
+ 
+-  // Disconnect: links taken, the newest incarnation forgotten, a dial under
+-  // way dropped.
++  // Disconnect: links taken, the newest incarnation forgotten (and, with
++  // REFUSE_HELD, the lift recorded), a dial under way dropped.
+   action Disconnect(n: str): bool = all {
+-    s.out.get(n) != 0 or s.inb.get(n) != 0 or s.dialing.get(n) != 0,
++    // Enabled whenever it changes anything: with no link it still forgets and lifts.
++    s.out.get(n) != 0 or s.inb.get(n) != 0 or s.dialing.get(n) != 0
++      or (FORGET and s.newest.get(n) != 0) or (REFUSE_HELD and s.lift.get(n) != s.hellos.get(n)),
+     s' = {
+       val st = takeLinks(s, n)
+       {
+         ...st,
+         newest: if (FORGET) st.newest.set(n, 0) else st.newest,
++        lift: if (REFUSE_HELD) st.lift.set(n, st.hellos.get(n)) else st.lift,
++        lifted: if (LIFT_MAX and FORGET) st.lifted.set(n, true) else st.lifted,
+         links: st.links.closeDlr(s.dialing.get(n)),
+         dialing: st.dialing.set(n, 0),
+       }
+     },
+   }
+ 
++  // memberEvent, Membership reporting the peer's newest incarnation gone
++  // (rightly or not): lift, links taken; a dial under way is kept.
++  action MemberGone(n: str): bool = all {
++    MEMBER,
++    s.newest.get(n) != 0,
++    s' = {
++      val st = takeLinks(s, n)
++      {
++        ...st,
++        newest: st.newest.set(n, 0),
++        lift: if (REFUSE_HELD) st.lift.set(n, st.hellos.get(n)) else st.lift,
++        lifted: if (LIFT_MAX) st.lifted.set(n, true) else st.lifted,
++      }
++    },
++  }
++
+   // A new incarnation: a fresh process, every link of the old one closed.
+   action Restart(n: str): bool = all {
+     s.inc.get(n) < MAX_INC,
+@@ -269,6 +326,10 @@ module sessions {
+       inc: s.inc.setBy(n, i => i + 1),
+       epochs: s.epochs.set(n, 0),
+       newest: s.newest.set(n, 0),
++      hellos: s.hellos.set(n, 0),
++      lift: s.lift.set(n, 0),
++      met: s.met.set(n, 0),
++      lifted: s.lifted.set(n, false),
+       out: s.out.set(n, 0),
+       inb: s.inb.set(n, 0),
+       dialing: s.dialing.set(n, 0),
+@@ -332,6 +393,7 @@ module sessions {
+       OutNotice(n),
+       InNotice(n),
+       Disconnect(n),
++      MemberGone(n),
+       Restart(n),
+       PlaceWatch(n),
+       RecordWatch(n),
+@@ -382,43 +444,126 @@ module sessions {
+   }
+ 
+   val Safety: bool = Agreement and Consistent and NoStaleOut and NoLostDown
++
++  // Witnesses: each must be violated, or the property it guards is vacuous.
++  val NeverQuiet: bool = not(Quiet)
++  val NeverQuietAfterEnd: bool = not(Quiet and s.epochs.get("A") > 0)
++  val NeverQuietAfterRestart: bool = not(Quiet and NODES.exists(n => s.inc.get(n) > 1))
++  val NeverDelivered: bool = s.watch.st != "delivered"
++  val NeverLost: bool = not(DownLost)
++  val NeverFired: bool = s.watch.st != "fired"
++  // The escape hatch (needs MET): an inbound link from an incarnation older
++  // than one met before goes in, which only a lift of the fence allows.
++  val NeverOlderIn: bool = NODES.forall(n => {
++    val k = s.inb.get(n)
++    not(k != 0 and s.links.get(k).fromInc < s.met.get(n))
++  })
+ }
+ 
+ // Today's protocol: both halves of d6dade0.
+ module fixed {
+-  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, MAX_LINKS = 4, MAX_INC = 2).*
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+ }
+ 
+ // Today's protocol, but Disconnect keeps the newest incarnation it has seen.
+ module keepNewest {
+-  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, MAX_LINKS = 4, MAX_INC = 2).*
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+ }
+ 
+ // Before d6dade0: no counts at all.
+ module unfixed {
+-  import sessions(COUNT = false, DROP_ENDED = false, FORGET = true, MAX_LINKS = 4, MAX_INC = 2).*
++  import sessions(COUNT = false, DROP_ENDED = false, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+ }
+ 
+ // Counts, but finishDial keeps a link opened in a session it ended since.
+ module countOnly {
+-  import sessions(COUNT = true, DROP_ENDED = false, FORGET = true, MAX_LINKS = 4, MAX_INC = 2).*
++  import sessions(COUNT = true, DROP_ENDED = false, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
+ }
+ 
+-// Witnesses: each must be violated, or the property it guards is vacuous.
++// Witnesses (defined in sessions): each must be violated, or the property it
++// guards is vacuous.
+ module witnesses {
+-  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, MAX_LINKS = 3, MAX_INC = 2).*
+-  val NeverQuiet: bool = not(Quiet)
+-  val NeverQuietAfterEnd: bool = not(Quiet and s.epochs.get("A") > 0)
+-  val NeverQuietAfterRestart: bool = not(Quiet and NODES.exists(n => s.inc.get(n) > 1))
+-  val NeverDelivered: bool = s.watch.st != "delivered"
+-  val NeverLost: bool = not(DownLost)
+-  val NeverFired: bool = s.watch.st != "fired"
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+ }
+ 
+ // Three links, few enough for TLC to finish: the bugs above need three.
+ module fixed3 {
+-  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, MAX_LINKS = 3, MAX_INC = 2).*
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
+ }
+ module keepNewest3 {
+-  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, MAX_LINKS = 3, MAX_INC = 2).*
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++
++// v0.17.0 with the lift recorded: Disconnect still forgets the newest
++// incarnation, and refuses the inbound links whose Hello came before.
++module refuseHeld3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module refuseHeld {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
++}
++// refuseHeld, and refusing a held link ends the session first when a link
++// is left and the count is the one its Hello carried.
++module refuseHeldEnd3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module refuseHeldEnd {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
++}
++// Each, and Membership reporting the newest incarnation gone.
++module refuseHeldMember3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module refuseHeldEndMember3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++// Witnesses for each, the escape hatch (NeverOlderIn) among them.
++module witnessesRefuseHeld {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module witnessesRefuseHeldEnd {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
++}
++// keepNewest3 with the ghost: NeverOlderIn must hold, as nothing lifts the fence.
++module hatchKeepNewest3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = false, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
++}
++
++// refuseHeldEnd, the refusal ending the session even with no link left, and
++// after a lift the larger count kept until an incarnation is met.
++module endAnyMax3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module endAnyMax {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
++}
++module endAnyMaxMember3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module witnessesEndAnyMax {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = true, MONO = false, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
++}
++
++// Counts that never go down, with the fence lifted as v0.17.0 does.
++module mono3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module monoMember3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module mono {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MET = false, MAX_LINKS = 4, MAX_INC = 2).*
++}
++module witnessesMono {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = false, REFUSE_END = false, END_ANY = false, LIFT_MAX = false, MONO = true, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
++}
++// Counts that never go down, held links refused, the refusal ending the session.
++module monoRefuse3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = false, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module monoRefuseMember3 {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = true, MET = false, MAX_LINKS = 3, MAX_INC = 2).*
++}
++module witnessesMonoRefuse {
++  import sessions(COUNT = true, DROP_ENDED = true, FORGET = true, REFUSE_HELD = true, REFUSE_END = true, END_ANY = true, LIFT_MAX = false, MONO = true, MEMBER = false, MET = true, MAX_LINKS = 3, MAX_INC = 2).*
+ }
