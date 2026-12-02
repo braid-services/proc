@@ -21,7 +21,7 @@ deleted; git keeps it.
 | D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
 | D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. `protoVersion` becomes 3 in Phase 1 and never reuses 1 or 2, so a v0.17 node is refused at the handshake, not half understood |
 | D9 | Names on the wire say `grpcproc`, names seen from Go say `proc` | Kept: `grpcproc.v1`, the `grpcproc-*` metadata keys. Renamed in Phase 1: error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name` |
-| D10 | Mutation testing with gremlins v0.7.0, run with `go run`, so nothing enters `go.mod` (Q2, settled by the Phase 0 trial) | An equivalent mutant is marked where it lives, `//nomutant:<type> <reason>`, which skips that mutator on that line only; `--threshold-efficacy 100` fails the run on any other survivor. It flips operators but never removes a statement; see Phase 2b |
+| D10 | Mutation testing in two passes (Q2, settled by the Phase 0 trial): gremlins v0.7.0 flips operators; go-mutesting (avito-tech fork, pinned) removes statements and forces conditions, through `scripts/mutate.sh`. Neither enters `go.mod` | Over v0.17.0's root package they left survivors on 41 and 222 lines, 31 of them shared: each reaches what the other cannot, and the removals (a `settle`, an `Unlock`, a `cancel`, a `close`) are what the session and lock invariants fear most. gremlins marks an equivalent mutant on its line, `//nomutant:<type> <reason>`; the runner reads `testdata/mutation/equivalent.txt`. See Phase 2b |
 | D11 | The formal model is written in Quint (0.35.0) and checked with its TLC backend (Q1, settled by the Phase 0 trial) | `quint test` replays counterexamples with Node alone; `quint verify --backend tlc` needs Java 17 or later. Apalache took 468 s for 6 steps where TLC covered the whole 3-link space in 107 s, and the random simulator missed a bug TLC finds in seconds, so neither is the checker. TLA+ stays reachable as `quint compile --target tlaplus` |
 
 ## Open questions
@@ -56,8 +56,10 @@ the phase that settles it, and moves to the decisions once settled.
      the package in minutes; the suite takes 1.5 s without `-race` on 14 cores.
      Settled: D10. On `queue.go`, gremlins made 37 mutants in 27 s on 14
      workers; go-mutesting 135 in 400 s, serially, exiting 0 whatever lived;
-     ooze 96 in 168 s, but only as a library the module would require. The
-     comparison and the 48 survivors are on the branch `spike/q2-mutation`.
+     ooze 96 in 168 s, but only as a library the module would require. Over
+     the package, gremlins and go-mutesting through a runner were both run;
+     the comparison, the runner and both lists of survivors are on the
+     branch `spike/q2-mutation`.
 
 Done when: CI runs gofmt, vet, lint and tests on an empty package, and Q1 and
 Q2 are answered.
@@ -160,16 +162,17 @@ or removes in Phase 3 are kept in step.
 
 ### 2b. Mutation baseline
 
-Run gremlins (D10) over every non-test file of the root package, with
-`-race` off (its cost is per mutant, and the race detector adds nothing a
+Run both passes (D10) over every non-test file of the root package, with
+`-race` off (their cost is per mutant, and the race detector adds nothing a
 mutant can kill). Each surviving mutant gets one of three answers:
 
 - a test that kills it;
 - the code it mutated is deleted, because no behaviour depends on it;
-- it is equivalent (the mutation changes nothing observable), marked on its
-  line with `//nomutant:<type> <reason>`.
+- it is equivalent (the mutation changes nothing observable): for gremlins,
+  marked on its line with `//nomutant:<type> <reason>`; for the runner, its
+  key and why in `testdata/mutation/equivalent.txt`.
 
-The size, from the Phase 0 trial on v0.17.0: 539 mutants, 438 killed, 48
+gremlins' size, from the Phase 0 trial on v0.17.0: 539 mutants, 438 killed, 48
 lived, 24 timed out (tests that hang: detected, not counted as kills), 26
 not viable (string `+` turned into `-`), in 6 min 23 s on 14 cores. Among
 the 48, each with no test that fails:
@@ -187,26 +190,44 @@ Two things the numbers hide. `go test` exits 1 for a build error as for a
 failing test, so a mutant that does not compile counts as killed: the kill
 rate is inflated, never the survivors. And gremlins never removes a
 statement: a dropped `Unlock`, `defer n.settle(peer)` or `close(ch)` is the
-change the lock and counter invariants fear most. go-mutesting removes them,
-at about three times the mutants (1,778 for the package), but exits 0
-whatever lives and keys its allow-list on a hash of the whole file; on
-`queue.go` it found three survivors gremlins cannot make (a removed
-`q.mu.Unlock()`, a removed `q.peak.Store(n)`, `q.stamped` replaced by
-`true`). Whether a statement pass runs, and how, is decided when 2b starts.
+change the lock and counter invariants fear most. So the second pass is
+go-mutesting, which removes statements and forces conditions true or false.
+As shipped it runs serially, swaps the real file in place, exits 0 whatever
+lives, and keys its allow-list on a hash of the whole file, which any edit
+breaks; `scripts/mutate.sh`, about 90 lines, from the trial's runner (branch
+`spike/q2-mutation`), runs it on parallel copies of the tree, builds and
+vets each mutant before testing it, and keys `equivalent.txt` on a hash of
+the file, the changed lines and two lines of context. That key is unique for
+1,776 of 1,778 mutants (the other two are two identical blocks in `node.go`);
+without the context, removing `n.mu.Unlock()` on six lines made one key.
 
-Done when no mutant in `link.go`, `node.go`, `process.go`, `queue.go`,
-`addr.go`, `admit.go` or `names.go` survives unexplained. The run becomes a
-weekly CI job, failing (exit 10) on any survivor not marked:
+Its size on v0.17.0: 1,778 mutants, 1,035 killed, 321 lived, 111 timed out,
+311 not viable, about 23 minutes on 14 cores (over an hour on a 4-core
+runner). Of the 321, 95 only change a number and 17 drop a log call; 209 are
+for triage. Some that gremlins cannot make, each with no test that fails:
+
+- `admit`'s wait for `settling` with `!n.stopped` forced true (link.go:894);
+- `supersede`'s `ended` with `!restarted` forced true (link.go:861);
+- the late link's session end without its `n.in[peer.Name] != nil`
+  (link.go:727);
+- removed `l.cancel()`, `scancel()` and `l.close()` calls.
+
+Done when no mutant of either pass in `link.go`, `node.go`, `process.go`,
+`queue.go`, `addr.go`, `admit.go` or `names.go` survives unexplained. Both
+become weekly CI jobs that fail on a survivor not marked or listed:
 
 ```sh
 go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash \
   --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 \
   --output mutation.json .
+go install github.com/avito-tech/go-mutesting/cmd/go-mutesting@v0.0.0-20261002081621-9ce5f731e321
+ALLOW=testdata/mutation/equivalent.txt TIMEOUT=120s scripts/mutate.sh . "$RUNNER_TEMP/mutation"
 ```
 
-`--exclude-files '/'` keeps it to the root package (`proctest` and
+`--exclude-files '/'` keeps gremlins to the root package (`proctest` and
 `internal/testpb` have a slash in their paths); `--timeout-min` keeps a slow
-runner from turning a kill into a timeout.
+runner from turning a kill into a timeout. gremlins exits 10 on a survivor,
+the runner 1.
 
 ### 2c. Formal model of links and sessions
 
@@ -295,12 +316,14 @@ judge a held link again after its wait as the old incarnation it is. The
 `memberEvent` path that deletes `newest` when a member leaves (node.go:614)
 is checked for the same hole.
 
-**S2: the session counters have no test.** gremlins' survivors in 2b
-(`epochs` and `settling` incremented the other way, `settle`'s zero check,
-the new-incarnation check) are counters a broken run of FuzzScenario might
-catch, but no `go test` does. Each gets a deterministic test in `synctest`
-first, so that S1's fix and Phase 3's cuts are made against tests that fail
-when these break.
+**S2: the session code has untested branches.** The survivors in 2b that
+touch sessions (from gremlins: `epochs` and `settling` incremented the other
+way, `settle`'s zero check, the new-incarnation check; from go-mutesting:
+`admit`'s wait ignoring a stopped node, `supersede`'s `ended` ignoring a
+restart, the late link's session end) are changes a long run of FuzzScenario
+might catch, but no `go test` does. Each gets a deterministic test in
+`synctest` first, so that S1's fix and Phase 3's cuts are made against tests
+that fail when these break.
 
 ## Phase 3: audit and shrink
 
