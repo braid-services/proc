@@ -15,7 +15,8 @@ deleted; git keeps it.
   `braid.services/proc`; `43fc06e` renames the wire. CI passes, and the
   stress run (25 times on each of 1, 2, 4 and 8 CPUs, `-race`) passed in
   142 s on 14 cores.
-- Next: Phase 2, starting with the suspects of 2e.
+- Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
+  confirmed in Go and waits on Q4.
 
 ## Decisions
 
@@ -36,7 +37,11 @@ deleted; git keeps it.
 ## Open questions
 
 A question goes here with its default until decided and the phase that
-settles it, and moves to the decisions once settled. None is open.
+settles it, and moves to the decisions once settled.
+
+| # | Question | Default until decided | Settle in |
+|---|---|---|---|
+| Q4 | How S1 is fixed (Phase 2e): drop the lift of the fence on `Disconnect`, which the model checks clean; keep it and make the session count never go back (MONO, unchecked); or something else the model shows clean | Nothing changes in the code until the model shows a fix clean | 2e, before the rest of Phase 2 |
 
 ## Phase 0: bootstrap
 
@@ -321,10 +326,27 @@ not yet reproduced in Go. The path, checked against the code:
 The two counts agree throughout, on a count that forgot a session. With
 `Disconnect` keeping `newest`, every property of the model holds over the
 whole state space. But forgetting `newest` on `Disconnect` is deliberate
-(`stale`'s doc), so the fix is a decision, not a revert: keep `newest`, or
-judge a held link again after its wait as the old incarnation it is. The
-`memberEvent` path that deletes `newest` when a member leaves (node.go:614)
-is checked for the same hole.
+(`stale`'s doc), so the fix is a decision, not a revert.
+
+Where it stands (2026-12-02):
+
+- Confirmed in Go, for `Disconnect` and for `memberEvent` reporting the
+  newest gone: a link from an incarnation already replaced, held in
+  `serveLink` across the lift, goes in as a restart and takes the count
+  back (`TestALinkHeldAcrossTheFencesLiftIsRefused`, on the local branch
+  `s1-refuse-held`). The lost `Down` at the end of the model's trace needs
+  the peer not to have noticed a closed link yet, a window the test does
+  not reach.
+- Refusing such a held link (refuseHeld), and ending the session its Hello
+  named as well (refuseHeldEnd), close that trace and fail others: TLC
+  finds NoStaleOut broken in 9 steps and NoLostDown in 12 for both, through
+  a `Disconnect` with no link in place. A late link from a dead incarnation
+  judged after the lift, and `memberEvent`'s lift with a dial under way,
+  lose a `Down` with no refusal involved. The model and every trace are on
+  `spike/q1-quint`, `spike/q1/s1`.
+- The cause they share: after a lift, any incarnation is judged
+  "restarted", and its count is taken as it comes, so the count goes back
+  and forgets a session that ended. Q4 picks the fix.
 
 **S2: the session code has untested branches.** The survivors in 2b that
 touch sessions (from gremlins: `epochs` and `settling` incremented the other
