@@ -22,14 +22,12 @@ deleted; git keeps it.
 | D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. `protoVersion` becomes 3 in Phase 1 and never reuses 1 or 2, so a v0.17 node is refused at the handshake, not half understood |
 | D9 | Names on the wire say `grpcproc`, names seen from Go say `proc` | Kept: `grpcproc.v1`, the `grpcproc-*` metadata keys. Renamed in Phase 1: error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name` |
 | D10 | Mutation testing with gremlins v0.7.0, run with `go run`, so nothing enters `go.mod` (Q2, settled by the Phase 0 trial) | An equivalent mutant is marked where it lives, `//nomutant:<type> <reason>`, which skips that mutator on that line only; `--threshold-efficacy 100` fails the run on any other survivor. It flips operators but never removes a statement; see Phase 2b |
+| D11 | The formal model is written in Quint (0.35.0) and checked with its TLC backend (Q1, settled by the Phase 0 trial) | `quint test` replays counterexamples with Node alone; `quint verify --backend tlc` needs Java 17 or later. Apalache took 468 s for 6 steps where TLC covered the whole 3-link space in 107 s, and the random simulator missed a bug TLC finds in seconds, so neither is the checker. TLA+ stays reachable as `quint compile --target tlaplus` |
 
 ## Open questions
 
-Each is settled where its phase says, and recorded in this table when it is.
-
-| # | Question | Default until decided | Settle in |
-|---|---|---|---|
-| Q1 | Formal model in Quint or TLA+ | Quint: TLA+ semantics, a syntax Go programmers read, a simulator and Apalache, and ITF traces a Go test can replay | Phase 0 spike |
+None. A question that comes up goes here with its default until decided and
+the phase that settles it, and moves to the decisions once settled.
 
 ## Phase 0: bootstrap
 
@@ -50,12 +48,16 @@ Each is settled where its phase says, and recorded in this table when it is.
    - Q1: model the handshake's session count (`epochs`, the `Hello` maximum,
      taking rather than incrementing) in Quint, and check that both ends
      agree. If Quint cannot say it plainly, use TLA+.
+     Settled: D11. The model, its runs and TLC's traces are on the branch
+     `spike/q1-quint`; it found d6dade0's lost `Down` again with the counts
+     taken out, and a lost `Down` in v0.17.0 itself (S1 in Phase 2e).
    - Q2: run each mutation tool over `queue.go` of the imported code. It must
      build generic methods (`Addr.Call[R]`), run `synctest` tests, and finish
      the package in minutes; the suite takes 1.5 s without `-race` on 14 cores.
      Settled: D10. On `queue.go`, gremlins made 37 mutants in 27 s on 14
      workers; go-mutesting 135 in 400 s, serially, exiting 0 whatever lived;
-     ooze 96 in 168 s, but only as a library the module would require.
+     ooze 96 in 168 s, but only as a library the module would require. The
+     comparison and the 48 survivors are on the branch `spike/q2-mutation`.
 
 Done when: CI runs gofmt, vet, lint and tests on an empty package, and Q1 and
 Q2 are answered.
@@ -112,7 +114,7 @@ Done when:
 ## Phase 2: the safety net
 
 Before anything is cut or moved, make the tests strong enough to notice.
-2a to 2d run side by side.
+2e comes first; 2a to 2d run side by side.
 
 ### 2a. Invariant map
 
@@ -208,10 +210,21 @@ runner from turning a kill into a timeout.
 
 ### 2c. Formal model of links and sessions
 
-`spec/` holds the model and a README that maps each action to the Go function
-it stands for (`dial`, `admit`, `finishDial`, `serveLink`, `supersede`,
-`outLost`, `inLost`, `takeLinks`, `peerDown`, `settle`, `callRemote`,
-`placeWatch`, `deliverDown`).
+`spec/` holds the model, in Quint (D11), and a README that maps each action
+to the Go function it stands for (`dial`, `admit`, `finishDial`,
+`serveLink`, `supersede`, `outLost`, `inLost`, `takeLinks`, `peerDown`,
+`settle`, `callRemote`, `placeWatch`, `deliverDown`). It starts from the
+Phase 0 trial's `sessions.qnt` (branch `spike/q1-quint`): two nodes, one link
+each way with ends that close apart, `epochs`, `newest`, the dial in flight,
+`Disconnect`, restarts and one monitor's `Down`, with `supersede` as one
+atomic step. What it leaves out comes next: `settling`, `lastIn`, calls.
+
+The state space is the work: three links finish in 2 to 4 minutes on 14
+cores, four did not finish in minutes past 10 million states. Symmetry or a
+`VIEW` comes before `settling` and `lastIn` go in. Each property gets a
+witness, a state it must be able to reach, so that none holds vacuously; the
+trial's first drafts of two properties were wrong in ways only witnesses
+showed.
 
 State: two or three nodes, each with an incarnation and per peer an outbound
 and an inbound link, `epochs`, `newest`, `lastIn`, `settling`, pending calls
@@ -228,12 +241,18 @@ bounds the README states, and finds again both session bugs FuzzScenario
 found in the old repository once their fix is taken out of the model:
 
 - old d6dade0: without session counts on both ends, a `Down` goes out over a
-  link the peer already ended, and a monitor never fires;
+  link the peer already ended, and a monitor never fires (the trial's model
+  finds it, its trace step for step the commit message's);
 - old 89c2f72: without `lastIn`, a held inbound link goes in after a newer
   one and dispatches older messages after newer ones (`p0 got n=1 from
   <a.1.0> after n=3`).
 
 A model that cannot find a bug already known is not checking enough.
+
+CI: on every push, `quint typecheck` and `quint test` (Node alone); weekly,
+`quint verify --backend tlc` for each property, where the variants with a
+known bug and the witnesses must report a violation, so their exit codes are
+inverted. The runner needs Java 17 or later and a cache of `~/.quint`.
 
 Stretch, after v0.1.0 if not before: the model's simulator writes ITF traces
 and an internal test replays them against two real nodes, so the model and
@@ -246,6 +265,42 @@ coverage, each uncovered function given a test or deleted. At v0.17.0 it was
 at 88.1%. `Cluster.DialOptions` and `Cluster.Conn` had no caller in the root
 package, but inspect's and grpcprocctl's tests dial a cluster's node through
 them, so they stay and get tests of their own.
+
+### 2e. Suspects
+
+Bugs the Phase 0 trials point at, confirmed or cleared before anything else
+in Phase 2. One confirmed gets a test that fails, then the fix, chosen with
+the model.
+
+**S1: a lost `Down` after `Disconnect`.** Found by the Q1 model in v0.17.0,
+not yet reproduced in Go. The path, checked against the code:
+
+1. An inbound link from A is held in `serveLink`'s wait for `settling` on B,
+   its `Hello` sent; staleness was judged before the wait.
+2. B calls `Disconnect(A)`: it takes the links, its count goes up, and it
+   deletes `newest[A]` (node.go:932).
+3. The held link resumes. `supersede` judges it again, and with `newest[A]`
+   gone, `meet` takes A's incarnation for a restart, so B takes A's count as
+   it comes: the session `Disconnect` ended is forgotten.
+4. B dials A again at that count; A sees no ended session and keeps as its
+   outbound link one whose server end B closed.
+5. A `Down` for B's new monitor goes out on that link and is lost: the
+   monitor never fires (I21).
+
+The two counts agree throughout, on a count that forgot a session. With
+`Disconnect` keeping `newest`, every property of the model holds over the
+whole state space. But forgetting `newest` on `Disconnect` is deliberate
+(`stale`'s doc), so the fix is a decision, not a revert: keep `newest`, or
+judge a held link again after its wait as the old incarnation it is. The
+`memberEvent` path that deletes `newest` when a member leaves (node.go:614)
+is checked for the same hole.
+
+**S2: the session counters have no test.** gremlins' survivors in 2b
+(`epochs` and `settling` incremented the other way, `settle`'s zero check,
+the new-incarnation check) are counters a broken run of FuzzScenario might
+catch, but no `go test` does. Each gets a deterministic test in `synctest`
+first, so that S1's fix and Phase 3's cuts are made against tests that fail
+when these break.
 
 ## Phase 3: audit and shrink
 
@@ -377,9 +432,10 @@ is archived, is the owner's call.
 
 ## Risks
 
-- **Tools behind Go 1.27.** A model-to-Go bridge that cannot parse generic
-  methods. The Q1 spike finds out before anything depends on it; gremlins
-  builds and runs the package as it is (D10).
+- **The model drifts from the code.** Its actions are named after the Go
+  functions they stand for, and a change to one of those functions changes
+  the model in the same pull request; until the ITF replay (2c's stretch)
+  holds them together in CI, review does.
 - **An old node meets a new one.** Refused at the handshake by
   `protoVersion` 3 (D8). After v0.1.0, a change to anything a peer sees bumps
   it again and the release notes say so; before it, the wire changes freely
