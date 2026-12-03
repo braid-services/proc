@@ -159,7 +159,9 @@ start time, made strictly increasing, which also keeps it fresh inside a
 **`settling` orders a peer's sessions.** A change to a peer's links decided
 under `n.mu` is counted in `settling` until it is carried out: a teardown
 (`takeLinks`, and `outLost` when no inbound link is left) until the peer is
-declared down, a new inbound link until it is announced. A new link either
+declared down, a new inbound link until it is announced. An outbound link
+dropped, by either, is counted in `closing` until it is closed and its
+writer quiet (`closed`, `quiet`), which only `Stop` waits for. A new link either
 way waits on `settled` until none is under way — `serveLink` before it goes
 in, a dial in `admit` — so nothing the new session carries overtakes the old
 session's `Down`s, and the old session's end fails nothing that went on the
@@ -179,9 +181,12 @@ dial it joined made a link of a session that ended meanwhile
 peer goes in, either way (`began`), `linkDown` when the peer is declared
 down. `announcing` counts the link-ups decided and not yet announced, and
 `linkDown` waits for it, so a session's end is never announced before its
-start; `Stop` waits for it too, so no hook runs on the node's goroutines
-once it returns (one that a caller's concurrent `Disconnect` runs is on the
-caller's goroutine). `Stop` announces no session's end. Member hooks
+start; `Stop` waits for it too, for `settling` and `closing`, and for the
+writers of the links it closed, so no hook runs on the node's goroutines
+once it returns, a `Disconnect` under way included. A `Stop` while the
+first runs returns `ErrNodeStopped` at once; a later one waits for what the
+first left; no process or hook may call `Stop`. `Stop` announces
+no session's end. Member hooks
 (`memberChanged`) run on the goroutine reading the `Membership`, after
 `recordMember` changed `Members` and the member's links were judged
 (`memberEvent`); an event that changed nothing announces nothing. `Stop`

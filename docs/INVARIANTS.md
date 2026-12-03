@@ -259,17 +259,25 @@ fails nor fires it.
 
 A session's start is announced once, before its end (`OnLinkUp`, then
 `OnLinkDown`), whichever end linked first; no hook runs on the node's
-goroutines after `Stop` returns nil (one that a caller's concurrent
-`Disconnect` runs is on the caller's goroutine).
+goroutines after a `Stop` returns nil, the first or a later one: not a
+session's end under way when it began, nor a writer's dead letters.
 
 - **Enforced by:** `began`, `announcing`, `linkUp`, `linkDown`; `Stop` waits
-  for `announcing`, `n.dialWG` and the Membership's watch (`watched`);
-  `Start` drains a watch it gave up, which Stop does not wait for, running
-  no hook
+  for `announcing`, `settling` (every teardown, `Disconnect`'s included,
+  until its hooks ran), `closing` (every outbound link dropped, until its
+  writer is quiet: `closed`), `n.dialWG` and the Membership's watch
+  (`watched`); the links it closed, until their writers are quiet
+  (`finish`, and `shut` for a later `Stop`); a `Stop` while the first runs
+  (`halted`) returns `ErrNodeStopped` at once, never nil; `Start` drains a
+  watch it gave up, which Stop does not wait for, running no hook
 - **Guards:** TestLinkDownFollowsItsLinkUp,
   TestStopWaitsForTheMembershipWatch,
   TestStopWaitsForAnInboundLinkAnnouncing,
-  TestLinkUpOnceWhenThePeerLinksFirst, TestStartFindsStopBeganWhileWatching
+  TestLinkUpOnceWhenThePeerLinksFirst, TestStartFindsStopBeganWhileWatching,
+  TestStopWaitsForASessionEndUnderWay,
+  TestStopWaitsForALostLinksDeadLetters,
+  TestStopWaitsForAWritersDeadLetters,
+  TestAStopAfterAnotherWaitsForWhatItLeft
 - **Broken on purpose:** `linkDown` did not wait for `announcing`:
   TestLinkDownFollowsItsLinkUp. `Stop` did not wait for the Membership's
   watch: TestStopWaitsForTheMembershipWatch. `Stop` did not wait for
@@ -280,6 +288,14 @@ goroutines after `Stop` returns nil (one that a caller's concurrent
   watch that Stop, begun meanwhile, did not wait for, as it did until Phase
   3: its member hooks ran after Stop returned;
   TestStartFindsStopBeganWhileWatching was made to check it, and fails.
+  `Stop` did not wait for `settling`: an inbound link's end ran
+  `OnLinkDown` after Stop returned nil;
+  TestStopWaitsForASessionEndUnderWay was written. `outLost` did not count
+  in `closing` an outbound link lost with the inbound one up:
+  TestStopWaitsForALostLinksDeadLetters. `finish` or `closed` did
+  not wait for the writer (`quiet`), or a later `Stop` for the writers of
+  `shut`: the TestStopWaitsForAWritersDeadLetters case for each. A second
+  `Stop` returned nil at once: TestAStopAfterAnotherWaitsForWhatItLeft.
 
 ## I12 Dispatch never waits for a dial
 

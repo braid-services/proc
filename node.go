@@ -207,6 +207,7 @@ type Node struct {
 	watched  chan struct{}       // closed once the Membership's watch ends; nil before Start
 	stopping bool                // Stop began: no new processes
 	stopped  bool                // links closed: no new links
+	halted   chan struct{}       // closed once the first Stop returns
 	// settling counts, per peer, the changes to its links that were decided
 	// under mu and are still being carried out: a teardown until the peer is
 	// declared down, a new inbound link until it is announced. A new link
@@ -219,8 +220,14 @@ type Node struct {
 	// linkUp) and are still being announced: the end of one is announced
 	// only after it, so a peer's link events come up, down, in that order.
 	announcing map[string]int
-	settled    *sync.Cond     // on mu: broadcast as settling or announcing falls, and by Stop
-	wg         sync.WaitGroup // processes
+	// closing counts the outbound links outLost or a teardown dropped,
+	// until each is closed and its writer quiet (closed): Stop waits for
+	// their dead letters, which no new link does. shut is when the writers
+	// of the links Stop closed are quiet, which a later Stop waits for too.
+	closing int
+	shut    []<-chan struct{}
+	settled *sync.Cond     // on mu: broadcast as settling, announcing or closing falls, and by Stop
+	wg      sync.WaitGroup // processes
 
 	spawned, exited, deadLetters atomic.Uint64
 }
@@ -274,6 +281,7 @@ func NewNode(cfg Config) (*Node, error) {
 		members:  map[string]Member{},
 		settling: map[string]int{},
 		starting: make(chan struct{}, 1),
+		halted:   make(chan struct{}),
 
 		announcing: map[string]int{},
 	}
@@ -387,18 +395,29 @@ func (n *Node) Start(ctx context.Context) error {
 // is waited on until its peer ends it, or ctx is done. Calls still waiting
 // then fail with ErrNodeStopped; no Hooks.OnLinkDown runs for the links Stop
 // closes. A dial in flight completes within Config.DialTimeout and its link
-// is discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
-// these waits short, Stop returns its error, and any hook may still run
-// after it returns: no hook runs after a Stop that returned nil. A second
-// call returns nil at once.
+// is discarded; Stop waits for it too, and for the end of a session already
+// under way, its hooks run, until ctx is done. If ctx cuts any of these
+// waits short, Stop returns its error, and any hook may still run after it
+// returns: no hook runs on the node's goroutines after a Stop that returned
+// nil. A call made while the first runs returns at once, with an error that
+// matches ErrNodeStopped: it cannot say the node has stopped. A later call
+// waits, until its own ctx is done, for what the first may have left
+// running, and returns nil on the same terms. Stop waits for the node's
+// processes and hooks, so none of them may call it: one that does waits for
+// itself.
 func (n *Node) Stop(ctx context.Context) error {
 	n.mu.Lock()
-	if n.stopping {
-		n.mu.Unlock()
-		return nil
-	}
+	again := n.stopping
 	n.stopping = true
 	n.mu.Unlock()
+	if again {
+		select {
+		case <-n.halted:
+		default:
+			// The caller may be a process the first Stop waits for.
+			return fmt.Errorf("proc: stop: %w: another Stop is under way", ErrNodeStopped)
+		}
+	}
 
 	cut := false // ctx cut a wait short
 	// wait waits for done, unless ctx cuts it short.
@@ -415,7 +434,10 @@ func (n *Node) Stop(ctx context.Context) error {
 		go unlabelled(func() { fn(); close(done) })()
 		return done
 	}
-	n.cancel()
+	if !again {
+		defer close(n.halted)
+		n.cancel()
+	}
 	wait(returned(n.wg.Wait))
 	// The Membership closes its channel once its ctx is done: no member
 	// hook runs once a Stop that returns nil has returned.
@@ -425,11 +447,51 @@ func (n *Node) Stop(ctx context.Context) error {
 	if watched != nil {
 		wait(watched)
 	}
+	if !again {
+		cut = n.closeLinks(ctx) || cut
+	}
+	// A link that came up before the node stopped may still be announced
+	// (OnLinkUp), and a session's end that began before may still be
+	// carried out (OnLinkDown, dead letters), as may a link's writer that
+	// its close cut short: no hook runs once Stop has returned. No new
+	// change to links begins: the node has none.
+	wait(returned(func() {
+		n.mu.Lock()
+		for len(n.announcing) > 0 || len(n.settling) > 0 || n.closing > 0 {
+			n.settled.Wait()
+		}
+		shut := n.shut
+		n.mu.Unlock()
+		for _, written := range shut {
+			<-written
+		}
+	}))
+	if !again {
+		n.failCalls()
+	}
+	// A dial that was in flight when the node stopped completes, and
+	// finishDial discards its link: wait for it to let go of the node. One
+	// that installed its link may still be announcing it, so every dial is
+	// waited for, not only those under way.
+	wait(returned(n.dialWG.Wait))
+	if cut {
+		return fmt.Errorf("proc: stop: %w", ctx.Err())
+	}
+	return nil
+}
 
+// closeLinks closes every link, for Stop, and reports whether ctx cut its
+// wait for one short.
+func (n *Node) closeLinks(ctx context.Context) (cut bool) {
 	n.mu.Lock()
 	n.stopped = true
 	outs, ins := n.out, n.in
 	n.out, n.in = map[string]*outLink{}, map[string]*inLink{}
+	for _, l := range outs {
+		if l.written != nil {
+			n.shut = append(n.shut, l.written)
+		}
+	}
 	n.mu.Unlock()
 	n.settled.Broadcast() // a dial or a link waiting for a peer's links to settle gives up
 	// Let the Down{shutdown} envelopes reach their peers before the links go:
@@ -443,17 +505,14 @@ func (n *Node) Stop(ctx context.Context) error {
 	for _, l := range ins {
 		l.close()
 	}
-	// A link that came up before the node stopped may still be announced
-	// (OnLinkUp): no hook runs once Stop has returned.
-	wait(returned(func() {
-		n.mu.Lock()
-		for len(n.announcing) > 0 {
-			n.settled.Wait()
-		}
-		n.mu.Unlock()
-	}))
-	// Calls still waiting on a peer will get no answer, and nothing declares
-	// the peers down any more: fail them. They may have been handled.
+	return cut
+}
+
+// failCalls fails the calls of this node's callers still waiting when Stop
+// has closed the links. They may have been handled.
+func (n *Node) failCalls() {
+	// Calls waiting on a peer will get no answer, and nothing declares the
+	// peers down any more.
 	n.pendingMu.Lock()
 	pending := n.pending
 	n.pending = map[uint64]*pendingCall{}
@@ -468,15 +527,6 @@ func (n *Node) Stop(ctx context.Context) error {
 	for _, p := range procs {
 		p.failLocalCalls(ErrNodeStopped)
 	}
-	// A dial that was in flight when the node stopped completes, and
-	// finishDial discards its link: wait for it to let go of the node. One
-	// that installed its link may still be announcing it, so every dial is
-	// waited for, not only those under way.
-	wait(returned(n.dialWG.Wait))
-	if cut {
-		return fmt.Errorf("proc: stop: %w", ctx.Err())
-	}
-	return nil
 }
 
 // Whereis resolves a name registered on this node.

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc/internal/testpb"
 	procv1 "braid.services/proc/proto/braid/proc/v1"
@@ -442,4 +443,189 @@ func TestRemoteCallOfAnExitedCallerIsNotSent(t *testing.T) {
 			t.Fatalf("got %v, with %d queued", r.err, l.info().Queued)
 		}
 	})
+}
+
+// hold holds every goroutine that reaches it until open is closed; entered
+// is closed once the first is in.
+type hold struct {
+	once          sync.Once
+	entered, open chan struct{}
+}
+
+func newHold() *hold { return &hold{entered: make(chan struct{}), open: make(chan struct{})} }
+
+func (h *hold) pass() {
+	if h != nil {
+		h.once.Do(func() { close(h.entered); <-h.open })
+	}
+}
+
+// heldHooks holds the first OnLinkDown and the first OnDeadLetter, each at
+// its hold, if set.
+type heldHooks struct {
+	NopHooks
+	down, dead *hold
+}
+
+func (h *heldHooks) OnLinkDown(NodeID, error)                         { h.down.pass() }
+func (h *heldHooks) OnDeadLetter(_, _ PID, _ proto.Message, _ string) { h.dead.pass() }
+
+// stopping starts n's Stop, and returns a func that reports, once h is
+// entered and every goroutine waits, whether Stop has returned; it lets h
+// go and waits for Stop, which must return nil.
+func stopping(t *testing.T, n *Node, h *hold) (returned func() bool) {
+	var err error
+	stopped := make(chan struct{})
+	go func() { err = n.Stop(context.Background()); close(stopped) }()
+	return func() bool {
+		t.Helper()
+		<-h.entered
+		synctest.Wait()
+		early := false
+		select {
+		case <-stopped:
+			early = true
+		default:
+		}
+		close(h.open)
+		<-stopped
+		if err != nil {
+			t.Fatal(err)
+		}
+		return early
+	}
+}
+
+// stopsAfter starts n's Stop once h is entered, and reports whether it
+// returned before h was let go.
+func stopsAfter(t *testing.T, n *Node, h *hold) bool {
+	t.Helper()
+	<-h.entered
+	return stopping(t, n, h)()
+}
+
+// Stop waits for the end of a session that a link's own goroutine was
+// carrying out when it began: its OnLinkDown runs before Stop returns.
+// Guards I11.
+func TestStopWaitsForASessionEndUnderWay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &heldHooks{down: newHold()}
+		a, b := bufconnPair(t, h, nil)
+		if _, err := echo.Call[*testpb.Ping](t.Context(), a, &testpb.Ping{}); err != nil { // a link each way
+			t.Fatal(err)
+		}
+		b.Disconnect("a") // a sees its links from and to b end, on their goroutines
+		if stopsAfter(t, a, h.down) {
+			t.Fatal("Stop returned while a session's end ran OnLinkDown")
+		}
+	})
+}
+
+// Stop waits for an outbound link that broke, with the inbound one still
+// up, to be closed: its unsent messages' dead letters come before Stop
+// returns.
+// Guards I11.
+func TestStopWaitsForALostLinksDeadLetters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &heldHooks{dead: newHold()}
+		n := newTestNode(t, "a", h)
+		peer := NodeID{Name: "b", Incarnation: 1}
+		l := testOutLink(t, n, peer)
+		n.mu.Lock()
+		n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
+		n.mu.Unlock()
+		if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		go n.outLost(l, errors.New("reset")) // as its reader does
+		if stopsAfter(t, n, h.dead) {
+			t.Fatal("Stop returned while a lost link ran OnDeadLetter")
+		}
+	})
+}
+
+// cancelledStream is a link's client stream whose Send waits until the
+// link cancels it, as a real one's does once its link closes, and then
+// fails; Recv returns what recv is sent, or fails once cancelled.
+type cancelledStream struct {
+	grpc.ClientStream
+	cancelled chan struct{}
+	recv      chan error
+}
+
+func (s *cancelledStream) Send(*procv1.Frame) error {
+	<-s.cancelled
+	return errors.New("cancelled")
+}
+
+func (s *cancelledStream) Recv() (*procv1.Frame, error) {
+	select {
+	case err := <-s.recv:
+		return nil, err
+	case <-s.cancelled:
+		return nil, errors.New("cancelled")
+	}
+}
+
+func (*cancelledStream) CloseSend() error { return nil }
+
+// Stop waits for a link's writer, caught in Send as the link closed, to
+// report what it could not write: its dead letters come before Stop
+// returns, whoever closed the link: Stop, the link's reader, which saw it
+// break, or Disconnect. Stop's ctx bounds that wait, as its others, and a
+// later Stop waits for that writer in turn.
+// Guards I11.
+func TestStopWaitsForAWritersDeadLetters(t *testing.T) {
+	for _, closer := range []string{"stop", "stop cut short", "reader", "disconnect"} {
+		t.Run(closer, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := &heldHooks{dead: newHold()}
+				n := newTestNode(t, "a", h)
+				peer := NodeID{Name: "b", Incarnation: 1}
+				s := &cancelledStream{cancelled: make(chan struct{}), recv: make(chan error, 1)}
+				l := testOutLink(t, n, peer)
+				l.stream, l.cancel, l.written = s, sync.OnceFunc(func() { close(s.cancelled) }), make(chan struct{})
+				n.mu.Lock()
+				n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
+				n.mu.Unlock()
+				l.start()
+				if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait() // the writer waits in Send
+				switch closer {
+				case "stop":
+					returned := stopping(t, n, h.dead)
+					synctest.Wait() // Stop waits for the link to end
+					s.recv <- errors.New("reset")
+					if returned() {
+						t.Fatal("Stop returned while the writer ran OnDeadLetter")
+					}
+					return
+				case "stop cut short":
+					ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+					defer cancel()
+					stopped := make(chan error, 1)
+					go func() { stopped <- n.Stop(ctx) }()
+					synctest.Wait()
+					s.recv <- errors.New("reset")
+					<-h.dead.entered
+					if err := <-stopped; !errors.Is(err, context.DeadlineExceeded) {
+						t.Fatalf("Stop: %v", err)
+					}
+					if stopping(t, n, h.dead)() {
+						t.Fatal("a later Stop returned while the writer ran OnDeadLetter")
+					}
+					return
+				case "reader":
+					s.recv <- errors.New("reset")
+				case "disconnect":
+					go n.Disconnect("b")
+				}
+				if stopsAfter(t, n, h.dead) {
+					t.Fatal("Stop returned while the writer ran OnDeadLetter")
+				}
+			})
+		})
+	}
 }

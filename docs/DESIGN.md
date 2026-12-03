@@ -664,7 +664,10 @@ after a link numbered later from the same incarnation went in (I06):
 
 A change to a peer's links decided under the node's lock is counted in
 `settling` until it is carried out: a teardown until the peer is declared
-down, a new inbound link until its session's start is announced. A new link,
+down, a new inbound link until its session's start is announced. Every
+outbound link a teardown or its own break drops is counted apart
+(`closing`) until it is closed and its writer has reported what it could
+not write: `Stop` waits for that, and no new link does. A new link,
 either way, waits until none is under way: `serveLink` before an inbound
 link goes in, `admit` before a dial's link does (I04). So nothing the new
 session carries overtakes the old session's `Down`s, and the old session's
@@ -672,7 +675,9 @@ end fails nothing that went on the new one: `nodeDown` matches by peer name,
 and without the wait it would drop the watcher a new monitor had just put on
 the new link (the model's `noSettling` breaks `NoLostDown` in 12 steps).
 Every count has its settle, even if a hook panics (I05), or the peer's next
-link would wait for ever.
+link would wait for ever. `Stop` waits for every count to settle, so a
+session's end under way when it began has run its hooks when it returns
+(I11).
 
 For the same reason a call or a watch of a peer's process is recorded only
 once `getOut` has returned the link it goes on (I10): a session that ends
@@ -844,11 +849,18 @@ stream holds its own link to the deadline, not the others. It closes the
 inbound links, waits for every session start still being announced, fails
 with `ErrNodeStopped` the calls still waiting on a peer and those its
 callers still wait on a process that outlived the wait (they may have been
-handled), and waits for dials in flight, whose links it discards. `Stop`
-announces no session's end, and, unless ctx cut its waits short, no hook
-runs on the node's goroutines once it returns (I11): a process that outlives
-a cut `Stop` still runs `OnExit` when it ends. It returns ctx's error if ctx
-cut any of these waits short.
+handled), and waits for dials in flight, whose links it discards, and for
+every change to links under way when it began (`settling`, `closing`): a
+peer's link that ended, or a `Disconnect`, has run its hooks, and a writer
+that a close cut short has reported its dead letters. Since it waits for
+processes and hooks, none of them may call it. `Stop` announces no session's end,
+and, unless ctx cut its waits short, no hook runs on the node's goroutines
+once it returns (I11): a process that outlives a cut `Stop` still runs
+`OnExit` when it ends. It returns ctx's error if ctx cut any of these waits
+short. A `Stop` made while the first runs returns at once, an error that
+matches `ErrNodeStopped`, since it cannot say the node has stopped; a later
+one waits, until its own ctx is done, for what the first may have left
+running, and returns nil on the same terms.
 
 ### The protocol's version
 

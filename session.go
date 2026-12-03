@@ -150,11 +150,17 @@ func (n *Node) outLost(l *outLink, err error) {
 	if backOff {
 		n.failedDial(peer, ended, why, l.wait)
 	}
+	if current {
+		n.closing++
+	}
 	if down {
 		n.epochs[peer]++
 		n.settling[peer]++
 	}
 	n.mu.Unlock()
+	if current {
+		defer n.closed(l) // last: once the peer's next link may go in
+	}
 	if down {
 		defer n.settle(peer)
 	}
@@ -213,6 +219,13 @@ func (n *Node) linksLost(out *outLink, in *inLink, err error) {
 	if in != nil {
 		id = in.peer
 	}
+	if out != nil {
+		// Counted while settling still is, so Stop sees one or the other.
+		n.mu.Lock()
+		n.closing++
+		n.mu.Unlock()
+		defer n.closed(out) // last: once the peer's next link may go in
+	}
 	defer n.settle(id.Name)
 	if out != nil {
 		out.close(err)
@@ -221,6 +234,16 @@ func (n *Node) linksLost(out *outLink, in *inLink, err error) {
 		in.close()
 	}
 	n.peerDown(id, err)
+}
+
+// closed waits for the writer of l, an outbound link counted in closing
+// and closed, to be quiet (see outLink.quiet), and uncounts it.
+func (n *Node) closed(l *outLink) {
+	l.quiet()
+	n.mu.Lock()
+	n.closing--
+	n.mu.Unlock()
+	n.settled.Broadcast()
 }
 
 // settle ends a change to peer's links begun under n.mu (see settling).
