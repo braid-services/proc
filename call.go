@@ -64,13 +64,16 @@ type answerTo struct {
 	via     *inLink // the inbound link a peer's call came by
 }
 
-// Reply answers the message, if IsCall is true. The message holds all it
-// takes, so a reply can wait: m can be kept, or handed to another goroutine
-// or process, and answered from there. A call is answered once: a second
-// Reply is dropped, and so is one after the process that received m exited
-// (which answers ErrNoProc) or its node's Stop gave up on it
-// (ErrNodeStopped). An error answer takes back the watch the caller asked
-// for, if it was placed (see WatchedBy).
+// Reply answers the message, if IsCall is true, and is ErrNotCall if not.
+// The message holds all it takes, so a reply can wait: m can be kept, or
+// handed to another goroutine or process, and answered from there. It
+// returns once the answer is queued, which, for a caller on a node with no
+// link from this one yet, waits for the dial, up to Config.DialTimeout,
+// unless dials to it are failing (Config.DialBackoff). A
+// call is answered once: a second Reply is dropped, and so is one after the
+// process that received m exited (which answers ErrNoProc) or its node's
+// Stop gave up on it (ErrNodeStopped). An error answer takes back the watch
+// the caller asked for, if it was placed (see WatchedBy).
 //
 // The error says what became of the answer, which is given either way: a
 // reply to a peer's caller that does not encode, or is larger than

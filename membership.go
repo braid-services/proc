@@ -11,14 +11,15 @@ import (
 
 // Resolver turns a node name into an address grpc can dial. Resolve must
 // return once ctx is done: that is what bounds a dial by Config.DialTimeout.
+// The node calls it from the goroutines that dial, several at once.
 type Resolver interface {
 	Resolve(ctx context.Context, node string) (addr string, err error)
 }
 
 // Member is one incarnation of a node, as the cluster knows it.
 type Member struct {
-	Name        string
-	Incarnation uint64
+	Name        string            // the node's name
+	Incarnation uint64            // 0 when the Membership does not know it
 	Addr        string            // as the Membership reports it; links are dialed through Config.Resolver
 	Metadata    map[string]string // as the Membership reports it: its version or zone, say; not to be modified
 }
@@ -47,11 +48,13 @@ type MemberEvent struct {
 // ResolverFunc adapts a function to Resolver.
 type ResolverFunc func(ctx context.Context, node string) (string, error)
 
+// Resolve returns f(ctx, node).
 func (f ResolverFunc) Resolve(ctx context.Context, node string) (string, error) { return f(ctx, node) }
 
 // StaticResolver is a fixed node -> address map.
 type StaticResolver map[string]string
 
+// Resolve returns node's address, or an error for a node not in s.
 func (s StaticResolver) Resolve(_ context.Context, node string) (string, error) {
 	if addr, ok := s[node]; ok {
 		return addr, nil

@@ -14,6 +14,7 @@ package proc
 // noconnection if its node is gone.
 type Global struct{ Name string }
 
+// String formats g as {name@global}.
 func (g Global) String() string      { return "{" + g.Name + "@global}" }
 func (Global) target() (PID, string) { return PID{}, "" }
 func (g Global) globalName() string  { return g.Name }
@@ -23,7 +24,8 @@ func (g Global) globalName() string  { return g.Name }
 type globalTarget interface{ globalName() string }
 
 // Names looks up the installation's global names, each held by one process
-// at a time, for Global targets. proc only looks names up: who holds one is
+// at a time, for Global targets. The node calls Lookup from any goroutine
+// that sends, several at once. proc only looks names up: who holds one is
 // the store's to keep, freeing a name its holder no longer needs included.
 // Node.Wait tells code on the holder's node when the holder exits; a watcher
 // elsewhere may hear of the exit, by a Down, before the name is free.

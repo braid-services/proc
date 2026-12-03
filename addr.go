@@ -9,10 +9,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Addr is a typed address: a PID or a Name plus the message type M the
-// process behind it accepts. The type is checked at compile time for local
-// and remote sends alike; it is verified again on delivery, because types do
-// not cross the wire.
+// Addr is a typed address: a PID, a Name or a Global, plus the message type
+// M the process behind it accepts. The type is checked at compile time for
+// local and remote sends alike; it is verified again on delivery, because
+// types do not cross the wire. An Addr is a plain value, which any goroutine
+// may use.
 type Addr[M proto.Message] struct {
 	pid    PID
 	name   string
@@ -31,16 +32,19 @@ func Named[M proto.Message](node, name string) Addr[M] {
 	return Addr[M]{pid: PID{Node: node}, name: name}
 }
 
-// PID returns the address's PID; it is zero but for Node when the address is a name.
+// PID returns the address's PID; it is zero but for Node when the address is
+// a name, and zero for a Global's.
 func (a Addr[M]) PID() PID { return a.pid }
 
-// Node returns the node the address points at.
+// Node returns the node the address points at, or "" for a Global's, which
+// each send resolves.
 func (a Addr[M]) Node() string { return a.pid.Node }
 
 // Name returns the registered name, or "" for a PID address. For an address
 // of a Global, it is the global name.
 func (a Addr[M]) Name() string { return cmp.Or(a.global, a.name) }
 
+// String formats the address as its PID, Name or Global does.
 func (a Addr[M]) String() string {
 	if a.global != "" {
 		return Global{a.global}.String()
@@ -62,13 +66,19 @@ func (a Addr[M]) globalName() string    { return a.global }
 // call carries the metadata of the message it is handling with ctx's merged
 // over it. Replies do not pass through the mailbox, so calling from inside a
 // process never reorders its messages. The callee sees ctx's deadline as the
-// call's (Msg.Deadline).
+// call's (Msg.Deadline). Call blocks until the answer comes, ctx ends or
+// Stop gives up on it, and may be made from any goroutine; a process that
+// calls itself from its own goroutine gets no answer, and waits for ctx or
+// Stop.
 //
-// A reply of another type is ErrType; a handler error is a *RemoteError; a
-// callee that is gone, or exits before answering, is ErrNoProc; one whose
-// mailbox is full (see WithMailboxLimit) is ErrMailboxFull, and never saw
-// req; a peer that cannot be reached is a *LinkError, whose Unsent says that
-// req never left.
+// A callee that does not take req's type, or a reply of another type than
+// R, is ErrType; a handler error is a *RemoteError; a callee that is gone, or
+// exits before answering, is ErrNoProc, as is one a peer's Policy refuses;
+// one whose mailbox is full (see WithMailboxLimit) is ErrMailboxFull, and
+// never saw req; a req to a peer, or its reply, that encodes larger than the
+// sending node's Config.MaxMessageSize is ErrTooLarge; a peer that cannot be
+// reached is a *LinkError, whose Unsent says that req never left; a call
+// still waiting when Stop gives up on it is ErrNodeStopped.
 // If ctx ends first, Call returns its error, and req may have been handled;
 // a ctx already done sends nothing.
 //
@@ -107,7 +117,8 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 //
 // from must be a process, which can receive a Down; from the Node, the call
 // is not made, and the error says why. A process that has exited calls
-// nothing: the error is ErrNoProc.
+// nothing: the error is ErrNoProc. Otherwise it blocks, and fails, as Call
+// does.
 func (a Addr[M]) CallMonitor[R proto.Message](ctx context.Context, from Caller, req M) (R, Ref, error) {
 	var resp R
 	ref, err := from.origin(ctx).callWatch(ctx, a.dest(), req, false, func(r callResult) (err error) {
@@ -154,15 +165,20 @@ func (o origin) callWatch(ctx context.Context, to dest, req proto.Message, link 
 var errWatchFromNode = errors.New("proc: only a process can monitor or link: call as one")
 
 // Send delivers m to the address, local or remote, from the Node or a
-// Process, and returns once m is queued. From a process, m carries the
-// metadata of the message it is handling with ctx's merged over it; from the
-// node, ctx's. ctx bounds only the wait for a connection to a peer the node
-// has no link to yet, and while dials to the peer are failing it does not
-// wait at all (see Config.DialBackoff). Sending to a process that does not
-// exist is not an error (it is a dead letter); an error means m could not be
-// encoded, the node could not be reached, or ctx ended first. A process of
-// this node gets m itself, not a copy, as a callee gets a Call's req: a
-// sender that changes m once sent clones it first.
+// Process, and returns once m is queued; it may be called from any
+// goroutine. From a process, m carries the metadata of the message it is
+// handling with ctx's merged over it; from the node, ctx's. ctx bounds only the wait for a connection to
+// a peer the node has no link to yet, and while dials to the peer are failing
+// it does not wait at all (see Config.DialBackoff). A process of this node
+// gets m itself, not a copy, as a callee gets a Call's req: a sender that
+// changes m once sent clones it first.
+//
+// Sending to a process that does not exist is not an error (it is a dead
+// letter), and a nil error does not say m arrived. An error says m was not
+// sent: ErrTooLarge, or another error, when it cannot be encoded or its
+// node's name cannot travel; a *LinkError, its Unsent set, when the peer
+// cannot be reached or its link is full (ErrLinkBusy); ctx's error;
+// ErrNodeStopped for a peer once the node has stopped.
 func (a Addr[M]) Send(ctx context.Context, from Caller, m M) error {
 	o := from.origin(ctx)
 	return o.n.send(ctx, o.from, o.p, a.dest(), m, o.md)

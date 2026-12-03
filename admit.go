@@ -61,6 +61,7 @@ const (
 	OpExit                  // a request to exit
 )
 
+// String names o: "send", "call", "monitor" or "exit".
 func (o Op) String() string {
 	switch o {
 	case OpSend:
@@ -85,7 +86,8 @@ func (o Op) String() string {
 // reason ReasonDenied.
 //
 // It runs on the goroutine that reads the link, for every request on it, so
-// it should not block.
+// it should not block; one Policy serving several links runs on each of
+// theirs at once.
 type Policy func(op Op, name string) bool
 
 // opOf is the request an envelope of kind makes, or 0 for one a Policy does

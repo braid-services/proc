@@ -26,15 +26,19 @@ type monitorTarget struct {
 // only its node in pid, or a PID.
 func (t monitorTarget) target() (PID, string) { return t.pid, t.name }
 
-// Link links p to target, one way: when target exits, p exits too, with
-// target's reason, whatever it is, normal included. If p traps exits (see
-// SetTrapExit), it receives a Msg with Exited set instead. A target that does
-// not exist ends p with noproc, and one whose node cannot be reached, now or
-// later, with noconnection. p's own exit does not affect target, which can
-// link to p for that.
+// Link links p to target, one way: when target exits, p is made to exit
+// too, as Exit makes it, with target's reason, whatever it is, normal
+// included. If p traps exits (see SetTrapExit), it receives a Msg with
+// Exited set instead. A target that does not exist ends p with noproc, and
+// one whose node cannot be reached, now or later, with noconnection. p's own
+// exit does not affect target, which can link to p for that.
 //
 // A second link to the same target is the same link. Linking to itself, or
-// from a process that has exited, does nothing.
+// from a process that has exited, does nothing. A link fires at most once,
+// and exactly once for a target that ended, does not exist, or cannot be
+// reached (I31). A first link to a process of a node with no link yet waits
+// for the dial, up to Config.DialTimeout, unless dials to it are failing
+// (Config.DialBackoff).
 func (p *proc) Link(target Target) {
 	target, global := p.n.resolveTarget(target)
 	pid, name := target.target()
@@ -57,9 +61,11 @@ func (p *proc) Link(target Target) {
 	})
 }
 
-// Unlink removes p's link to target. A global name is not looked up again:
-// the links placed by it go, whichever process it led to, since the name
-// may have moved on since. An Exited already in the mailbox stays there.
+// Unlink removes p's link to target, given as it was linked: a link placed
+// by a Name goes by that Name, not by the PID behind it. A global name is
+// not looked up again: the links placed by it go, whichever process it led
+// to, since the name may have moved on since. An Exited already in the
+// mailbox stays there.
 func (p *proc) Unlink(target Target) {
 	var match func(monitorTarget) bool
 	if g, ok := target.(globalTarget); ok && g.globalName() != "" {
@@ -93,7 +99,13 @@ func (p *proc) SetTrapExit(trap bool) { p.trapExit.Store(trap) }
 
 // Monitor watches target. When it exits, or its node becomes unreachable,
 // this process receives a Msg with Down set and the returned Ref. Monitoring
-// a process that does not exist yields Down{Reason: "noproc"}.
+// a process that does not exist, or one a peer's Policy refuses, yields
+// Down{Reason: "noproc"}. A monitor fires at most once, and exactly once for
+// a target that ended, does not exist, or cannot be reached (I21). A first
+// monitor of a process of a node with no link yet waits for the dial, up to
+// Config.DialTimeout, unless dials to it are failing (Config.DialBackoff). A
+// process that has exited monitors nothing: no Down comes for the Ref it
+// returns.
 func (p *proc) Monitor(target Target) Ref {
 	target, global := p.n.resolveTarget(target)
 	pid, name := target.target()
@@ -331,13 +343,13 @@ func (n *Node) deliverDown(from, to PID, ref uint64, reason string) {
 }
 
 // Wait waits until a process of this node exits, or ctx is done, and
-// returns its exit reason: what a program that runs its services under one
-// supervisor needs to stop when it gives up, and, after Exit, to know it
-// is down. The target is a PID, a Name or a global name; one that no
-// process of this node holds, or that has exited, is ErrNoProc, so after
-// Exit it says the process is gone already. A process of a peer is an
-// error: Wait is a watch placed without a process, which only a process of
-// this node can carry.
+// returns its exit reason, or ctx's error: what a program that runs its
+// services under one supervisor needs to stop when it gives up, and, after
+// Exit, to know it is down. The target is a PID, a Name or a global name;
+// one that no process of this node holds, or that has exited, is ErrNoProc,
+// so after Exit it says the process is gone already. A process of a peer is
+// an error: Wait is a watch placed without a process, which only a process
+// of this node can carry.
 func (n *Node) Wait(ctx context.Context, to Target) (string, error) {
 	to, _ = n.resolveTarget(to)
 	pid, name := to.target()

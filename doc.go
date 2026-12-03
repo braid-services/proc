@@ -102,8 +102,9 @@
 // # Further reading
 //
 // [docs/DESIGN.md] is the model behind the package and the reasons for its
-// choices; [docs/INVARIANTS.md] lists every promise by its ID, with the code
-// that keeps it and the tests that fail without it.
+// choices; [docs/INVARIANTS.md] lists every promise by the ID this
+// documentation cites it by (I01, ...), with the code that keeps it and the
+// tests that fail without it.
 // [braid.services/proc/proctest] runs a cluster inside one test binary,
 // partitions and crashes included.
 //

@@ -55,7 +55,10 @@ func WithServices(fn func(n *proc.Node, s *grpc.Server)) Option {
 	return func(c *Cluster) { c.services = append(c.services, fn) }
 }
 
-// Cluster is a set of nodes and the (simulated) network between them.
+// Cluster is a set of nodes and the (simulated) network between them. Its
+// methods may be called from any goroutine, but those that fail the test
+// when a node is not as they need it (Node, Conn, Kill, Stop, Restart) only
+// from the test's, as t.Fatal requires.
 type Cluster struct {
 	t         testing.TB
 	hooks     proc.Hooks
@@ -113,7 +116,8 @@ func (c *Cluster) linkDown(m *member, peer string) (<-chan struct{}, func()) {
 	}
 }
 
-// New starts one node per name and stops them all when the test ends.
+// New starts one node per name and stops them all when the test ends. A
+// node that cannot start fails the test.
 func New(t testing.TB, names ...string) *Cluster {
 	return NewWith(t, nil, names...)
 }
@@ -188,7 +192,8 @@ func (c *Cluster) Conn(name string) *grpc.ClientConn {
 	return cc
 }
 
-// Node returns the running node called name.
+// Node returns the running node called name, and fails the test if there
+// is none.
 func (c *Cluster) Node(name string) *proc.Node {
 	c.t.Helper()
 	c.mu.Lock()
@@ -229,10 +234,11 @@ func (c *Cluster) Heal(a, b string) {
 }
 
 // Kill stops name abruptly, as a crash would: no Down{shutdown} reaches
-// anyone; peers see their links break. They have by the time Kill returns,
-// monitors fired and calls failed, so the next send to name fails, and after
-// Restart reaches the new node (dials are not backed off; see the package
-// doc).
+// anyone; peers see their links break. Kill waits, up to 5s in all, until
+// each peer linked to name has declared it down, its monitors fired and its
+// calls failed, so the next send to name fails, and after Restart reaches
+// the new node (dials are not backed off; see the package doc). It fails the
+// test if name does not run.
 func (c *Cluster) Kill(name string) {
 	c.t.Helper()
 	c.mu.Lock()
@@ -292,8 +298,10 @@ func await(downs []<-chan struct{}) {
 	}
 }
 
-// Stop stops name gracefully: watchers of its processes get Down{shutdown},
-// or Down{noconnection} if a Partition breaks their link meanwhile.
+// Stop stops name gracefully, waiting up to 2s for it: watchers of its
+// processes get their Downs, shutdown for a process that returns the error
+// Receive gave it, or Down{noconnection} if a Partition breaks their link
+// meanwhile. It fails the test if name does not run.
 func (c *Cluster) Stop(name string) {
 	c.t.Helper()
 	c.mu.Lock()
@@ -307,7 +315,8 @@ func (c *Cluster) Stop(name string) {
 	stopMember(m, 2*time.Second)
 }
 
-// Restart starts a stopped or killed node again, with a new incarnation.
+// Restart starts a stopped or killed node again, with a new incarnation,
+// and returns it. It fails the test if name runs, or cannot start.
 func (c *Cluster) Restart(name string) *proc.Node {
 	c.t.Helper()
 	c.mu.Lock()

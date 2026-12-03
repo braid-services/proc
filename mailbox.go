@@ -34,13 +34,15 @@ type inspectReq struct {
 }
 
 // Msg is what Receive returns: a message (Body), a Down or an Exited, one
-// of them only.
+// of them only. It is a value, which any goroutine may keep and use.
 type Msg[M proto.Message] struct {
+	// From is the sender, the node's own PID for a send from outside any
+	// process, or the process a Down or an Exited is about.
 	From     PID
-	Body     M
-	Down     *Down
-	Exited   *Exited
-	Metadata Metadata
+	Body     M        // the message or the call's request; zero for a Down or an Exited
+	Down     *Down    // set for a monitor's Down
+	Exited   *Exited  // set for a linked process's exit, when the process traps exits
+	Metadata Metadata // what the sender's message carried, as Hooks.OnReceive returned it
 	ref      uint64
 	watch    bool  // the caller asked for a watch: see WatchedBy
 	taker    *proc // for a call: the process that took it, which holds it until it is answered
@@ -80,13 +82,17 @@ func (m Msg[M]) Context(parent context.Context) (context.Context, context.Cancel
 
 // Receive blocks until a message, a Down or an Exited arrives, or the process
 // is told to exit. The error is then context.Canceled (node stop) or an
-// *ExitError: after Exit, or the exit of a process it is linked to.
+// *ExitError: after Exit, or the exit of a process it is linked to. What was
+// queued before may still come first. Between two items it runs the
+// WithInspect function for a Node.Inspect waiting on it. Call it only from
+// the process's own goroutine.
 func (p *Process[M]) Receive() (Msg[M], error) {
 	it, err := p.receive(p.ctx)
 	return toMsg[M](p.proc, it), err
 }
 
-// ReceiveTimeout is Receive with a deadline; context.DeadlineExceeded on timeout.
+// ReceiveTimeout is Receive with a deadline; context.DeadlineExceeded on
+// timeout. Call it only from the process's own goroutine.
 func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
 	ctx, cancel := context.WithTimeout(p.ctx, d)
 	defer cancel()

@@ -8,25 +8,25 @@ import (
 
 // SendInfo describes a message or call about to leave its sender.
 type SendInfo struct {
-	From      PID
-	FromLabel string // "" when sent from outside any process
-	To        PID    // To.ID is 0 when the target is a name
-	ToName    string
-	Body      proto.Message
-	Call      bool // a Call, which ends when answered
-	Remote    bool // the target is on another node
+	From      PID           // the sending process, or the node's own PID
+	FromLabel string        // "" when sent from outside any process
+	To        PID           // To.ID is 0 when the target is a name; a Global's is the PID it resolved to
+	ToName    string        // the name the target is addressed by, "" for a PID or a Global
+	Body      proto.Message // the message, or the call's request
+	Call      bool          // a Call, which ends when answered
+	Remote    bool          // the target is on another node
 }
 
 // ReceiveInfo describes a message a process has just taken from its mailbox.
 type ReceiveInfo struct {
-	PID    PID
-	Label  string
-	From   PID
+	PID    PID           // the process
+	Label  string        // its label (WithLabel)
+	From   PID           // as Msg.From
 	Body   proto.Message // nil for a Down or an Exited
 	Down   *Down
 	Exited *Exited
-	Call   bool // the sender waits for a Reply
-	Waited time.Duration
+	Call   bool          // the sender waits for a Reply
+	Waited time.Duration // how long it waited in the mailbox; 0 for a Down or an Exited
 }
 
 // Done ends what a hook started. For a send it runs once the message is
@@ -36,9 +36,10 @@ type ReceiveInfo struct {
 type Done func(err error)
 
 // Hooks is the single tap for observability. Every method is called
-// synchronously on the goroutine doing the work, so implementations must be
-// cheap and must not call back into the node. Embed NopHooks and override
-// what you need; combine several with JoinHooks.
+// synchronously on the goroutine doing the work, several at once, and never
+// with the node's or a process's lock held (I23), so implementations must be
+// cheap, safe for concurrent use, and must not call back into the node. Embed
+// NopHooks and override what you need; combine several with JoinHooks.
 //
 // OnSend and OnReceive return the metadata to use from then on, which is how
 // trace context is propagated: OnSend may add to what leaves, and what
@@ -46,16 +47,25 @@ type Done func(err error)
 // the message. They must not modify md, which may be shared; return a copy
 // to change it.
 type Hooks interface {
+	// OnSpawn runs on the spawning goroutine once the process is
+	// registered, before it runs.
 	OnSpawn(Info)
+	// OnExit runs on the exiting process's goroutine once its function has
+	// returned, before its watchers hear of it.
 	OnExit(info Info, reason string)
+	// OnSend runs on the sender's goroutine for each Send and Call, before
+	// the message goes.
 	OnSend(s SendInfo, md Metadata) (Metadata, Done)
+	// OnReceive runs on the process's goroutine as Receive takes an item:
+	// a message, a call, a Down or an Exited.
 	OnReceive(r ReceiveInfo, md Metadata) (Metadata, Done)
 	// OnDeadLetter runs when a message could not be delivered: no such
 	// process (ReasonNoProc), wrong type (ReasonType), refused by a peer's
 	// Policy (ReasonDenied) or a full mailbox (ReasonMailboxFull), or queued
 	// on a link that broke before or while writing it (ReasonNoConnection).
 	// A message that could not be sent at all is not one: its sender gets
-	// the error. body is nil for a message that could not be decoded.
+	// the error. body is nil for a message that could not be decoded, or
+	// that a peer's Policy refused.
 	OnDeadLetter(from, to PID, body proto.Message, reason string)
 	// OnLinkUp runs when a session with peer begins: its first link, either
 	// way, comes up. OnLinkDown runs when the session ends: the peer is
@@ -197,4 +207,5 @@ type NodeID struct {
 	Incarnation uint64
 }
 
+// String formats n as name#incarnation.
 func (n NodeID) String() string { return n.Name + "#" + itoa(n.Incarnation) }

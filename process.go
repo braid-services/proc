@@ -82,7 +82,7 @@ type spawnOpts struct {
 // WithName registers the process under name on its node before it runs.
 // The name is held until the process exits; while another process holds it,
 // spawning fails with ErrNameTaken. A name must be valid UTF-8 and at most
-// 16 KiB, so that peers can address it.
+// 16 KiB, so that peers can address it, or the spawn fails.
 func WithName(name string) SpawnOption { return func(o *spawnOpts) { o.name = name } }
 
 // WithLabel tags the process with a low-cardinality label, the key metrics
@@ -134,10 +134,12 @@ func parentPID(p *proc) PID {
 
 // Process is a goroutine with a mailbox of M and a cluster-wide PID.
 //
-// Receive and ReceiveTimeout belong to the process's own goroutine. Other
-// goroutines may send and call as the process, ask another process to exit,
-// and use its PID, Addr, Node, Context and Log; a message's Reply works from
-// anywhere. A send from another goroutine inherits the metadata of whatever
+// Receive and ReceiveTimeout belong to the process's own goroutine. Its
+// other methods may be called from any goroutine: other goroutines may send
+// and call as the process, spawn, monitor and link as it, ask another
+// process to exit, and use its PID, Addr, Node, Context and Log; a message's
+// Reply works from anywhere. A send from another goroutine inherits the
+// metadata of whatever
 // message the process is handling at that moment, and a Call made there
 // shows the process as waiting on a reply, so a goroutine that feeds a
 // process, one blocked on a read say, sends to it as the node instead:
@@ -145,13 +147,23 @@ func parentPID(p *proc) PID {
 //	_ = p.Addr().Send(ctx, p.Node(), m)
 type Process[M proto.Message] struct{ *proc }
 
-// Spawn starts fn as a process that accepts messages of type M. The process
-// ends when fn returns; nil means exit reason "normal", otherwise the error
-// text is the reason. A panic is recovered, logged with its stack, and
-// becomes reason "panic: …".
+// Spawn starts fn as a process that accepts messages of type M, and returns
+// its address once it is registered, without waiting for it to run. The
+// process ends when fn returns; nil means exit reason "normal", otherwise the
+// error text is the reason. A process asked to exit (Exit), or ended by a
+// process it is linked to, exits with that reason whatever fn returns; an
+// *ExitError returned gives its Reason, and context.Canceled returned while
+// the node stops gives ReasonShutdown. A panic is recovered, logged with its
+// stack, and becomes reason "panic: …"; runtime.Goexit is ReasonGoexit.
 //
 // M may be a concrete type (one contract per process), an interface the
 // accepted types implement, or proto.Message for an untyped process.
+//
+// Spawn fails with ErrNameTaken for a name WithName gives that another
+// process holds, with ErrNodeStopped once Stop has begun, and with an error
+// that says why for an option it cannot honour: a name that cannot travel, a
+// negative WithMailboxLimit, LinkParent or LinkChild, which need a parent, or
+// a WatchedBy whose call cannot take the watch.
 func (n *Node) Spawn[M proto.Message](fn func(*Process[M]) error, opts ...SpawnOption) (Addr[M], error) {
 	a, _, err := spawn(n, fn, opts, nil, false)
 	return a, err
@@ -161,7 +173,7 @@ func (n *Node) Spawn[M proto.Message](fn func(*Process[M]) error, opts ...SpawnO
 // recorded as its parent. By itself that is for inspection: p does not
 // monitor the child, and neither exits when the other does, unless
 // LinkParent or LinkChild links them. A process that has exited spawns
-// nothing: the error is ErrNoProc.
+// nothing: the error is ErrNoProc. Otherwise it fails as Node.Spawn does.
 func (p *Process[M]) Spawn[N proto.Message](fn func(*Process[N]) error, opts ...SpawnOption) (Addr[N], error) {
 	a, _, err := spawn(p.n, fn, opts, p.proc, false)
 	return a, err
@@ -171,6 +183,7 @@ func (p *Process[M]) Spawn[N proto.Message](fn func(*Process[N]) error, opts ...
 // however soon the child exits, p receives its Down with the real reason,
 // never noproc. It is Erlang's spawn_monitor, and what a supervisor needs.
 // A process that has exited spawns nothing: the error is ErrNoProc.
+// Otherwise it fails as Node.Spawn does.
 func (p *Process[M]) SpawnMonitor[N proto.Message](fn func(*Process[N]) error, opts ...SpawnOption) (Addr[N], Ref, error) {
 	return spawn(p.n, fn, opts, p.proc, true)
 }
@@ -318,8 +331,9 @@ func (p *proc) Node() *Node { return p.n }
 func (p *Process[M]) Addr() Addr[M] { return Addr[M]{pid: p.pid} }
 
 // Context is cancelled when the process is asked to exit, a process it is
-// linked to exits, or its node stops. context.Cause is then an *ExitError,
-// or context.Canceled. It carries the process's pprof labels (ProfileLabel),
+// linked to ends it (it does not trap exits), its node stops, or it ends.
+// context.Cause is then an *ExitError for the first two, or
+// context.Canceled. It carries the process's pprof labels (ProfileLabel),
 // which pprof.Do over it keeps, and over another context drops.
 func (p *proc) Context() context.Context { return p.ctx }
 
@@ -336,7 +350,7 @@ func (p *proc) Log() *slog.Logger { return p.log }
 // message the process is handling. A first send to a node with no link yet
 // waits for the dial, up to Config.DialTimeout, unless dials to it are
 // failing (Config.DialBackoff). The target's type is checked on delivery
-// only.
+// only. It fails as Addr.Send does.
 //
 // It takes no ctx, as Exit takes none: a process carries its own, the
 // metadata it inherits and the node's DialTimeout. Its own Context would be
@@ -353,10 +367,10 @@ func (p *Process[M]) CallTo[R proto.Message](ctx context.Context, to Target, req
 	return typed[R](p.n.doCall(ctx, p.pid, p.proc, destOf(to), req, p.outgoing(MetadataFrom(ctx)), 0, nil))
 }
 
-// Exit asks another process, anywhere, to terminate with reason. A first
-// exit to a node with no link yet waits for the dial as SendTo does, and,
-// as SendTo, it takes no ctx. It is not trapped: a process that traps exits
-// ends all the same.
+// Exit asks another process, anywhere, to terminate with reason, as
+// Node.Exit does. A first exit to a node with no link yet waits for the dial
+// as SendTo does, and, as SendTo, it takes no ctx. It is not trapped: a
+// process that traps exits ends all the same.
 func (p *proc) Exit(to Target, reason string) error {
 	return p.n.exit(context.Background(), p.pid, to, reason)
 }

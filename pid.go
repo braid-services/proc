@@ -10,13 +10,14 @@ import (
 )
 
 // PID identifies a process anywhere in the cluster. It is a plain comparable
-// value that can travel inside messages.
+// value that can travel inside messages (see Proto).
 type PID struct {
-	Node        string
-	Incarnation uint64
-	ID          uint64
+	Node        string // the name of the process's node
+	Incarnation uint64 // the node's incarnation when it spawned the process
+	ID          uint64 // the process's number there; 0 is the node's own (Node.PID)
 }
 
+// String formats p as <node.incarnation.id>.
 func (p PID) String() string {
 	return "<" + p.Node + "." + strconv.FormatUint(p.Incarnation, 10) + "." + strconv.FormatUint(p.ID, 10) + ">"
 }
@@ -40,38 +41,44 @@ func PIDFromProto(p *procv1.PID) PID {
 
 func (p PID) target() (PID, string) { return p, "" }
 
-// Name addresses a process by the name it registered on a node.
+// Name addresses a process by the name it holds on a node (WithName).
 type Name struct {
 	Node string
 	Name string
 }
 
+// String formats n as {name@node}.
 func (n Name) String() string        { return "{" + n.Name + "@" + n.Node + "}" }
 func (n Name) target() (PID, string) { return PID{Node: n.Node}, n.Name }
 
-// Target is anything a message can be addressed to: a PID, a Name, or an Addr.
+// Target is anything a message can be addressed to: a PID, a Name, an Addr
+// or a Global. Only this package implements it.
 type Target interface {
 	target() (pid PID, name string)
 }
 
-// Ref identifies a monitor. It is unique per watching node.
+// Ref identifies a monitor or a link: Monitor returns it, and its Down
+// carries it. The refs one Node makes are unique to it.
 type Ref struct {
-	Node string
+	Node string // the watching node
 	ID   uint64
 }
 
+// String formats r as #node.id.
 func (r Ref) String() string { return "#" + r.Node + "." + strconv.FormatUint(r.ID, 10) }
 
-// Down is delivered to a watcher when the process it monitors exits, or when
-// that process's node becomes unreachable.
+// Down is delivered to a watcher when the process it monitors exits, does
+// not exist, or its node becomes unreachable.
 type Down struct {
-	Ref Ref
+	Ref Ref // the monitor's, as Monitor or CallMonitor returned it
 	// PID is the process that exited. For a monitor placed by name, when no
 	// process held the name or its node became unreachable, which process
 	// it would have been is not known: PID has only its Node, and Name says
 	// what was monitored.
-	PID    PID
-	Name   string // the registered or global name, when the monitor was placed by one
+	PID  PID
+	Name string // the registered or global name, when the monitor was placed by one
+	// Reason is the process's exit reason, ReasonNoProc for one that did not
+	// exist, or ReasonNoConnection for one whose node could not be reached.
 	Reason string
 }
 
@@ -84,37 +91,65 @@ type Exited struct {
 	// process held the name or its node became unreachable, which process
 	// it would have been is not known: PID has only its Node, and Name says
 	// what was linked to.
-	PID    PID
-	Name   string // the registered or global name, when the link was placed by one
+	PID  PID
+	Name string // the registered or global name, when the link was placed by one
+	// Reason is the process's exit reason, ReasonNoProc for one that did not
+	// exist, or ReasonNoConnection for one whose node could not be reached.
 	Reason string
 }
 
-// Metadata is propagated with every message, unchanged by proc: trace
-// context, tenant, anything the application's interceptors would carry.
+// Metadata is propagated with every message and call, unchanged by proc:
+// trace context, tenant, anything the application's interceptors would
+// carry. A send or call to a peer fails if a key or value is not valid
+// UTF-8.
 type Metadata map[string]string
 
-// Exit reasons used by proc itself. Applications use any string.
+// The reasons proc itself gives: for an exit, in a Down, an Exited or
+// Hooks.OnExit, and for a dead letter, in Hooks.OnDeadLetter. Applications
+// use any string.
 const (
-	ReasonNormal       = "normal"
-	ReasonNoProc       = "noproc"
-	ReasonNoConnection = "noconnection"
-	ReasonShutdown     = "shutdown"
-	ReasonGoexit       = "goexit" // the process's function called runtime.Goexit
-	ReasonType         = "type"
+	ReasonNormal       = "normal"       // the process's function returned nil
+	ReasonNoProc       = "noproc"       // no such process: a watch of it, or a dead letter to it
+	ReasonNoConnection = "noconnection" // its node could not be reached, or a link broke with the message on it
+	ReasonShutdown     = "shutdown"     // its node stopped, and it returned the error Receive gave
+	ReasonGoexit       = "goexit"       // the process's function called runtime.Goexit
+	ReasonType         = "type"         // a dead letter the process does not take, or that did not decode
 	ReasonDenied       = "denied"       // a dead letter a peer's Policy refused
 	ReasonMailboxFull  = "mailbox full" // a dead letter a full mailbox refused (see WithMailboxLimit)
 )
 
+// The errors proc returns, matched with errors.Is.
 var (
-	ErrNoProc       = errors.New("proc: no such process")
+	// ErrNoProc says that the process a call, Wait, Inspect or Msg.Watch
+	// names does not exist, or exited before it answered, or that a peer's
+	// Policy refused the call. A process that has exited spawns nothing, and
+	// makes no CallMonitor or CallLink, with this error.
+	ErrNoProc = errors.New("proc: no such process")
+	// ErrNoConnection is what every *LinkError matches: a peer could not be
+	// reached, or its link broke.
 	ErrNoConnection = errors.New("proc: no connection to node")
-	ErrLinkBusy     = errors.New("proc: link queue full")   // see Config.MaxQueued
-	ErrMailboxFull  = errors.New("proc: mailbox full")      // see WithMailboxLimit
-	ErrTooLarge     = errors.New("proc: message too large") // see Config.MaxMessageSize
-	ErrNameTaken    = errors.New("proc: name already registered")
-	ErrNodeStopped  = errors.New("proc: node stopped")
-	ErrNotCall      = errors.New("proc: message is not a call")
-	ErrType         = errors.New("proc: process does not accept this message type")
+	// ErrLinkBusy is the Err of a *LinkError, its Unsent set, for a message or
+	// call refused by a link that holds as much as Config.MaxQueued or
+	// MaxQueuedBytes allows.
+	ErrLinkBusy = errors.New("proc: link queue full")
+	// ErrMailboxFull fails a call that a mailbox bounded by WithMailboxLimit
+	// refused, before it was queued.
+	ErrMailboxFull = errors.New("proc: mailbox full")
+	// ErrTooLarge fails a message or call to a peer, or a reply to one, that
+	// encodes larger than Config.MaxMessageSize.
+	ErrTooLarge = errors.New("proc: message too large")
+	// ErrNameTaken fails a spawn WithName of a name another process of the
+	// node holds.
+	ErrNameTaken = errors.New("proc: name already registered")
+	// ErrNodeStopped fails Start and Spawn once Stop has begun, a send to a
+	// peer once the node has stopped, and a call Stop gave up on.
+	ErrNodeStopped = errors.New("proc: node stopped")
+	// ErrNotCall fails Reply, Msg.Watch, and a spawn WatchedBy, given a
+	// message that is not a call.
+	ErrNotCall = errors.New("proc: message is not a call")
+	// ErrType fails a call of a type the process does not take, or one
+	// answered with another type than the caller asked for.
+	ErrType = errors.New("proc: process does not accept this message type")
 )
 
 // RemoteError is the error a Call handler returned, carried back to the
@@ -123,15 +158,18 @@ var (
 // its own, gives the caller an error that is that sentinel to errors.Is.
 type RemoteError struct{ Msg string }
 
+// Error returns Msg.
 func (e *RemoteError) Error() string { return e.Msg }
 
 // Is reports whether target has the error's text; see RemoteError.
 func (e *RemoteError) Is(target error) bool { return e.Msg == target.Error() }
 
-// ExitError is the cause of a process's context when it was asked to exit,
-// or a process it is linked to exited.
+// ExitError is the cause of a process's context, and the error Receive
+// returns, when it was asked to exit (Exit), or a process it is linked to
+// ended it; Reason is the reason it exits with.
 type ExitError struct{ Reason string }
 
+// Error returns "proc: exit: " and the reason.
 func (e *ExitError) Error() string { return "proc: exit: " + e.Reason }
 
 func exitReasonOf(ctx context.Context) (string, bool) {
@@ -144,7 +182,7 @@ func exitReasonOf(ctx context.Context) (string, bool) {
 // LinkError reports that a link to a peer closed or could not open; Err says
 // why.
 type LinkError struct {
-	Peer string
+	Peer string // the peer's node name
 	Err  error
 	// Unsent reports that the message never left this node, so sending it
 	// again cannot deliver it twice: the peer could not be reached, dials to
@@ -154,7 +192,10 @@ type LinkError struct {
 	Unsent bool
 }
 
+// Error names the peer and Err.
 func (e *LinkError) Error() string { return fmt.Sprintf("proc: link to %s: %v", e.Peer, e.Err) }
+
+// Unwrap returns Err.
 func (e *LinkError) Unwrap() error { return e.Err }
 
 // Is reports true for ErrNoConnection: every link failure is one, a full

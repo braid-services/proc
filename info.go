@@ -26,17 +26,18 @@ const (
 	StateIdle         State = iota // blocked in Receive
 	StateRunning                   // between Receive calls
 	StateWaitingReply              // blocked in Call
-	StateExiting
+	StateExiting                   // its function has returned, and it is being torn down
 )
 
 var processStates = [...]string{"idle", "running", "waiting-reply", "exiting"}
 
+// String names s: "idle", "running", "waiting-reply" or "exiting".
 func (s State) String() string { return enumName(processStates[:], int(s), "State") }
 
 // MailboxInfo is a snapshot of a mailbox.
 type MailboxInfo struct {
-	Depth int
-	Peak  int
+	Depth int // items queued and not yet taken
+	Peak  int // the most it held when Receive took a batch, or Depth if more
 	// OldestAge is how long the oldest queued message has waited, 0 when
 	// empty. It is read from when its batch started queueing: exact for the
 	// first message of a burst, an upper bound for later ones.
@@ -48,16 +49,16 @@ type MailboxInfo struct {
 // the Inspector service and any tool built on either.
 type Info struct {
 	PID           PID
-	Name          string // WithName; "" for an unnamed process
-	Label         string // WithLabel; the low-cardinality key for metrics
-	Type          string // the Go type of M, for display
-	Parent        PID    // the spawning process, for Process.Spawn and SpawnMonitor; zero for Node.Spawn
-	State         State
-	StartedAt     time.Time
+	Name          string    // WithName; "" for an unnamed process
+	Label         string    // WithLabel; the low-cardinality key for metrics
+	Type          string    // the Go type of M, for display
+	Parent        PID       // the spawning process, for Process.Spawn and SpawnMonitor; zero for Node.Spawn
+	State         State     // as it was last set
+	StartedAt     time.Time // when it was spawned
 	Mailbox       MailboxInfo
-	Received      uint64
-	Sent          uint64
-	CallsInFlight uint32
+	Received      uint64 // items taken from the mailbox: messages, calls, Downs, Exiteds
+	Sent          uint64 // messages and calls it sent
+	CallsInFlight uint32 // calls it is waiting on
 	LastMessage   string // proto full name of the last body taken from the mailbox
 	Monitors      int    // held by this process
 	Links         int    // process links held by this one: whose exits end it, or reach it as an Exited
@@ -79,12 +80,13 @@ type Info struct {
 type LinkState uint8
 
 const (
-	LinkUp LinkState = iota + 1
-	LinkDown
+	LinkUp   LinkState = iota + 1 // the link is up
+	LinkDown                      // an outbound link whose dials are backed off (see LinkInfo.RetryAt)
 )
 
 var linkStates = [...]string{"", "up", "down"}
 
+// String names s: "up" or "down".
 func (s LinkState) String() string { return enumName(linkStates[:], int(s), "LinkState") }
 
 // enumName is v's entry in names, or type(v) for a value outside them: a
@@ -98,16 +100,16 @@ func enumName(names []string, v int, typ string) string {
 
 // LinkInfo describes one direction of traffic with a peer.
 type LinkInfo struct {
-	Peer          NodeID
-	Outbound      bool // this node opened the stream
-	State         LinkState
-	EstablishedAt time.Time
-	Reconnects    uint64
-	Messages      uint64 // envelopes: messages, calls, replies, monitors, downs
-	Bytes         uint64 // message bodies carried, not counting framing
-	Queued        int    // outbound: envelopes waiting to be written
-	QueuedBytes   int    // outbound: their bodies' bytes, as Bytes counts them
-	LastError     string // why dials to the peer failed, or its link ended young; set with RetryAt
+	Peer          NodeID    // the peer, its Incarnation 0 for a link that is down
+	Outbound      bool      // this node opened the stream
+	State         LinkState // LinkUp, or LinkDown for one whose dials are backed off
+	EstablishedAt time.Time // when it came up; zero for one that is down
+	Reconnects    uint64    // outbound: the links to the peer this node dialed before this one
+	Messages      uint64    // envelopes: messages, calls, replies, monitors, downs
+	Bytes         uint64    // message bodies carried, not counting framing
+	Queued        int       // outbound: envelopes waiting to be written
+	QueuedBytes   int       // outbound: their bodies' bytes, as Bytes counts them
+	LastError     string    // why dials to the peer failed, or its link ended young; set with RetryAt
 	// Sessions counts the sessions with the peer that have ended: each time
 	// this node declared it down, or learned that the peer had declared this
 	// node down. One that keeps growing is a peer whose links keep breaking.
@@ -125,15 +127,16 @@ type LinkInfo struct {
 // NodeInfo is a snapshot of the node.
 type NodeInfo struct {
 	ID          NodeID
-	StartedAt   time.Time
-	Processes   int
-	Spawned     uint64
-	Exited      uint64
-	DeadLetters uint64
+	StartedAt   time.Time  // when Start succeeded; zero before
+	Processes   int        // running now
+	Spawned     uint64     // since NewNode
+	Exited      uint64     // since NewNode
+	DeadLetters uint64     // since NewNode
 	Links       []LinkInfo // ordered by peer name, outbound before inbound
 }
 
-// Processes snapshots every local process, ordered by PID.
+// Processes snapshots every process of this node, ordered by PID. Each is
+// read as it runs, without waiting for it.
 func (n *Node) Processes() []Info {
 	n.mu.RLock()
 	procs := slices.Collect(maps.Values(n.procs))
@@ -146,7 +149,8 @@ func (n *Node) Processes() []Info {
 	return out
 }
 
-// Process snapshots one local process.
+// Process snapshots one process of this node, without waiting for it, or
+// reports false if there is none.
 func (n *Node) Process(pid PID) (Info, bool) {
 	p := n.local(pid)
 	if p == nil {

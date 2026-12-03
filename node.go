@@ -34,9 +34,12 @@ func nextIncarnation() uint64 {
 	}
 }
 
-// Config configures a Node. Name, Resolver and Admit are required.
+// Config configures a Node. Name, Resolver and Admit are required, and
+// NewNode checks them. The node may call the functions and interfaces it
+// holds from several goroutines at once.
 type Config struct {
-	// Name is the node's logical name; peers address it by this.
+	// Name is the node's logical name; peers address it by this. It must be
+	// valid UTF-8 and at most 16 KiB.
 	Name string
 	// Incarnation distinguishes this start of the node from earlier ones,
 	// and must grow with each start: a peer that has seen an incarnation of
@@ -55,7 +58,7 @@ type Config struct {
 	// has not moved since: a coarse clock, or a testing/synctest bubble,
 	// whose clock stands still until every goroutine in it waits.
 	Incarnation uint64
-	// Resolver maps peer names to addresses.
+	// Resolver maps peer names to addresses. Required.
 	Resolver Resolver
 	// Names, if set, looks up the installation's global names, which Global
 	// targets resolve through.
@@ -82,6 +85,9 @@ type Config struct {
 	// PermissionDenied. Otherwise the Policy it returns judges everything the
 	// peer asks over the link, for as long as the link lasts: messages,
 	// calls, monitors and links, exits; a nil Policy lets everything through.
+	// It runs on the server's goroutine for the link, before the Hello the
+	// peer's dial waits for: one slower than the peer's DialTimeout fails
+	// that dial.
 	//
 	// It is required, since a peer that is let in may exit any process, and
 	// claim any node name: AdmitTLS admits a peer whose verified certificate
@@ -144,6 +150,7 @@ type Config struct {
 
 // Node hosts processes and links to peers. It is a plain value the
 // application constructs, registers on its gRPC server, starts and stops.
+// Its methods may be called from any goroutine.
 type Node struct {
 	cfg   Config
 	id    NodeID
@@ -217,7 +224,10 @@ type Node struct {
 	spawned, exited, deadLetters atomic.Uint64
 }
 
-// NewNode validates cfg and returns a node that is not yet started.
+// NewNode validates cfg and returns a node that is not yet started. It
+// fails, with an error that names the field, when Name, Resolver or Admit is
+// missing, Name is not valid UTF-8 or is over 16 KiB, or MaxMessageSize is
+// set below 64 KiB.
 func NewNode(cfg Config) (*Node, error) {
 	if cfg.Name == "" || !validName(cfg.Name) {
 		return nil, errors.New("proc: Config.Name is required, valid UTF-8 and at most 16 KiB")
@@ -298,9 +308,11 @@ func (n *Node) PID() PID { return PID{Node: n.id.Name, Incarnation: n.id.Incarna
 
 // Start watches Config.Membership, when it is set, and records when the
 // node started (NodeInfo.StartedAt). Processes may be spawned before Start
-// and run at once. ctx bounds it. A call after one that succeeded does
-// nothing, and one after one that failed tries again; concurrent calls wait
-// for the one in progress; after Stop began, Start fails with
+// and run at once, and links work before it too. ctx bounds it, the
+// Membership's Watch included: a Watch that fails, or ctx ending first,
+// fails Start. A call after one that succeeded
+// does nothing, and one after one that failed tries again; concurrent calls
+// wait for the one in progress; after Stop began, Start fails with
 // ErrNodeStopped.
 func (n *Node) Start(ctx context.Context) error {
 	n.startMu.Lock()
@@ -353,14 +365,18 @@ func (n *Node) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop asks every process to exit (Receive returns ReasonShutdown), waits for
-// them until ctx is done, and for the Membership's watch to end, which it
-// does once its ctx is, then closes every link. Watchers of this node's
-// processes receive Down{shutdown} while the links are still up: every
-// outbound link flushes, and is waited on until its peer ends it, or ctx is
-// done. A dial in flight completes within Config.DialTimeout and its link is
-// discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
-// these waits short, Stop returns its error.
+// Stop asks every process to exit: its Context ends, and Receive returns
+// context.Canceled, which, returned by the process's function, makes its
+// exit reason ReasonShutdown. Stop waits for the processes until ctx is
+// done, and for the Membership's watch to end, which it does once its ctx
+// is, then closes every link. Watchers of this node's processes receive
+// their Downs while the links are still up: every outbound link flushes, and
+// is waited on until its peer ends it, or ctx is done. Calls still waiting
+// then fail with ErrNodeStopped; no Hooks.OnLinkDown runs for the links Stop
+// closes. A dial in flight completes within Config.DialTimeout and its link
+// is discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
+// these waits short, Stop returns its error. A second call returns nil at
+// once.
 func (n *Node) Stop(ctx context.Context) error {
 	n.mu.Lock()
 	if n.stopping {
@@ -465,7 +481,8 @@ func (n *Node) Whereis(name string) (PID, bool) {
 // one stays refused (see Config.Incarnation). Monitors across it fire
 // Down{noconnection} and pending calls fail, as do sends waiting for the
 // dial; the next send dials again. It reports whether there was a link to
-// drop.
+// drop; if so, the peer is declared down before it returns, monitors' Downs
+// queued, calls failed and Hooks.OnLinkDown run on the caller's goroutine.
 func (n *Node) Disconnect(peer string) bool {
 	n.mu.Lock()
 	n.forget(peer)
@@ -556,9 +573,13 @@ func (n *Node) CallTo[R proto.Message](ctx context.Context, to Target, req proto
 	return typed[R](n.doCall(ctx, n.PID(), nil, destOf(to), req, MetadataFrom(ctx), 0, nil))
 }
 
-// Exit asks a process anywhere to terminate with reason. As for SendTo, ctx
-// bounds only the wait for a connection to a peer this node has no link to
-// yet.
+// Exit asks a process anywhere to terminate with reason: its Context ends,
+// with an *ExitError, which Receive returns, and when its function returns it
+// exits with reason, whatever the function returned. An exit is never
+// trapped (see Process.SetTrapExit). One to a process that does not exist, or
+// that a peer's Policy refuses, is dropped. As for SendTo, ctx bounds only
+// the wait for a connection to a peer this node has no link to yet, and an
+// error says the exit was not sent.
 func (n *Node) Exit(ctx context.Context, to Target, reason string) error {
 	return n.exit(ctx, n.PID(), to, reason)
 }
