@@ -34,6 +34,8 @@ const frameOverhead = 32
 // maxSessions is the most ended sessions a handshake may count. No node
 // ends that many, and a count taken from a peer is then counted on without
 // wrapping (see supersede).
+//
+//nomutant:arithmetic-base MaxUint64 * 2 overflows, which does not compile
 const maxSessions = math.MaxUint64 / 2
 
 const (

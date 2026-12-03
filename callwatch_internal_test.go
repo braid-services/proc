@@ -11,6 +11,7 @@ import (
 // The answer of a call that asked for a watch can come just before the link
 // it came by breaks, and the caller take it only after: the watch worked, so
 // its Down comes, with noconnection. A Down that came first keeps its reason.
+// Settled, the watch is awaited no longer: a caller's calls leave nothing.
 func TestWatchAnsweredBeforeTheLinkBroke(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -28,6 +29,9 @@ func TestWatchAnsweredBeforeTheLinkBroke(t *testing.T) {
 			p.noteWatched(ref, watched) // the answer came
 			n.nodeDown("b", errors.New("cut"))
 			p.settleWatch(ref, true)
+			if _, left := p.awaiting[ref]; left {
+				t.Fatal("a settled watch is still awaited")
+			}
 			it, ok := p.mbox.tryPop()
 			want := first
 			if want == "" {

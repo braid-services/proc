@@ -100,6 +100,9 @@ func TestMonitorReasons(t *testing.T) {
 			if m := recv(t, ch); m.Down == nil || m.Down.Ref != ref || m.Down.Name != "lost" || m.Down.PID != (proc.PID{Node: "b"}) || m.Down.Reason != proc.ReasonNoConnection {
 				t.Fatalf("got %+v", m.Down)
 			}
+			if info, ok := a.Process(w.PID()); !ok || info.Monitors != 0 { // fired, so gone
+				t.Fatalf("monitors left: %d (found %v)", info.Monitors, ok)
+			}
 		})
 	})
 }

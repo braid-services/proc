@@ -79,6 +79,7 @@ type Info struct {
 // LinkState is the state of a link to a peer.
 type LinkState uint8
 
+//nomutant:arithmetic-base iota - 1 overflows LinkState, which does not compile
 const (
 	LinkUp   LinkState = iota + 1 // the link is up
 	LinkDown                      // an outbound link whose dials are backed off (see LinkInfo.RetryAt)

@@ -54,6 +54,8 @@ type Op uint8
 
 // The requests a Policy judges. Replies, Downs and demonitors are not among
 // them: they answer, or take back, what was asked, and always pass.
+//
+//nomutant:arithmetic-base iota - 1 overflows Op, which does not compile
 const (
 	OpSend    Op = iota + 1 // a message
 	OpCall                  // a call

@@ -3,6 +3,7 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -474,6 +475,41 @@ func TestMsgWatch(t *testing.T) {
 		ref = within(t, res, "answer").ref
 		_ = b.Exit(ctx(t), to, "gone")
 		if m := recv(t, got); m.Down == nil || m.Down.Ref != ref || m.Down.PID != to.PID() || m.Down.Reason != "gone" {
+			t.Fatalf("%+v", m.Down)
+		}
+	})
+}
+
+// Msg.Watch takes the lock of the process it watches: a Wait on that process
+// from outside any process, which holds no node lock, writes its watchers
+// too. The race detector tells, when the Wait comes first, as it nearly
+// always does: nothing orders the two, or it would not.
+func TestMsgWatchBesideAWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		w, got := watcher(t, a)
+		to, calls := held(t, a)
+		target := spawnEcho(t, a)
+		waited := make(chan error, 1)
+		go func() {
+			reason, err := a.Wait(ctx(t), target.PID())
+			if err == nil && reason != proc.ReasonNormal {
+				err = fmt.Errorf("exited with %q", reason)
+			}
+			waited <- err
+		}()
+		res := callMonitor(ctx(t), w, to)
+		m := within(t, calls, "call")
+		if err := m.Watch(target.PID()); err != nil {
+			t.Fatal(err)
+		}
+		_ = m.Reply(&testpb.Pong{}, nil)
+		ref := within(t, res, "answer").ref
+		_ = target.Send(ctx(t), a, &testpb.Ping{N: 0})
+		if err := within(t, waited, "wait"); err != nil && !errors.Is(err, proc.ErrNoProc) { // too late
+			t.Fatalf("waited: %v", err)
+		}
+		if m := recv(t, got); m.Down == nil || m.Down.Ref != ref || m.Down.Reason != proc.ReasonNormal {
 			t.Fatalf("%+v", m.Down)
 		}
 	})

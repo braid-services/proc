@@ -9,3 +9,54 @@
 # statement, a :=, a send or a return, or a statement directly in a select
 # case, so none of those has a key here. gremlins' equivalent mutants are
 # marked on their line instead: //nomutant:<type> <reason>.
+
+# A log record dropped: logs are not part of what the package promises.
+0a5df6393445bf8a  dispatch.go deadLetter: drops a log record only
+05f2b97576b58753  dispatch.go undecodable message: drops a log record only
+19510a43f4887dbb  dispatch.go undecodable call: drops a log record only
+5d2da1464284063c  dial.go dialed an old incarnation: drops a log record only
+1fbfd53e7a79cfc1  membership.go old incarnation reported up: drops a log record only
+04aa2f0123876ac6  session.go link ended young: drops a log record only
+fcf8adbd2d3bfb55  session.go outbound link lost: drops a log record only
+64c4f6ad4b99da7b  session.go node down: drops a log record only
+7d58b5242da605e6  link.go rejected peer: drops a log record only
+b6106752a2f6ecc4  link.go late link ends the session: drops a log record only
+36e3dc8cc65c80f4  link.go refused a late link: drops a log record only
+cafa9c9d8f9f0cff  link.go refused a late link (the same, with a blank line added): drops a log record only
+0931d674208fef5f  link.go refuse: drops a log record only
+
+# Only a data race: the tests run without -race, which the suite's -race run
+# and the stress run judge instead.
+42e5e04bba9c339c  callwatch.go Msg.Watch without w's lock: only a data race, with a Wait that writes w's watchers under w.mu alone; TestMsgWatchBesideAWait reports it under -race in most runs
+ba4a44f339d8e0f8  process.go spawn WatchedBy with taker left nil: the call's taker is not locked while its open call is read and written; only a data race, which TestWatchedByRefuses reports under -race
+
+# A condition that cannot be false where it is read.
+3acb941284c926e3  callwatch.go settleWatch !t.pid.IsZero() -> true: hasLink matches a zero PID only between a Link(PID{}) recording it and its Down, both on p's goroutine, as settleWatch is
+6e8804105522e801  link.go lost kind == KIND_CALL && -> true &&: a message's ref is 0, and no pending call has ref 0 (refs count from 1)
+3bd7e5cb6464aff4  membership.go recordMember !ev.Up -> true: an up event reaches this case only with ok and an incarnation that is neither 0 nor at least kept's, which fails m.Incarnation == kept.Incarnation
+c00cd9fc48dc102c  membership.go recordMember !ok || -> false ||: with no member kept, kept is the zero Member, so m.Incarnation >= kept.Incarnation holds anyway
+dea6f63812f04300  membership.go recordMember !ok || -> false ||: sameMember(zero Member, m) is false for any listable m, whose Name is not empty
+98600826d4dad33d  membership.go sameMember a.Name == b.Name -> true: it is only called with the member kept under m.Name
+8216579df2b6211e  watch.go dropWatch !a.down -> true: one watcher per call ref, and nothing is dispatched from a link after its nodeDown marked the watch down
+79ed0ab74a3cc5c6  watch.go placeWatch !p.exited -> true: a watch recorded on a process that exited is taken back by placeWatch's last check, and its maps are never read again
+145798571dc01b8e  queue.go put q.stamped && -> true &&: only unstamped (link) queues change, whose stamps nothing reads: oldestStamp is read only of a mailbox
+e6c185aad651af08  queue.go take q.stamped && -> true &&: as above, only an unstamped queue's stamp changes, which nothing reads
+03094caa6c45bf7f  queue.go swap q.stamped && -> true &&: as above, only an unstamped queue's stamp changes, which nothing reads
+
+# A statement whose effect something else has already, or which nothing reads.
+810b6c907bdb6de9  callwatch.go noteWatched IsZero return removed: p.noteWatched then stores the zero PID a.watched holds already
+a952ea675ce64872  dial.go failedDial return under a negative DialBackoff removed: the backoff it records ends in the past, and backedOff forgets it on the next read, since any time since exceeds a negative limit
+9616494c6b772e92  dial.go dial scancel() dropped on a failed dial: cc.Close() next ends the stream, and sctx's parent is Background, which keeps no record of it
+b817efe7ae38fbbc  hooks.go joinDone "return dones[0]" removed: the closure that runs them in reverse then calls just that one; only an allocation differs
+107ff0cbb370de62  node.go Start unwatch() dropped for a watch given up: when late, the AfterFunc ran unwatch already; when stopping, Stop cancels n.ctx, watching's parent, right after setting stopping
+60e20bbde7430e11  wire.go decodeBody empty-body error dropped: FindMessageByName("") fails anyway, and only the text, which is logged, differs
+
+26c19bb73d000ff9  link.go outLink.close l.cancel() dropped: cc.Close() next ends the stream on the link's own connection, and sctx's parent is Background
+27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it from n.in (takeLinks, supersede, Stop) closes it
+
+# Only timing tells it apart, judged by hand.
+dac864f5eff49da3  node.go Stop cut = l.finish(ctx) || false: it drops a cut that a flush or an earlier wait recorded, but ctx is then done, so a later wait in Stop sets cut again unless every one finds its channel closed first, which select picks at random; not deterministic to observe
+a6cc92b1152d2cf9  mailbox.go busyTimes p.busy.Load() == m -> true: a retry for a read torn by a concurrent pause or wake; an untorn read is the same either way
+faf6b19d5b101ac6  mailbox.go busyTimes p.busySince.Load() == since -> true: as above, for the other half of the torn-read check
+80678d0ee3a27404  mailbox.go busyTimes break removed: the loop reads again at most twice more, the same times up to the clock's advance meanwhile
+a1892e74bdcc872f  mailbox.go busyTimes break -> continue: as above, at most two more reads of the same times

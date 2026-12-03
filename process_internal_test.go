@@ -1,6 +1,11 @@
 package proc
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"runtime"
+	"runtime/pprof"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -119,6 +124,53 @@ func TestDemonitorSendsOneEnvelope(t *testing.T) {
 				d.GetToName() != m.GetToName() || d.GetRef() != m.GetRef() {
 				t.Errorf("%v: monitor %v, demonitor %v", target, m, d)
 			}
+		}
+	})
+}
+
+// ownDone is a ctx whose Done is a channel of its own, so that a ctx made
+// under it is watched by a goroutine of the context package until either
+// ends.
+type ownDone struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c ownDone) Done() <-chan struct{} { return c.done }
+
+// watchers counts the goroutines the context package started for ctxs this
+// goroutine made, as ownDone makes it.
+func watchers() int {
+	self := make([]byte, 64)
+	self = self[:runtime.Stack(self, false)]
+	id, _, _ := bytes.Cut(bytes.TrimPrefix(self, []byte("goroutine ")), []byte(" "))
+	var all bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&all, 2)
+	return bytes.Count(all.Bytes(), []byte("created by context.(*cancelCtx).propagateCancel in goroutine "+string(id)+"\n"))
+}
+
+// A spawn that fails ends the ctx it made for the process, which nothing
+// then waits on until Stop.
+func TestAFailedSpawnEndsItsContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		done := make(chan struct{})
+		context.AfterFunc(n.ctx, func() { close(done) })
+		n.ctx = ownDone{Context: n.ctx, done: done}
+		run := func(p *Process[*procv1.Hello]) error { _, err := p.Receive(); return err }
+		if _, err := n.Spawn(run, WithName("x")); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := watchers(); got != 1 { // the running process's
+			t.Fatalf("%d ctxs watched, want 1", got)
+		}
+		if _, err := n.Spawn(run, WithName("x")); !errors.Is(err, ErrNameTaken) {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := watchers(); got != 1 {
+			t.Fatalf("%d ctxs watched after a failed spawn, want 1", got)
 		}
 	})
 }

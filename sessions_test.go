@@ -259,6 +259,14 @@ func TestCountsTravelInDecimal(t *testing.T) {
 			}
 		})
 	})
+	t.Run("to a's dial", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: math.MaxUint64 / 2}}))
+			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+				t.Fatalf("a dial answered counting %d ended sessions: %v", uint64(math.MaxUint64/2), err)
+			}
+		})
+	})
 	t.Run("from a", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			b := &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: 12}, counts: make(chan string, 4), drop: make(chan struct{})}

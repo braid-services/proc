@@ -18,11 +18,13 @@ import (
 )
 
 type fakeMembership struct {
-	events chan proc.MemberEvent
-	err    error
+	events  chan proc.MemberEvent
+	err     error
+	watches []context.Context // each Watch's ctx
 }
 
 func (f *fakeMembership) Watch(ctx context.Context) (<-chan proc.MemberEvent, error) {
+	f.watches = append(f.watches, ctx)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -123,8 +125,9 @@ func TestMembershipDropsLinks(t *testing.T) {
 	})
 }
 
-// A Start whose Membership fails to watch fails, and the next one tries
-// again; one after a Start that succeeded does nothing.
+// A Start whose Membership fails to watch fails, ending the ctx it gave
+// Watch, and the next one tries again; one after a Start that succeeded does
+// nothing.
 func TestStartFailsAndRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		boom := errors.New("etcd down")
@@ -133,12 +136,15 @@ func TestStartFailsAndRetries(t *testing.T) {
 		if err := n.Start(t.Context()); !errors.Is(err, boom) || !strings.Contains(err.Error(), "membership") {
 			t.Fatalf("got %v", err)
 		}
+		if down.watches[0].Err() == nil {
+			t.Fatal("the failed watch's ctx is not ended")
+		}
 		down.err = nil
 		if err := n.Start(t.Context()); err != nil || n.Info().StartedAt.IsZero() {
 			t.Fatalf("the retry: %v", err)
 		}
-		if err := n.Start(t.Context()); err != nil { // a second Start does nothing
-			t.Fatal(err)
+		if err := n.Start(t.Context()); err != nil || len(down.watches) != 2 { // a second Start does nothing
+			t.Fatalf("%v after %d watches", err, len(down.watches))
 		}
 		_ = n.Stop(t.Context())
 	})
@@ -164,17 +170,20 @@ func TestStartAfterStop(t *testing.T) {
 
 // Start's ctx bounds Membership.Watch: a Watch that returns only after it
 // ended fails Start, and its watch is stopped; what it still reports is
-// drained, and runs no hook.
+// drained to its end, and runs no hook.
 // Guards I25.
 func TestStartBoundsTheWatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var watching context.Context
+		drained := make(chan struct{})
 		slow := membershipFunc(func(ctx context.Context) (<-chan proc.MemberEvent, error) {
 			watching = ctx
 			<-ctx.Done() // ended by Start's deadline
 			out := make(chan proc.MemberEvent)
 			go func() {
+				defer close(drained)
 				out <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "x", Incarnation: 1}}
+				out <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "y", Incarnation: 1}}
 				close(out)
 			}()
 			return out, nil
@@ -189,6 +198,16 @@ func TestStartBoundsTheWatch(t *testing.T) {
 		synctest.Wait()
 		if h.memberUps.Load() != 0 || len(n.Members()) != 0 {
 			t.Fatalf("a watch given up: %d member hooks, members %v", h.memberUps.Load(), n.Members())
+		}
+		select {
+		case <-drained:
+		default:
+			t.Fatal("a watch given up is not drained to its end")
+		}
+		stopCtx, stopCancel := context.WithTimeout(t.Context(), time.Second)
+		defer stopCancel()
+		if err := n.Stop(stopCtx); err != nil { // nothing to wait for
+			t.Fatal(err)
 		}
 	})
 }

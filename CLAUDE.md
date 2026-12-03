@@ -330,7 +330,9 @@ most easily broken:
   survivor gets a test that kills it, or its code is deleted, or, when
   nothing observable changes, it is marked equivalent: for gremlins
   `//nomutant:<type> <reason>` on its line (`<type>` as gremlins' flag names
-  it, `conditionals-boundary`), for the script its key and why in
+  it, `conditionals-boundary`), or, for a `const` declaration, as the last
+  line of its doc comment, which covers the whole declaration and which
+  godoc hides; for the script its key and why in
   `testdata/mutation/equivalent.txt`. The tests run without `-race`, so a
   mutant whose only effect is a data race lives and is judged by hand.
 
