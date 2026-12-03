@@ -164,10 +164,10 @@ type Node struct {
 	cancel context.CancelFunc
 	dialWG sync.WaitGroup // finishDial goroutines; Stop waits for them
 
-	nextID  atomic.Uint64
-	nextRef atomic.Uint64
-	started atomic.Int64 // unix nanos, 0 before Start succeeds
-	startMu sync.Mutex   // one Start at a time
+	nextID   atomic.Uint64
+	nextRef  atomic.Uint64
+	started  atomic.Int64  // unix nanos, 0 before Start succeeds
+	starting chan struct{} // holds the one Start under way; capacity 1
 
 	// pending is the calls waiting for an answer from a peer. pendingMu
 	// guards it, and nothing is locked while pendingMu is held: every such
@@ -184,8 +184,8 @@ type Node struct {
 
 	// mu guards the fields below, through announcing, but hellos, which is
 	// atomic. Locks are taken in one order: an inbound link's mu, held while
-	// it dispatches a frame and while it closes; mu, which Start takes under
-	// startMu; a process's mu. Two processes' locks are held at once only
+	// it dispatches a frame and while it closes; mu, which Start takes while
+	// it holds starting; a process's mu. Two processes' locks are held at once only
 	// under mu held exclusively (spawn, Msg.Watch). pendingMu, waitersMu and
 	// a queue's mu are leaves: nothing is locked while one is held. No hook
 	// or user code runs under mu or a process's mu (I23), so mu is let go
@@ -273,6 +273,7 @@ func NewNode(cfg Config) (*Node, error) {
 		lastIn:   map[string]helloNo{},
 		members:  map[string]Member{},
 		settling: map[string]int{},
+		starting: make(chan struct{}, 1),
 
 		announcing: map[string]int{},
 	}
@@ -316,19 +317,27 @@ func (n *Node) PID() PID { return PID{Node: n.id.Name, Incarnation: n.id.Incarna
 // Membership's Watch included: a Watch that fails, or ctx ending first,
 // fails Start. A call after one that succeeded
 // does nothing, and one after one that failed tries again; concurrent calls
-// wait for the one in progress; after Stop began, Start fails with
-// ErrNodeStopped.
+// wait for the one in progress, each until its own ctx is done; once Stop
+// has begun, Start fails with ErrNodeStopped, whether or not one succeeded.
 func (n *Node) Start(ctx context.Context) error {
-	n.startMu.Lock()
-	defer n.startMu.Unlock()
-	if n.started.Load() != 0 {
-		return nil
+	select {
+	case n.starting <- struct{}{}:
+	default:
+		select {
+		case n.starting <- struct{}{}:
+		case <-ctx.Done():
+			return fmt.Errorf("proc: start: %w", context.Cause(ctx))
+		}
 	}
+	defer func() { <-n.starting }()
 	n.mu.Lock()
 	stopping := n.stopping
 	n.mu.Unlock()
 	if stopping {
 		return ErrNodeStopped
+	}
+	if n.started.Load() != 0 {
+		return nil
 	}
 	now := time.Now()
 	if m := n.cfg.Membership; m != nil {

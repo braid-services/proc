@@ -157,14 +157,54 @@ func (f membershipFunc) Watch(ctx context.Context) (<-chan proc.MemberEvent, err
 	return f(ctx)
 }
 
-// Start after Stop refuses.
+// Start after Stop refuses, whether or not a Start succeeded before.
 func TestStartAfterStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
-		_ = n.Stop(t.Context())
-		if err := n.Start(t.Context()); !errors.Is(err, proc.ErrNodeStopped) {
-			t.Fatalf("got %v", err)
+		for _, started := range []bool{false, true} {
+			n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
+			if started {
+				if err := n.Start(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_ = n.Stop(t.Context())
+			if err := n.Start(t.Context()); !errors.Is(err, proc.ErrNodeStopped) {
+				t.Fatalf("started %v: got %v", started, err)
+			}
 		}
+	})
+}
+
+// A Start that waits for another one in progress gives up when its own ctx
+// ends, and the one in progress goes on; one whose ctx lasts waits for it,
+// and then finds the node started.
+func TestAWaitingStartGivesUpWithItsContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		events := make(chan proc.MemberEvent)
+		held := membershipFunc(func(context.Context) (<-chan proc.MemberEvent, error) {
+			<-release
+			return events, nil
+		})
+		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: held})
+		first, patient := make(chan error, 1), make(chan error, 1)
+		go func() { first <- n.Start(t.Context()) }()
+		synctest.Wait() // the first Start waits in Watch
+		go func() { patient <- n.Start(t.Context()) }()
+		short, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := n.Start(short); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("the waiting Start: %v", err)
+		}
+		close(release)
+		if err := <-first; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-patient; err != nil {
+			t.Fatal(err)
+		}
+		close(events)
+		_ = n.Stop(t.Context())
 	})
 }
 
