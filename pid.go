@@ -1,7 +1,3 @@
-// Package proc gives goroutines Erlang-style network transparency over
-// gRPC. A process is addressed by a PID or a name; Send, Call, Monitor, Link
-// and Exit work the same whether the target lives in this binary or on
-// another node.
 package proc
 
 import (

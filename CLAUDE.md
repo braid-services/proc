@@ -33,13 +33,14 @@ limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `fits`), `process.go` (`Process`, spawn options, `Spawn`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
-`Name`, `Ref`, `Down`, the error types, the package doc), `queue.go` (the
-mailbox and link queue), `admit.go` (`Policy`, `AdmitTLS`), `names.go` (global
-names), `hooks.go`, `info.go` (the inspection types and the snapshots that
-fill them, the pprof label keys). Tests are grouped by behaviour, in files
-named for it (`invariants_test.go` by invariant), with the helpers most
-tests share in `helpers_test.go` and `helpers_internal_test.go`, and a
-helper of one behaviour beside its tests. `proctest` runs clusters
+`Name`, `Ref`, `Down`, the error types), `doc.go` (the package doc),
+`queue.go` (the mailbox and link queue), `admit.go` (`Policy`, `AdmitTLS`),
+`names.go` (global names), `hooks.go`, `info.go` (the inspection types and
+the snapshots that fill them, the pprof label keys). Tests are grouped by
+behaviour, in files named for it (`invariants_test.go` by invariant), with
+the helpers most tests share in `helpers_test.go` and
+`helpers_internal_test.go`, and a helper of one behaviour beside its tests.
+`proctest` runs clusters
 over bufconn; `internal/testpb` holds the tests' messages;
 `proto/braid/proc/v1` is the wire.
 
