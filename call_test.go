@@ -242,6 +242,48 @@ func TestReplyThroughAnotherProcess(t *testing.T) {
 	})
 }
 
+// slowError's text waits for its gate: the error of a Reply that has taken
+// its call and has yet to answer it.
+type slowError struct{ g *gate }
+
+func (e slowError) Error() string { e.g.pass(); return "slow" }
+
+// A call is answered by the Reply that takes it, however long that Reply
+// takes to send the answer: a second Reply meanwhile is dropped, whether
+// the caller is on the callee's node or another.
+// Guards I30.
+func TestASecondReplyIsDropped(t *testing.T) {
+	for _, caller := range []string{"a", "b"} {
+		t.Run(caller, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := proctest.New(t, "a", "b")
+				to, calls := held(t, c.Node("a"))
+				answered := make(chan error, 1)
+				go func() {
+					_, err := to.Call[*testpb.Pong](ctx(t), c.Node(caller), &testpb.Ping{})
+					answered <- err
+				}()
+				m := within(t, calls, "call")
+				g := newGate(t)
+				first := make(chan error, 1)
+				go func() { first <- m.Reply(nil, slowError{g}) }()
+				<-g.entered // the first Reply has taken the call
+				if err := m.Reply(&testpb.Pong{}, nil); err != nil {
+					t.Fatal(err)
+				}
+				g.open()
+				if err := <-first; err != nil {
+					t.Fatal(err)
+				}
+				err := within(t, answered, "answer")
+				if re, ok := errors.AsType[*proc.RemoteError](err); !ok || re.Msg != "slow" {
+					t.Fatalf("the caller got %v, not the first Reply's answer", err)
+				}
+			})
+		})
+	}
+}
+
 // A restarted node reuses its call refs, so a reply meant for its earlier
 // incarnation must not answer the new one's call with the same ref.
 // Guards I08, I30.

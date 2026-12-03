@@ -569,11 +569,12 @@ A call is answered once, with the answer to its own request or an error.
 
 - **Enforced by:** a call's ref keys `pending` (`takePending`) and the
   callee's open calls (taken once by `Reply`, `terminate`,
-  `failLocalCalls`); `answer` never blocks; a reply to an earlier
-  incarnation's call is dropped
+  `failLocalCalls`; a `Reply` that finds its call taken answers nothing);
+  `answer` never blocks; a reply to an earlier incarnation's call is
+  dropped
 - **Guards:** TestReplyToAnEarlierIncarnationIsDropped,
   TestDispatchMalformed, TestLostEnvelopes, TestSecondLocalAnswerIsDropped,
-  TestRemoteByPIDAndName
+  TestRemoteByPIDAndName, TestASecondReplyIsDropped
 - **FuzzScenario:** a call returns the answer to its own request, or an
   error
 - **Model:** NoLostCall (`calls`): never lost while the session stays up;
@@ -583,7 +584,10 @@ A call is answered once, with the answer to its own request or an error.
   `takePending` left the call pending, for a second answer:
   TestLostEnvelopes. `outcome` dropped a handler's error: TestCallMonitor,
   TestRemoteByPIDAndName, TestUnsendableReplyIsAnError and more. `answer`
-  blocked on a second answer: TestSecondLocalAnswerIsDropped.
+  blocked on a second answer: TestSecondLocalAnswerIsDropped. `Reply`
+  answered a call it found taken: a peer's caller got the second of two
+  Replies when the first, which took the call, was slower to send;
+  TestASecondReplyIsDropped was written.
 
 ## I31 A link fires once, when it is due
 

@@ -70,12 +70,14 @@ type answerTo struct {
 // returns once the answer is queued, which, for a caller on a node with no
 // link from this one yet, waits for the dial, up to Config.DialTimeout,
 // unless dials to it are failing (Config.DialBackoff). A
-// call is answered once: a second Reply is dropped, and so is one after the
-// process that received m exited (which answers ErrNoProc) or its node's
-// Stop gave up on it (ErrNodeStopped). An error answer takes back the watch
-// the caller asked for, if it was placed (see WatchedBy).
+// call is answered once, by the Reply that takes it: a second Reply is
+// dropped, and returns nil, and so is one after the process that received m
+// exited (which answers ErrNoProc) or its node's Stop gave up on it
+// (ErrNodeStopped). An error answer takes back the watch the caller asked
+// for, if it was placed (see WatchedBy).
 //
-// The error says what became of the answer, which is given either way: a
+// The error of the Reply that takes the call says what became of its
+// answer, which is given either way: a
 // reply to a peer's caller that does not encode, or is larger than
 // Config.MaxMessageSize (ErrTooLarge), reaches the caller as that error
 // instead, and a reply that cannot be routed cuts the link the call came by,
@@ -89,9 +91,12 @@ func (m Msg[M]) Reply(resp proto.Message, err error) error {
 	// process's node, the way the call came in.
 	t, c := m.taker, openCall{m.From, m.ref}
 	t.mu.Lock()
-	a := t.open[c]
+	a, open := t.open[c]
 	delete(t.open, c)
 	t.mu.Unlock()
+	if !open {
+		return nil // answered already: by a Reply, the process's exit, or Stop
+	}
 	if err != nil {
 		return t.n.reply(t.pid, m.From, m.ref, a, resp, procv1.Status_STATUS_ERROR, err.Error(), false)
 	}
@@ -234,12 +239,8 @@ func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, s
 		a.watched = PID{}
 	}
 	if !remote {
-		// With no ch, the call was answered already: this is a second Reply,
-		// or one after the process's exit, or Stop, answered for it.
-		if a.ch != nil {
-			n.noteWatched(to, ref, a.watched)
-			answer(a.ch, outcome(body, status, errText))
-		}
+		n.noteWatched(to, ref, a.watched)
+		answer(a.ch, outcome(body, status, errText))
 		return nil
 	}
 	env.WatchedId = a.watched.ID
