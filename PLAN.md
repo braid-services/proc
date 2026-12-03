@@ -35,9 +35,15 @@ deleted; git keeps it.
   reader's `Recv` said how it ended; the wire (`STATUS_MAILBOX_FULL`, no
   `from_id` on a reply, `protoVersion` still 1); `StaticMembership`; the
   renames to `Info` and `State`; stale docs; and the audit's dead code and
-  the branches only a helper test reached. Next: the code steps below (the
-  split of the large files, the comment on `Node`, the tests), the API
-  diff reviewed as a whole, and the mutation run.
+  the branches only a helper test reached. Then the code steps, a commit
+  each from `c857784`: `node.go`, `link.go` and `process.go` split by
+  concern into thirteen files, none over 600 lines, each declaration moved
+  whole (`go doc -all` and `go test -list` as before); `Node`'s comment on
+  the lock order and what each field under `mu` holds; the tests of the
+  twelve `*_mutants` files moved to the files of the behaviour they check,
+  their duplicate helpers merged; and `CLAUDE.md`'s file map. The stress
+  run passed after them, in 156 s on 14 cores. Next: the API diff reviewed
+  as a whole, and the mutation run.
 
 ## Decisions
 

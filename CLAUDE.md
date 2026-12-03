@@ -16,17 +16,31 @@ its phases say what comes next and when each is done. Read it before starting
 work, and keep it current: an open question that is settled moves into the
 decisions table, and a phase's step that changes is changed there first.
 
-The package: `node.go` (`Config`, `Node`, `NewNode`, `Start`, `Stop`,
-`Disconnect`, discovery interfaces, `dispatch`, `Inspect`, `Wait`), `link.go`
-(outbound and inbound links, dialing and backoff, the handshake, sessions:
-`supersede`, `admit`, `outLost`, `inLost`, `takeLinks`), `process.go`
-(`Process`, `Msg`, spawn options, mailbox, monitors and links), `addr.go`
+The package: `node.go` (`Config`, `Node` and its lock order, `NewNode`,
+`Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `SendTo`,
+`CallTo` and `Exit`), `membership.go` (`Resolver`, `Membership` and their
+static forms, `Members`, `recordMember`, `memberEvent`), `link.go`
+(`protoVersion` and the handshake's metadata keys, `outLink` and its writer,
+`inLink` and `serveLink`, which reads it), `dial.go` (`getOut`, `dialFor`, the
+backoff, `finishDial`, `dial`, `handshake`), `session.go` (`stale`, `meet`,
+`supersede`, `admit`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
+`linkUp`, `linkDown`), `send.go` (`send`, `exit`, `route`, `routeOrCut`),
+`dispatch.go` (`deliver`, `dispatch`), `call.go` (calls both ways: a pending
+call, an open call, `reply`, `replyEnv`), `callwatch.go` (the watch a call
+asks for: `WatchedBy`, `Msg.Watch`, `settleWatch`), `watch.go` (monitors and
+links, their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
+limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
+`fits`), `process.go` (`Process`, spawn options, `Spawn`, `run`, `terminate`),
+`mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
 `Name`, `Ref`, `Down`, the error types, the package doc), `queue.go` (the
 mailbox and link queue), `admit.go` (`Policy`, `AdmitTLS`), `names.go` (global
-names), `hooks.go`, `info.go` (the inspection types, the pprof
-label keys). `proctest` runs clusters over bufconn; `internal/testpb` holds the
-tests' messages; `proto/braid/proc/v1` is the wire.
+names), `hooks.go`, `info.go` (the inspection types and the snapshots that
+fill them, the pprof label keys). Tests are grouped by behaviour, in files
+named for it (`invariants_test.go` by invariant), with common helpers in
+`helpers_test.go` and `helpers_internal_test.go`. `proctest` runs clusters
+over bufconn; `internal/testpb` holds the tests' messages;
+`proto/braid/proc/v1` is the wire.
 
 ## Working rules
 
