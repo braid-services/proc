@@ -15,7 +15,7 @@ deleted; git keeps it.
   `braid.services/proc`; `43fc06e` renames the wire. CI passes, and the
   stress run (25 times on each of 1, 2, 4 and 8 CPUs, `-race`) passed in
   142 s on 14 cores.
-- Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
+- Phase 2, the safety net: done 2026-12-04. Coverage counts every statement (`2d3b10c`); S1 is
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
   at 100% (2d); the invariant map is in place, every row guarded (2a).
   2b's allow-list is filled, and both passes are clean on the split
@@ -30,7 +30,7 @@ deleted; git keeps it.
   for; and a dial takes a Hello counting `MaxUint64/2` ended sessions. An
   allowed one, `Msg.Watch` without the watched process's lock, has a test
   that `-race` fails in most runs.
-- Phase 3: under way. The removals decided 2026-12-03 are made, a commit
+- Phase 3, audit and shrink: done 2026-12-04. The removals decided 2026-12-03 are made, a commit
   each, `ce588b6` to `ddfc4c6`: the claims of global names, with S3's
   `n.releases` and its tests (the `Global` target stays, over a one-method
   `Names`); `Subscribe` and `Event`, for `Hooks`; `WithQuery`, `Node.Query`
@@ -54,9 +54,11 @@ deleted; git keeps it.
   the lock order and what each field under `mu` holds; the tests of the
   twelve `*_mutants` files moved to the files of the behaviour they check,
   their duplicate helpers merged; and `CLAUDE.md`'s file map. The stress
-  run passed after them, in 156 s on 14 cores. Next: the API diff reviewed
-  as a whole.
-- Phase 4: under way. Its code half is made, a commit each from
+  run passed after them, in 156 s on 14 cores. The API diff from `e385ff7`,
+  reviewed as a whole, is the decided set and no more: the removals above,
+  the renames, `StaticMembership` added, and `LinkUp` starting at 1. Done
+  2026-12-04, with the mutation run on the split package (Phase 2).
+- Phase 4, documentation: done 2026-12-04. Its code half is made, a commit each from
   `845596c`: `doc.go`, the package overview (nodes, processes, addresses,
   `Send` and `Call`, monitors, links and exits, global names, I01, I02,
   I15 and I21, what is not guaranteed, which errors are safe to retry);
@@ -64,7 +66,11 @@ deleted; git keeps it.
   contract, each claim checked against the code by a review; and
   `example_test.go`'s eight examples, which passed 200 runs of the test
   binary, and 20 under `-race` (`go test -count` runs an example once).
-  Left: `README.md` and `docs/DESIGN.md`.
+  Then `README.md`, `CHANGES.md` and `docs/DESIGN.md` (`ba177cf`), each
+  behaviour claim checked against the code by two reviews, with what they
+  found wrong in the code's own docs fixed in `f8c0ca3`; the documents
+  stand on their own, naming no predecessor and no other repository
+  (`d634ca6`); `docs/INVARIANTS.md` is a section per invariant (`4a0f118`).
 
 ## Decisions
 
