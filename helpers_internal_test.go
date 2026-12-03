@@ -120,6 +120,7 @@ type fakeClientStream struct {
 	sendErr     error
 	onSend      func()
 	onCloseSend func()
+	recv        chan error // if set, Recv returns what it receives; else it blocks
 }
 
 func (f *fakeClientStream) Send(*procv1.Frame) error {
@@ -129,7 +130,7 @@ func (f *fakeClientStream) Send(*procv1.Frame) error {
 	return f.sendErr
 }
 
-func (f *fakeClientStream) Recv() (*procv1.Frame, error) { select {} }
+func (f *fakeClientStream) Recv() (*procv1.Frame, error) { return nil, <-f.recv }
 
 func (f *fakeClientStream) CloseSend() error {
 	if f.onCloseSend != nil {

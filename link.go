@@ -158,7 +158,11 @@ func (l *outLink) writeLoop() {
 				if !l.q.putBack(batch[k:]) {
 					n.lost(l.peer.Name, batch[k:], err) // the link has closed meanwhile
 				}
-				n.outLost(l, err)
+				// EOF says only that the stream has ended: the reader's Recv
+				// says how, cleanly or with the peer's status, and loses the link.
+				if !errors.Is(err, io.EOF) {
+					n.outLost(l, err)
+				}
 				return
 			}
 			l.messages.Add(uint64(k))

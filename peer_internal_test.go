@@ -181,6 +181,45 @@ func TestOutboundWriteFailure(t *testing.T) {
 	})
 }
 
+// downErrs is a Hooks that passes on the error of each session's end.
+type downErrs struct {
+	NopHooks
+	errs chan error
+}
+
+func (d downErrs) OnLinkDown(_ NodeID, err error) { d.errs <- err }
+
+// A Send that fails with EOF says only that the stream has ended: the
+// session ends as the reader's Recv says, not with EOF.
+func TestAStreamThatEndedUnderAWriteEndsAsRecvSays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := downErrs{errs: make(chan error, 2)}
+		n := newTestNode(t, "a", h)
+		recv := make(chan error)
+		defer close(recv) // a reader left waiting would end the bubble in a panic
+		l := testOutLink(t, n, NodeID{Name: "b"})
+		l.stream = &fakeClientStream{sendErr: io.EOF, recv: recv}
+		n.mu.Lock()
+		n.out["b"] = l
+		n.mu.Unlock()
+		_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_SEND})
+		l.start()
+		synctest.Wait()
+		if len(h.errs) != 0 {
+			t.Fatalf("the session ended at the write, with %v", <-h.errs)
+		}
+		cut := status.Error(codes.Unavailable, "cut")
+		recv <- cut
+		synctest.Wait()
+		if len(h.errs) != 1 {
+			t.Fatalf("sessions ended: %d", len(h.errs))
+		}
+		if err := <-h.errs; !errors.Is(err, cut) {
+			t.Fatalf("the session ended with %v", err)
+		}
+	})
+}
+
 func TestFinishArms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mk := func() *outLink {
