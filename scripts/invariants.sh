@@ -2,9 +2,9 @@
 # Checks docs/INVARIANTS.md against its guards. A guard is a line
 # "// Guards I07." (several IDs comma-separated) right above a test or fuzz
 # func in a *_test.go file, or above a property in spec/*.qnt. It fails,
-# listing them, when a row has no guard, a guard names no row, a Guards line
-# in a test file is not right above a test, or a row's Guards column differs
-# from the tests marked for it.
+# listing them, when an invariant (a "## I07 ..." section) has no guard, a
+# guard names none, a Guards line in a test file is not right above a test,
+# or a section's Guards item differs from the tests marked for it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,21 +42,28 @@ model=$( (grep -rhE --include='*.qnt' '^[[:space:]]*// Guards I[0-9]{2}(, I[0-9]
 
 misplaced=$(echo "$marked" | awk '$1 == "MISPLACED" { print $2 }')
 tests=$(echo "$marked" | awk '$1 != "MISPLACED" && NF == 2')
-rows=$(awk -F'|' '/^\| I[0-9][0-9] \|/ { gsub(/ /, "", $2); print $2 }' "$doc" | sort -u)
-listed=$(awk -F'|' '/^\| I[0-9][0-9] \|/ {
-	id = $2; gsub(/ /, "", id)
-	n = split($5, names, ",")
-	for (i = 1; i <= n; i++) { t = names[i]; gsub(/ /, "", t); if (t != "") print id, t }
-}' "$doc" | sort -u)
+rows=$(awk '/^## I[0-9][0-9] / { print $2 }' "$doc" | sort -u)
+# "ID Test" for each name in a section's "- **Guards:**" item, which may
+# wrap onto lines indented under it.
+listed=$(awk '
+	/^## / { if (in_guards) emit(); id = ($2 ~ /^I[0-9][0-9]$/) ? $2 : ""; in_guards = 0; next }
+	in_guards && /^  [^ ]/ { names = names " " $0; next }
+	in_guards { emit(); in_guards = 0 }
+	id != "" && /^- \*\*Guards:\*\* / { names = substr($0, 15); in_guards = 1 }
+	function emit(   n, i, t, list) {
+		n = split(names, list, ",")
+		for (i = 1; i <= n; i++) { t = list[i]; gsub(/[ \t]/, "", t); if (t != "") print id, t }
+	}
+	END { if (in_guards) emit() }' "$doc" | sort -u)
 guarded=$( (echo "$tests" | awk 'NF { print $1 }'; echo "$model") | awk 'NF' | sort -u)
 
 [ -z "$misplaced" ] || fail "Guards lines not right above a test or fuzz func:" $misplaced
 unguarded=$(comm -23 <(echo "$rows") <(echo "$guarded"))
-[ -z "$unguarded" ] || fail "rows of $doc that no test guards:" $unguarded
+[ -z "$unguarded" ] || fail "invariants of $doc that no test guards:" $unguarded
 unknown=$(comm -13 <(echo "$rows") <(echo "$guarded"))
-[ -z "$unknown" ] || fail "guards that name no row of $doc:" $unknown
+[ -z "$unknown" ] || fail "guards that name no invariant of $doc:" $unknown
 unmarked=$(comm -23 <(echo "$listed") <(echo "$tests"))
-[ -z "$unmarked" ] || fail "$(printf 'in the Guards column, but not marked so in a test:\n%s' "$unmarked")"
+[ -z "$unmarked" ] || fail "$(printf 'in a Guards item, but not marked so in a test:\n%s' "$unmarked")"
 unlisted=$(comm -13 <(echo "$listed") <(echo "$tests"))
-[ -z "$unlisted" ] || fail "$(printf 'marked in a test, but not in the Guards column:\n%s' "$unlisted")"
+[ -z "$unlisted" ] || fail "$(printf 'marked in a test, but not in its Guards item:\n%s' "$unlisted")"
 exit $status

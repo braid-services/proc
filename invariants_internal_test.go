@@ -21,7 +21,7 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// Tests of docs/INVARIANTS.md's rows that reach what the API cannot set up:
+// Tests of docs/INVARIANTS.md's invariants that reach what the API cannot set up:
 // a link's writer, the settling count, an inbound link being announced, the
 // wire's version.
 

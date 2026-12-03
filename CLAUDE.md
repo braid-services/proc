@@ -90,7 +90,7 @@ go test -run '^$' -fuzz '^FuzzScenario$' -fuzztime 5m .        # FuzzDispatch, F
 go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...  # the nightly stress, for a concurrency change
 go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 .  # mutation: operators flipped
 ALLOW=testdata/mutation/equivalent.txt scripts/mutate.sh . /tmp/mutation  # mutation: statements and branches removed (go-mutesting, see the script)
-scripts/invariants.sh                                # every row of docs/INVARIANTS.md has a guard
+scripts/invariants.sh                                # every invariant of docs/INVARIANTS.md has a guard
 ```
 
 `buf generate` needs `protoc-gen-go` v1.36.12 and `protoc-gen-go-grpc` v1.6.2,
@@ -253,10 +253,12 @@ not exist: `ErrNoProc`, `Down{noproc}`, or dropped. Answers (replies,
 ## Invariants that are easy to break
 
 [`docs/INVARIANTS.md`](docs/INVARIANTS.md) lists what the package promises,
-one row each (`I01`, `I02`, ...): the code that keeps it, and the tests that
-failed when it was broken on purpose. Each such test says so above its func,
-`// Guards I07.`, and `scripts/invariants.sh` fails CI when a row has none: a
-new promise comes with its row and a test that fails without it. The rules
+a section each (`I01`, `I02`, ...): the code that keeps it, and the tests
+that failed when it was broken on purpose. Each such test says so above its
+func, `// Guards I07.`, and `scripts/invariants.sh` fails CI when an
+invariant has none, or its section's **Guards** item and the marked tests
+differ: a new promise comes with its section and a test that fails without
+it. The rules
 most easily broken:
 
 - A change to the wire, the handshake's metadata or what a peer may send

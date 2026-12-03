@@ -10,8 +10,8 @@ binary or on another node.
 This is the model of the package: how each part works, and why it was
 chosen over what Erlang/OTP, ergo, Proto.Actor, GoAkt, Hollywood and Akka
 do; what left the package, and for where; what was rejected; what is open.
-[`INVARIANTS.md`](INVARIANTS.md) lists what the package promises, one row
-each (`I01`, `I02`, ...), with where the code keeps it and the tests that
+[`INVARIANTS.md`](INVARIANTS.md) lists what the package promises, a
+section each (`I01`, `I02`, ...), with where the code keeps it and the tests that
 fail when it breaks; this document cites those IDs. [`spec/`](../spec/) is
 the formal model of links and sessions. `CLAUDE.md` has the working detail
 for a change, and [`CHANGES.md`](../CHANGES.md) what changed since
@@ -53,7 +53,7 @@ floatdrop/grpcproc v0.17.0, whose design document this one grew from.
 | **Errors at construction, none in the hot path** | `NewNode` refuses a bad `Config`; a local `Send` allocates nothing and never panics (I19). |
 | **Only what must be in the core is** | A thing stays in `proc` if peers must agree on it (the wire, the handshake), or it cannot be built outside on the public API, or almost every program needs it. Anything else is an extension in a repository of its own, with a hook here if it needs one (see [What was moved out](#what-was-moved-out-of-the-core)). |
 | **The standard library, gRPC and protobuf** | Nothing else is required. Whatever needs another dependency (etcd, OpenTelemetry, PostgreSQL) is an extension behind an interface this package defines. |
-| **Every promise is written down and checked** | Each is a row of `INVARIANTS.md` with a test that fails when the promise is broken on purpose; the fuzzers, two passes of mutation testing and a model checked with TLC check the rest (see [How correctness is checked](#how-correctness-is-checked)). |
+| **Every promise is written down and checked** | Each is a section of `INVARIANTS.md` with a test that fails when the promise is broken on purpose; the fuzzers, two passes of mutation testing and a model checked with TLC check the rest (see [How correctness is checked](#how-correctness-is-checked)). |
 | **Introspection is part of the API** | Snapshots come in a stable order, so a test asserts on them and a tool renders them: `Processes` by PID, `NodeInfo.Links` by peer name with the outbound link first, `Members` by name. |
 
 ## The shape at a glance
@@ -1274,13 +1274,14 @@ order of a `Down` behind the last message, a call answered once), and the
 bugs found in them were found by running many interleavings, not by reading.
 Five checks, each reaching what the others cannot:
 
-**The invariant map.** [`INVARIANTS.md`](INVARIANTS.md) has one row per
-promise: an ID, the promise in a sentence, the code that keeps it, and the
-tests that failed when it was broken on purpose. Every row was broken by
-hand, each edit run with `-race` and undone; where nothing failed, a test
-that fails was written. A test that guards a row says so above its func
-(`// Guards I07.`), and `scripts/invariants.sh` fails CI when a row has no
-guard or a guard names no row. A new promise comes with its row and a test.
+**The invariant map.** [`INVARIANTS.md`](INVARIANTS.md) has a section per
+promise: an ID, the promise in a sentence, the code that keeps it, the
+tests that failed when it was broken on purpose, and how it was broken.
+Every invariant was broken by hand, each edit run with `-race` and undone;
+where nothing failed, a test that fails was written. A test that guards one
+says so above its func (`// Guards I07.`), and `scripts/invariants.sh` fails
+CI when an invariant has no guard or a guard names none. A new promise comes
+with its section and a test.
 
 **The fuzzers check promises, not outputs.** `FuzzScenario` reads bytes as
 operations on a three-node `proctest` cluster in a synctest bubble: spawns,

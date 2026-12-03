@@ -25,7 +25,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-      - name: Invariants (every row of docs/INVARIANTS.md has a guard)
+      - name: Invariants (every invariant of docs/INVARIANTS.md has a guard)
         run: scripts/invariants.sh
       - name: Test
         run: go test -race -count=1 ./...

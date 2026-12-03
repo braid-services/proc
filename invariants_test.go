@@ -26,7 +26,7 @@ import (
 	"braid.services/proc/proctest"
 )
 
-// Tests of docs/INVARIANTS.md's rows: each fails when the invariant it
+// Tests of docs/INVARIANTS.md's invariants: each fails when the invariant it
 // guards is broken.
 
 // sessions is n's count of its ended sessions with peer, as its outbound
