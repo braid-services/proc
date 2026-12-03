@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"strconv"
 	"sync"
@@ -35,6 +36,11 @@ const frameOverhead = 32
 
 // maxText is how long a process name, or a reason sent to a peer, may be.
 const maxText = 16 << 10
+
+// maxSessions is the most ended sessions a handshake may count. No node
+// ends that many, and a count taken from a peer is then counted on without
+// wrapping (see supersede).
+const maxSessions = math.MaxUint64 / 2
 
 // minMessageSize is the least Config.MaxMessageSize, which an envelope with
 // a name and a reason of maxText each fits well within.
@@ -365,7 +371,7 @@ func (n *Node) backedOff(peer string) *redial {
 // Called with n.mu held.
 func (n *Node) failedDial(peer string, err error, why string, prev time.Duration) {
 	limit := n.cfg.DialBackoff
-	if limit < 0 {
+	if limit < 0 { //nomutant:conditionals-boundary DialBackoff is never 0: NewNode makes it 5s
 		return
 	}
 	if r := n.backedOff(peer); r != nil {
@@ -374,7 +380,8 @@ func (n *Node) failedDial(peer string, err error, why string, prev time.Duration
 	wait := limit / 32
 	if prev > 0 {
 		wait = limit
-		if prev <= limit/2 { // not 2*prev > limit, which overflows near the largest Duration
+		// Not 2*prev > limit, which overflows near the largest Duration.
+		if prev <= limit/2 { //nomutant:conditionals-boundary at limit/2, 2*prev is limit, or 1ns less, which the jitter hides
 			wait = 2 * prev
 		}
 	}
@@ -443,7 +450,6 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 			for _, env := range answers {
 				_ = l.send(env)
 			}
-			answers = nil
 			l.reconnects = n.dials[peer]
 			n.dials[peer]++
 			began = n.in[peer] == nil
@@ -456,7 +462,7 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 	// Answers that will not go: the peer waits for them over its links to
 	// this node they answer, which are cut, as routeOrCut does. Not a link
 	// that has replaced them since: its session is owed nothing.
-	if _, ok := errors.AsType[*LinkError](err); !ok || len(answers) == 0 {
+	if _, ok := errors.AsType[*LinkError](err); !ok {
 		cut = nil
 	}
 	n.mu.Unlock()
@@ -574,6 +580,9 @@ func handshake(peer string, stream grpc.BidiStreamingClient[procv1.Frame, procv1
 	if h.GetNode() != peer {
 		return nil, fmt.Errorf("proc: handshake: dialed %q but reached %q", peer, h.GetNode())
 	}
+	if h.GetSession() > maxSessions {
+		return nil, fmt.Errorf("proc: handshake: peer counts %d ended sessions, more than a node can", h.GetSession())
+	}
 	return h, nil
 }
 
@@ -676,6 +685,8 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 		return status.Errorf(codes.FailedPrecondition, "proc: protocol version %d, this node speaks %d", version, protoVersion)
 	case peer.Name == "" || peer.Name == n.id.Name || !validName(peer.Name):
 		return status.Errorf(codes.InvalidArgument, "proc: bad node name %q", wireText(peer.Name))
+	case session > maxSessions:
+		return status.Errorf(codes.InvalidArgument, "proc: peer counts %d ended sessions, more than a node can", session)
 	}
 	pol, err := n.cfg.Admit(ctx, peer)
 	if err != nil {
@@ -719,7 +730,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 			n.settled.Wait()
 			continue
 		}
-		if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil {
+		if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { //nomutant:conditionals-boundary Hello numbers are unique: last.n is never no.n
 			// Given up for the later link: unread, and in a session still on,
 			// perhaps waited on, as a link that broke would be.
 			var out *outLink
@@ -929,7 +940,7 @@ func (n *Node) outLost(l *outLink, err error) {
 	current := n.out[peer] == l
 	in := n.in[peer]
 	down := current && in == nil
-	backOff := current && young && !n.stopped && n.cfg.DialBackoff >= 0
+	backOff := current && young && n.cfg.DialBackoff >= 0 //nomutant:conditionals-boundary DialBackoff is never 0: NewNode makes it 5s
 	if current {
 		delete(n.out, peer)
 	}

@@ -165,13 +165,14 @@ dial it joined made a link of a session that ended meanwhile
 peer goes in, either way (`began`), `linkDown` when the peer is declared
 down. `announcing` counts the link-ups decided and not yet published, and
 `linkDown` waits for it, so a session's end is never announced before its
-start; `Stop` waits for it too, so no hook runs once it returns. `Stop`
-announces no session's end. Member hooks and events (`memberChanged`) run
-on the goroutine reading the `Membership`, after `recordMember` changed
-`Members` and the member's links were judged (`memberEvent`); an event that
-changed nothing announces nothing. `Stop` waits for that goroutine to end
-(`watched`), which the `Membership` does once its ctx is, so no member hook
-runs after `Stop` returns either.
+start; `Stop` waits for it too, so no hook runs on the node's goroutines
+once it returns (one that a caller's concurrent `Disconnect` runs is on the
+caller's goroutine). `Stop` announces no session's end. Member hooks and
+events (`memberChanged`) run on the goroutine reading the `Membership`,
+after `recordMember` changed `Members` and the member's links were judged
+(`memberEvent`); an event that changed nothing announces nothing. `Stop`
+waits for that goroutine to end (`watched`), which the `Membership` does
+once its ctx is, so no member hook runs after `Stop` returns either.
 
 **`Wait` is a watch without a process.** It puts a watcher whose PID is the
 node's own (ID 0) on a process of this node, and `deliverDown` answers the

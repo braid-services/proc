@@ -401,6 +401,15 @@ deferred call made before the hooks: it still starts after OnSpawn, and
 starts even if a hook panics, the panic going on to Spawn's caller.
 `TestAProcessRunsWhenItsSpawnHookPanics` fails on the old `spawn`.
 
+**S5: a count of ended sessions a peer can make wrap.** Found by the review
+of 2b's link.go triage (2026-12-03), fixed. `supersede` took a peer's count
+as sent, and `takeLinks` and `outLost` then counted one more, so a count of
+MaxUint64 wrapped to 0 and the two ends compared their counts the wrong
+way. No node counts anywhere near it: a handshake that counts more than
+MaxUint64/2, the dialer's in `serveLink` or the `Hello`'s in `handshake`,
+is now refused as malformed (I08). `TestASessionCountNoNodeReachesIsRefused`
+fails without either check.
+
 **S2: the session code has untested branches.** The survivors in 2b that
 touch sessions (from gremlins: `epochs` and `settling` incremented the other
 way, `settle`'s zero check, the new-incarnation check; from go-mutesting:
