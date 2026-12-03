@@ -70,7 +70,6 @@ jobs:
         env:
           ALLOW: testdata/mutation/equivalent.txt
           SHARD: ${{ matrix.shard }}/4
-          TIMEOUT: 120s
         run: scripts/mutate.sh . "$RUNNER_TEMP/mutation"
       # results, summary, diffs/<key>.diff, and the logs and per-worker
       # results of a run cut short; not the mutants or the copies of the tree.

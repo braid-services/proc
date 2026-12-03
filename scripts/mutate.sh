@@ -35,7 +35,10 @@
 #            lived: outside SRC, and new, empty or an earlier run's, which is
 #            deleted first
 #   file.go  files of the package to mutate; by default every non-test .go file
-# env: WORKERS (4); TIMEOUT (60s); ALLOW (none); SHARD (k/n: test the k-th of
+# env: WORKERS (4); TIMEOUT (five times the unmutated tests' run, and at
+#   least 30s, for mutants that run beside each other where the unmutated
+#   run had the machine: a mutant that hangs costs this much, and a tenth
+#   do); ALLOW (none); SHARD (k/n: test the k-th of
 #   every n mutants, so n jobs share a run); MUTESTING (go-mutesting, from
 #   go install github.com/avito-tech/go-mutesting/cmd/go-mutesting@v0.0.0-20261002081621-9ce5f731e321)
 #
@@ -66,7 +69,8 @@ if [ -e "$OUT" ] && [ ! -f "$OUT/.mutate" ] && [ -n "$(ls -A "$OUT")" ]; then
 fi
 WORKERS=${WORKERS:-4}
 [[ $WORKERS =~ ^[1-9][0-9]*$ ]] || die "WORKERS must be a positive integer"
-TIMEOUT=${TIMEOUT:-60s}
+TIMEOUT=${TIMEOUT:-}
+[ -z "$TIMEOUT" ] || [[ $TIMEOUT =~ ^([0-9]+(ms|s|m|h))+$ ]] || die "TIMEOUT must be a duration, like 45s or 1m30s"
 SHARD=${SHARD:-1/1}
 [[ $SHARD =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] && [ "${SHARD%/*}" -le "${SHARD#*/}" ] ||
 	die "SHARD must be k/n, 1 <= k <= n"
@@ -99,8 +103,15 @@ snap=$work/src
 # A snapshot of SRC, which everything after reads. Its unmutated tests must
 # pass, or every mutant would count as killed.
 cp -R "$SRC" "$snap"
-(cd "$snap" && go test -count=1 -timeout "$TIMEOUT" . >"$work/base.log" 2>&1) ||
+(cd "$snap" && go test -count=1 -timeout "${TIMEOUT:-10m}" . >"$work/base.log" 2>&1) ||
 	{ cat "$work/base.log" >&3; die "the tests fail unmutated, or run past TIMEOUT"; }
+# go test's "ok <package> 3.96s" is how long the test binary ran, which is
+# what -timeout bounds.
+if [ -z "$TIMEOUT" ]; then
+	base=$(awk '$1 == "ok" { sub(/s$/, "", $3); print $3 }' "$work/base.log")
+	[ -n "$base" ] || { cat "$work/base.log" >&3; die "no test time in the unmutated run's output"; }
+	TIMEOUT=$(awk -v b="$base" 'BEGIN { t = int(5 * b + 0.999); print (t < 30 ? 30 : t) "s" }')
+fi
 
 # Generate in the snapshot: go-mutesting writes report.json where it runs,
 # and resolves the file's imports from there. With no exec it only saves each
