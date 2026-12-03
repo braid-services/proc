@@ -29,8 +29,8 @@ var errNoCertificate = errors.New("proc: no verified client certificate")
 // (tls.RequireAndVerifyClientCert), or no peer is admitted.
 //
 // It proves who dialed this node. That the node this one dials is the one
-// it meant is for the dial's own credentials: DialOptionsFor can give each
-// peer's TLS a ServerName of the peer's node name.
+// it meant is for the dial's own credentials: Config.DialOptions can give
+// each peer's TLS a ServerName of the peer's node name.
 func AdmitTLS(pol Policy) func(ctx context.Context, peer NodeID) (Policy, error) {
 	return func(ctx context.Context, id NodeID) (Policy, error) {
 		p, ok := peer.FromContext(ctx)

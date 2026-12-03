@@ -91,9 +91,11 @@ func mtlsNode(t *testing.T, name string, cert tls.Certificate, ca *testCA, lns m
 	}
 	n, err := proc.NewNode(proc.Config{
 		Name: name, Resolver: resolver, Admit: proc.AdmitTLS(nil),
-		DialOptions: []grpc.DialOption{
-			grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: ca.pool})),
-			grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) { return lns[addr].DialContext(ctx) }),
+		DialOptions: func(string) []grpc.DialOption {
+			return []grpc.DialOption{
+				grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: ca.pool})),
+				grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) { return lns[addr].DialContext(ctx) }),
+			}
 		},
 	})
 	if err != nil {

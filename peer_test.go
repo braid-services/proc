@@ -75,9 +75,11 @@ func nodeAgainst(t *testing.T, peer *fakePeer, dialTimeout time.Duration) *proc.
 		Admit:    proc.AdmitAll,
 		Name:     "a",
 		Resolver: proc.StaticResolver{"b": "passthrough:///b"},
-		DialOptions: []grpc.DialOption{
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return ln.DialContext(ctx) }),
+		DialOptions: func(string) []grpc.DialOption {
+			return []grpc.DialOption{
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+				grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return ln.DialContext(ctx) }),
+			}
 		},
 		DialTimeout: dialTimeout,
 	})
@@ -231,10 +233,12 @@ func TestDialTimeoutBoundsTheDial(t *testing.T) {
 				Admit:    proc.AdmitAll,
 				Name:     "a",
 				Resolver: proc.StaticResolver{"b": "passthrough:///b"},
-				DialOptions: append([]grpc.DialOption{
-					grpc.WithTransportCredentials(insecure.NewCredentials()),
-					grpc.WithContextDialer(tc.dial),
-				}, tc.opts...),
+				DialOptions: func(string) []grpc.DialOption {
+					return append([]grpc.DialOption{
+						grpc.WithTransportCredentials(insecure.NewCredentials()),
+						grpc.WithContextDialer(tc.dial),
+					}, tc.opts...)
+				},
 				DialTimeout: 100 * time.Millisecond,
 				DialBackoff: -1, // the process's send dials too
 			})
@@ -429,9 +433,11 @@ func TestAdmitRefuses(t *testing.T) {
 				Admit:    proc.AdmitAll,
 				Name:     name,
 				Resolver: proc.StaticResolver{"b": "passthrough:///b"},
-				DialOptions: []grpc.DialOption{
-					grpc.WithTransportCredentials(insecure.NewCredentials()),
-					grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return ln.DialContext(ctx) }),
+				DialOptions: func(string) []grpc.DialOption {
+					return []grpc.DialOption{
+						grpc.WithTransportCredentials(insecure.NewCredentials()),
+						grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return ln.DialContext(ctx) }),
+					}
 				},
 			})
 			if err != nil {
@@ -513,7 +519,7 @@ func (s stalledStream) RecvMsg(m any) error {
 
 // mesh starts a node configured by cfg for each name, each behind an
 // in-memory listener whose server takes opts[name], all able to reach one
-// another.
+// another. The options cfg.DialOptions gives come after the mesh's own.
 func mesh(t *testing.T, cfg proc.Config, opts map[string][]grpc.ServerOption, names ...string) map[string]*proc.Node {
 	t.Helper()
 	lns := map[string]*bufconn.Listener{}
@@ -521,13 +527,20 @@ func mesh(t *testing.T, cfg proc.Config, opts map[string][]grpc.ServerOption, na
 		lns[name] = bufconn.Listen(1 << 20)
 	}
 	nodes := map[string]*proc.Node{}
-	for _, name := range names {
-		cfg.Name = name
-		cfg.Resolver = proc.ResolverFunc(func(_ context.Context, node string) (string, error) { return "passthrough:///" + node, nil })
-		cfg.DialOptions = []grpc.DialOption{
+	more := cfg.DialOptions
+	cfg.Resolver = proc.ResolverFunc(func(_ context.Context, node string) (string, error) { return "passthrough:///" + node, nil })
+	cfg.DialOptions = func(peer string) []grpc.DialOption {
+		opts := []grpc.DialOption{
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) { return lns[addr].DialContext(ctx) }),
 		}
+		if more != nil {
+			opts = append(opts, more(peer)...)
+		}
+		return opts
+	}
+	for _, name := range names {
+		cfg.Name = name
 		n, err := proc.NewNode(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -671,7 +684,7 @@ func TestLinkAfterTheNextOneOfItsSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold, release := holdFirstLink()
 		cuts := make(chan context.CancelFunc, 2)
-		cfg := proc.Config{Admit: proc.AdmitAll, DialBackoff: -1, DialOptionsFor: func(peer string) []grpc.DialOption {
+		cfg := proc.Config{Admit: proc.AdmitAll, DialBackoff: -1, DialOptions: func(peer string) []grpc.DialOption {
 			if peer != "b" {
 				return nil
 			}

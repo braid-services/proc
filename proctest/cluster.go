@@ -45,6 +45,9 @@ func WithLogger(l *slog.Logger) Option { return func(c *Cluster) { c.logger = l 
 // only. It runs after WithHooks and WithLogger have set theirs, so what it
 // sets wins, whatever the order of the options. The Cluster then joins a
 // hook of its own, which Kill waits on, after the node's Hooks.
+// Config.DialOptions, as the Cluster sets it, reaches the other nodes
+// through the simulated network, Partition included: to add options, call
+// it from the function that replaces it.
 func WithConfig(fn func(name string, cfg *proc.Config)) Option {
 	return func(c *Cluster) { c.configure = append(c.configure, fn) }
 }
@@ -160,7 +163,7 @@ func NewWith(t testing.TB, opts []Option, names ...string) *Cluster {
 
 // Resolver resolves node names of this cluster, for components that dial
 // nodes themselves rather than through a node's Dial. Use it with
-// DialOptions.
+// [Cluster.DialOptions].
 func (*Cluster) Resolver() proc.Resolver {
 	return proc.ResolverFunc(func(_ context.Context, node string) (string, error) { return "passthrough:///" + node, nil })
 }
@@ -340,9 +343,11 @@ func (c *Cluster) start(name string) *proc.Node {
 		Name:        name,
 		Incarnation: c.incs.Add(1),
 		Resolver:    c.Resolver(),
-		DialOptions: []grpc.DialOption{
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithContextDialer(c.dialer(name, m)),
+		DialOptions: func(string) []grpc.DialOption {
+			return []grpc.DialOption{
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+				grpc.WithContextDialer(c.dialer(name, m)),
+			}
 		},
 		Logger:      c.logger,
 		Hooks:       c.hooks,

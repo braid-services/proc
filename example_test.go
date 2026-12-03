@@ -35,11 +35,13 @@ func startNodes(names ...string) (nodes []*proc.Node, stop func()) {
 	var serving sync.WaitGroup
 	for _, name := range names {
 		node, err := proc.NewNode(proc.Config{
-			Name:        name,
-			Resolver:    addrs,
-			Admit:       proc.AdmitAll,
-			DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial},
-			Logger:      slog.New(slog.DiscardHandler),
+			Name:     name,
+			Resolver: addrs,
+			Admit:    proc.AdmitAll,
+			DialOptions: func(string) []grpc.DialOption {
+				return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial}
+			},
+			Logger: slog.New(slog.DiscardHandler),
 		})
 		if err != nil {
 			panic(err)
@@ -72,8 +74,12 @@ func ExampleNewNode() {
 		Resolver: proc.StaticResolver{"stock": "stock.internal:7070"},
 		// Every peer that reaches the server is let in; across a network
 		// that is not trusted, AdmitTLS checks each peer's certificate.
-		Admit:       proc.AdmitAll,
-		DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())},
+		Admit: proc.AdmitAll,
+		// The options for the connections to each peer: credentials,
+		// keepalive, interceptors.
+		DialOptions: func(string) []grpc.DialOption {
+			return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+		},
 	})
 	if err != nil {
 		fmt.Println(err)

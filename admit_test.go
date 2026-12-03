@@ -187,21 +187,22 @@ func TestOpString(t *testing.T) {
 	}
 }
 
-// DialOptionsFor adds options for one peer, after DialOptions, so they win:
-// here a dialer that fails, for b only, for the node's link and for Dial.
-func TestDialOptionsFor(t *testing.T) {
+// DialOptions gives each peer its own options, for the node's link and for
+// Dial: here a dialer that fails, for b only.
+func TestDialOptionsByPeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
 			if name != "a" {
 				return
 			}
-			cfg.DialOptionsFor = func(peer string) []grpc.DialOption {
+			inMemory := cfg.DialOptions
+			cfg.DialOptions = func(peer string) []grpc.DialOption {
 				if peer != "b" {
-					return nil
+					return inMemory(peer)
 				}
-				return []grpc.DialOption{grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+				return slices.Concat(inMemory(peer), []grpc.DialOption{grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
 					return nil, errors.New("b's own dialer")
-				})}
+				})})
 			}
 		})}, "a", "b", "c")
 		a := c.Node("a")
@@ -220,6 +221,29 @@ func TestDialOptionsFor(t *testing.T) {
 			t.Fatalf("Dial to b: %v", err)
 		}
 	})
+}
+
+// No DialOptions, or none for a peer, is no options: gRPC refuses to dial
+// without transport credentials, for the node's link and for Dial.
+func TestNoDialOptions(t *testing.T) {
+	for _, opts := range []func(string) []grpc.DialOption{nil, func(string) []grpc.DialOption { return nil }} {
+		n, err := proc.NewNode(proc.Config{Name: "a", Admit: proc.AdmitAll, Resolver: proc.StaticResolver{"b": "passthrough:///b"}, DialOptions: opts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		const want = "no transport security set" // gRPC's words
+		err = n.SendTo(t.Context(), proc.Name{Node: "b", Name: "x"}, &testpb.Ping{})
+		if le, ok := errors.AsType[*proc.LinkError](err); !ok || !le.Unsent || !strings.Contains(err.Error(), want) {
+			t.Fatalf("nil %v: to b: %v", opts == nil, err)
+		}
+		if _, err := n.Dial(t.Context(), "b"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("nil %v: Dial to b: %v", opts == nil, err)
+		}
+		_ = n.Stop(context.Background())
+	}
 }
 
 // The zero Op is none of the ops a Policy judges.

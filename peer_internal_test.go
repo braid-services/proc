@@ -436,7 +436,9 @@ func TestDialSharingAndStopWhileDialing(t *testing.T) {
 				<-release
 				return "passthrough:///b", nil
 			}),
-			DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial},
+			DialOptions: func(string) []grpc.DialOption {
+				return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial}
+			},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -486,8 +488,10 @@ func TestDialSharingAndStopWhileDialing(t *testing.T) {
 func TestDialBadTarget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1,
-			Resolver:    StaticResolver{"b": "\x7f://not a target"},
-			DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}})
+			Resolver: StaticResolver{"b": "\x7f://not a target"},
+			DialOptions: func(string) []grpc.DialOption {
+				return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+			}})
 		if err != nil {
 			t.Fatal(err)
 		}

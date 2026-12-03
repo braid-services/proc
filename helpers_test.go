@@ -462,9 +462,10 @@ func (p *peerServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.F
 
 // toPeer is a Config whose dials to b reach p.
 func toPeer(t *testing.T, p *peerServer) proc.Config {
+	dial := inMemory(t, func(s grpc.ServiceRegistrar) { procv1.RegisterNodeServer(s, p) })
 	return proc.Config{
 		Resolver:    proc.StaticResolver{"b": "passthrough:///b"},
-		DialOptions: inMemory(t, func(s grpc.ServiceRegistrar) { procv1.RegisterNodeServer(s, p) }),
+		DialOptions: func(string) []grpc.DialOption { return dial },
 	}
 }
 

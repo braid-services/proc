@@ -62,16 +62,16 @@ type Config struct {
 	// pending calls. An older incarnation reported up is ignored.
 	// StaticMembership lists a fixed cluster.
 	Membership Membership
-	// DialOptions are used for every outbound connection: credentials,
-	// keepalive, interceptors. Keepalive is what turns a silent partition
-	// into a link error; set it here and on the server, whose pings end a
-	// silent peer's link to this node, which is what declares it down.
-	DialOptions []grpc.DialOption
-	// DialOptionsFor, if set, gives more options for the connections to one
-	// peer, its link's and Dial's. They come after DialOptions, so they
-	// override them: the credentials of another installation, whose nodes
-	// present certificates of another CA, say.
-	DialOptionsFor func(peer string) []grpc.DialOption
+	// DialOptions gives the options for the connections to peer, its link's
+	// and Dial's: credentials, keepalive, interceptors. Keepalive is what
+	// turns a silent partition into a link error; set it here and on the
+	// server, whose pings end a silent peer's link to this node, which is
+	// what declares it down. The options may differ by peer: a TLS
+	// ServerName of the peer's node name, or the credentials of another
+	// installation, whose nodes present certificates of another CA. Nil
+	// gives none, and gRPC then refuses to dial without transport
+	// credentials.
+	DialOptions func(peer string) []grpc.DialOption
 	// Admit runs for every inbound link before it is accepted, with the
 	// peer's transport credentials in ctx (grpc/peer) and the identity it
 	// claims. An error refuses the link: the peer's dial fails with
@@ -561,8 +561,7 @@ func (n *Node) Peers() []string {
 }
 
 // Dial opens a connection to peer's gRPC server as the node reaches it,
-// through Config.Resolver and with Config.DialOptions and DialOptionsFor,
-// credentials and all:
+// through Config.Resolver and with Config.DialOptions, credentials and all:
 // for a service registered there beside proc's own, the peer's Inspector
 // say. ctx bounds resolving peer's address. The connection is the caller's
 // to close; the node's links do not use it.
@@ -574,13 +573,12 @@ func (n *Node) Dial(ctx context.Context, peer string) (*grpc.ClientConn, error) 
 	return grpc.NewClient(addr, n.dialOptions(peer)...)
 }
 
-// dialOptions are the options for connections to peer: Config.DialOptions,
-// then whatever DialOptionsFor adds, which therefore wins.
+// dialOptions are Config.DialOptions for peer, none if it is nil.
 func (n *Node) dialOptions(peer string) []grpc.DialOption {
-	if n.cfg.DialOptionsFor == nil {
-		return n.cfg.DialOptions
+	if n.cfg.DialOptions == nil {
+		return nil
 	}
-	return append(slices.Clip(n.cfg.DialOptions), n.cfg.DialOptionsFor(peer)...)
+	return n.cfg.DialOptions(peer)
 }
 
 func (n *Node) local(pid PID) *proc {

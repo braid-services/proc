@@ -48,17 +48,19 @@ func (w *twins) start(name string, inc uint64, configure ...func(*proc.Config)) 
 			defer w.mu.Unlock()
 			return "passthrough:///" + w.routes[peer], nil
 		}),
-		DialOptions: []grpc.DialOption{
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
-				w.mu.Lock()
-				ln := w.lns[addr]
-				w.mu.Unlock()
-				if ln == nil {
-					return nil, errors.New("no such address: " + addr)
-				}
-				return ln.DialContext(ctx)
-			}),
+		DialOptions: func(string) []grpc.DialOption {
+			return []grpc.DialOption{
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+				grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+					w.mu.Lock()
+					ln := w.lns[addr]
+					w.mu.Unlock()
+					if ln == nil {
+						return nil, errors.New("no such address: " + addr)
+					}
+					return ln.DialContext(ctx)
+				}),
+			}
 		},
 		DialTimeout: 2 * time.Second,
 		DialBackoff: -1,

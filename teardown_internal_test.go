@@ -37,8 +37,10 @@ func bufconnPair(t *testing.T, hooks Hooks, dialing func()) (a, b *Node) {
 		n, err := NewNode(Config{
 			Admit: AdmitAll,
 			Name:  name, Incarnation: 1, Hooks: hooks,
-			Resolver:    StaticResolver{"a": "passthrough:///a", "b": "passthrough:///b"},
-			DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial},
+			Resolver: StaticResolver{"a": "passthrough:///a", "b": "passthrough:///b"},
+			DialOptions: func(string) []grpc.DialOption {
+				return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial}
+			},
 		})
 		if err != nil {
 			t.Fatal(err)

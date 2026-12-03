@@ -63,7 +63,7 @@ node, err := proc.NewNode(proc.Config{
 	Resolver:    resolver,           // required: a node name to the address its gRPC server listens on
 	Admit:       proc.AdmitTLS(nil), // required: a peer's certificate must name its node
 	Membership:  membership,         // optional: which nodes are alive; proc.StaticMembership for a fixed set
-	DialOptions: []grpc.DialOption{grpc.WithTransportCredentials(creds)},
+	DialOptions: dialOptions,        // func(peer string) []grpc.DialOption: credentials, keepalive, interceptors
 	Hooks:       hooks,              // optional: the one tap
 })
 node.Register(grpcServer) // mounts braid.proc.v1.Node
@@ -995,7 +995,7 @@ a link and, when it admits one, returns what the peer may ask over it
 | Rule | Why |
 |---|---|
 | **Required.** `NewNode` refuses a config without `Admit`. `AdmitTLS(pol)` admits a peer whose verified client certificate names its node exactly, as a DNS subject alternative name or an IP one of the address the name is, with no wildcard; `AdmitAll` admits every peer, for a network where whoever reaches the server is trusted | The node's service is mounted on the application's server, which may face more than the cluster. A peer is who its metadata says, so one admitted without proof may claim any node's name with a newer incarnation, and this node then refuses the real one for as long as it runs; it may also exit any process. Erlang asks for a cookie for the same reason; Proto.Actor checks nothing |
-| **Of who dials.** A dialer checks that the server's `Hello` names the node it dialed, and takes its word for it; that the server is that node is for the dial's credentials: `DialOptionsFor(peer)` can give each peer's TLS a `ServerName` of the node's name | Server certificates commonly name hosts, not nodes, so proc does not check it itself |
+| **Of who dials.** A dialer checks that the server's `Hello` names the node it dialed, and takes its word for it; that the server is that node is for the dial's credentials: `DialOptions(peer)` can give each peer's TLS a `ServerName` of the node's name | Server certificates commonly name hosts, not nodes, so proc does not check it itself |
 | **One decision per link.** The `Policy` is kept on the inbound link and judges every request the peer sends on it; a nil one lets everything through. It runs on the goroutine that reads the link, so it should not block | Whether a peer may link and what it may do come from the same evidence, so they are one decision; two hooks would read the certificate twice and could disagree |
 | **By the name of the process.** A request by name is judged by that name, one by PID by the name the process was spawned with, "" if none | A name is what a node offers others; a PID is not a capability, since incarnations and IDs can be guessed |
 | **Refused is not there.** A refused call fails with `ErrNoProc`, a monitor or a link gets `Down{noproc}`, a message or an exit is dropped; this node counts a dead letter with reason `denied` | The peer learns nothing of what it may not reach, and nothing on the wire is added for it |
@@ -1247,7 +1247,7 @@ c.Stop("c")                         // gracefully
 
 `NewWith` takes options: `WithHooks`, `WithLogger`, `WithConfig` (adjusts
 each node's `Config`, each time it starts) and `WithServices` (registers
-more gRPC services on each node's server), and `Conn` and `DialOptions`
+more gRPC services on each node's server), and `Cluster.Conn` and `Cluster.DialOptions`
 reach a node's server from outside the cluster. Its nodes are admitted with
 `AdmitAll`, get incarnations from a counter, so a restart is always newer,
 and dial again at once after a failed dial (`DialBackoff` negative), so the
@@ -1343,7 +1343,7 @@ branch nobody has read.
 | gob, a custom codec | the first prototype | protobuf is already the service's contract; a body travels as its full name and bytes, and generated types register themselves |
 | A send acknowledged once it is queued | ergo `SendImportant` | A `Call` is that round trip already: a callee that is gone or full answers `ErrNoProc` or `ErrMailboxFull`, and never saw the request; a `Monitor` reports a missing target as `Down{noproc}`. An ack confirms a mailbox, not that the message was handled |
 | Delivery beyond at-most-once in the core | Akka Reliable Delivery, GoAkt | Every send would pay for a store and acknowledgements most do not need, and both made it a layer one opts into. It belongs in an extension, which `LinkError.Unsent` tells what is safe to send again |
-| One membership across installations | Orleans multi-cluster (removed in 3.2), Akka ClusterClient (deprecated in 2.6) | Two installations are operated apart: a registry spanning both needs agreement over a network neither side controls. The boundary is `Admit`, a `Policy` and `DialOptionsFor` |
+| One membership across installations | Orleans multi-cluster (removed in 3.2), Akka ClusterClient (deprecated in 2.6) | Two installations are operated apart: a registry spanning both needs agreement over a network neither side controls. The boundary is `Admit`, a `Policy` and `DialOptions` by peer |
 | Lifting the incarnation fence, on `Disconnect` or when `Membership` reports the newest gone | — | It loses a `Down` (S1): after a lift any incarnation counts as restarted and its count is taken as it comes, forgetting a session that ended. See [The fence never lifts](#the-fence-never-lifts-s1-d12-d13) |
 | Refusing a link held across the lift, instead | the first fix tried for S1 | Other traces lose a `Down`: TLC breaks `NoStaleOut` in 9 steps and `NoLostDown` in 12 |
 | Opening `Target`, so global names live wholly outside the core | the Phase 3 audit | An address of a name would resolve once or box on every send, and `Down.Name` and `Unlink` by name would be lost |
