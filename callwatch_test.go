@@ -409,6 +409,45 @@ func TestCallLink(t *testing.T) {
 	})
 }
 
+// An exit whose reason is empty, of a child that returned an error with no
+// text before its spawner answered, still reaches the caller once the call
+// worked: a Down, or an Exited, with the empty reason.
+// Guards I21, I31.
+func TestAWatchedExitWithAnEmptyReason(t *testing.T) {
+	silent := func(*proc.Process[*testpb.Ping]) error { return errors.New("") }
+	for _, node := range []string{"a", "b"} {
+		for _, link := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s link %v", node, link), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := proctest.New(t, "a", "b")
+					w, got := watcher(t, c.Node("a"))
+					w.SetTrapExit(true)
+					to, spawns := spawner(t, c.Node(node), silent)
+					call := callMonitor
+					if link {
+						call = callLink
+					}
+					res := call(ctx(t), w, to)
+					s := within(t, spawns, "spawn")
+					eventually(t, "the child to exit", func() bool { _, ok := c.Node(node).Process(s.child); return !ok })
+					synctest.Wait() // its Down has reached the caller's node, and waits there
+					_ = s.m.Reply(&testpb.Pong{}, nil)
+					if r := within(t, res, "answer"); r.err != nil {
+						t.Fatal(r.err)
+					}
+					m := recv(t, got)
+					switch {
+					case link && (m.Exited == nil || m.Exited.PID != s.child || m.Exited.Reason != ""):
+						t.Fatalf("got %+v, want the Exited of %v", m, s.child)
+					case !link && (m.Down == nil || m.Down.PID != s.child || m.Down.Reason != ""):
+						t.Fatalf("got %+v, want the Down of %v", m, s.child)
+					}
+				})
+			})
+		}
+	}
+}
+
 // held hands over the calls it takes, unanswered.
 func held(t *testing.T, n *proc.Node) (proc.Addr[*testpb.Ping], <-chan proc.Msg[*testpb.Ping]) {
 	t.Helper()

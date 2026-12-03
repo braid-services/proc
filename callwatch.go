@@ -174,7 +174,7 @@ func (p *proc) settleWatch(ref Ref, ok bool) {
 		return
 	}
 	t := monitorTarget{pid: a.watched}
-	reason := ""
+	reason, fire := "", false // a reason may be empty: fire says one is due
 	switch {
 	case !ok || a.link && !t.pid.IsZero() && p.hasLink(t):
 		// The call failed, or p was linked to the process already: "a
@@ -186,9 +186,9 @@ func (p *proc) settleWatch(ref Ref, ok bool) {
 		}
 		return
 	case t.pid.IsZero():
-		t.pid, reason = PID{Node: a.node}, ReasonNoProc
+		t.pid, reason, fire = PID{Node: a.node}, ReasonNoProc, true
 	case a.down:
-		reason = a.reason
+		reason, fire = a.reason, true
 	case a.link:
 		if p.links == nil {
 			p.links = map[Ref]monitorTarget{}
@@ -202,7 +202,7 @@ func (p *proc) settleWatch(ref Ref, ok bool) {
 	}
 	p.mu.Unlock()
 	switch {
-	case reason == "":
+	case !fire:
 	case a.link:
 		p.exitSignal(t.pid, "", reason)
 	default:

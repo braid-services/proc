@@ -423,10 +423,11 @@ not exist, or cannot be reached.
 
 - **Enforced by:** `dropWatch` takes the monitor as it fires; `terminate`
   sends each watcher its `Down`; `deliverMonitor` answers noproc;
-  `nodeDown`/`proc.peerDown` fire noconnection
+  `nodeDown`/`proc.peerDown` fire noconnection; `settleWatch` delivers a
+  `Down` that came before its call's answer, whatever its reason
 - **Guards:** TestSpawnMonitorSeesInstantExit, TestMonitorReasons,
   TestCallMonitor, TestReplacedLinkDownsFirst, TestLinkToNothing,
-  FuzzScenario
+  FuzzScenario, TestAWatchedExitWithAnEmptyReason
 - **FuzzScenario:** a monitor fires at most once, for its target, and
   exactly once for a target that ended
 - **Model:** NoLostDown (`watches`): never lost while the session stays up;
@@ -438,7 +439,9 @@ not exist, or cannot be reached.
   TestCallLink, TestExitReportedBeforeItsConsequences. `nodeDown` fired no
   monitor: TestReplacedLinkDownsFirst, TestMonitorReasons,
   TestKillAndRestart and more. `deliverMonitor` answered no noproc:
-  TestMonitorReasons, TestLinkToNothing, FuzzScenario.
+  TestMonitorReasons, TestLinkToNothing, FuzzScenario. `settleWatch` took
+  a `Down` with an empty reason, from a process that returned an error with
+  no text, for none: TestAWatchedExitWithAnEmptyReason was written.
 
 ## I22 Nothing reaches a later incarnation's process
 
@@ -596,11 +599,11 @@ not exist, or cannot be reached: it ends the linker, or gives one that traps
 exits one `Exited`.
 
 - **Enforced by:** `dropWatch`, `deliverDown`, `exitSignal`,
-  `nodeDown`/`proc.peerDown`
+  `nodeDown`/`proc.peerDown`, `settleWatch`
 - **Guards:** TestLinkEndsTheLinker, TestTrapExit, TestSpawnLinks,
   TestCallLink, TestLinkAcrossNodes,
   TestGlobalWatchesNameTheGlobalOnNoConnection, FuzzScenario,
-  TestALinkThatFiredCanBePlacedAgain
+  TestALinkThatFiredCanBePlacedAgain, TestAWatchedExitWithAnEmptyReason
 - **FuzzScenario:** a link to a target that ended ends a process that does
   not trap exits, and gives one that does exactly one `Exited`
 - **Broken on purpose:** `deliverDown` neither ended a linker nor gave it an
@@ -609,7 +612,9 @@ exits one `Exited`.
   TestLinkAcrossNodes, TestGlobalWatchesNameTheGlobalOnNoConnection.
   `proc.peerDown` left a link that fired in place, so that linking the
   target again placed nothing: nothing failed;
-  TestALinkThatFiredCanBePlacedAgain was written.
+  TestALinkThatFiredCanBePlacedAgain was written. `settleWatch` took an
+  exit with an empty reason, that came before its call's answer, for none:
+  TestAWatchedExitWithAnEmptyReason was written.
 
 ## I32 Member hooks announce each change once
 
