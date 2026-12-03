@@ -88,8 +88,8 @@ func TestTrapExit(t *testing.T) {
 		target := spawnEcho(t, a)
 		p, ch := watcher(t, a)
 		p.SetTrapExit(true)
-		if !p.TrapExit() || !p.Parent().IsZero() {
-			t.Fatal("not trapping, or a parent for a process Node.Spawn started")
+		if !p.Parent().IsZero() {
+			t.Fatal("a parent for a process Node.Spawn started")
 		}
 		p.Link(target)
 		_ = target.Send(ctx(t), a, &testpb.Ping{N: -100})

@@ -41,13 +41,15 @@ func deadLetter(t *testing.T, events <-chan heard, reason string) {
 	}
 }
 
-// A peer admitted with Export reaches the exported names, by name or PID,
-// and nothing else: what it may not reach does not exist for it.
+// A peer whose Policy lets it send to, call and monitor the ledger, and do
+// nothing else, reaches the ledger by name or PID, and nothing else: what it
+// may not reach does not exist for it.
 // Guards I17.
-func TestExport(t *testing.T) {
+func TestAPolicyJudgesByName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		c := admitted(t, proc.Export("ledger"), recordOn("b", r))
+		ledgerOnly := func(op proc.Op, name string) bool { return name == "ledger" && op != proc.OpExit }
+		c := admitted(t, ledgerOnly, recordOn("b", r))
 		a, b := c.Node("a"), c.Node("b")
 		ledger := spawnEcho(t, b, proc.WithName("ledger"))
 		spawnEcho(t, b, proc.WithName("secret"))

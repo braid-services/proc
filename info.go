@@ -58,7 +58,6 @@ type ProcessInfo struct {
 	Monitors      int    // held by this process
 	Links         int    // process links held by this one: whose exits end it, or reach it as an Exited
 	Watchers      int    // processes monitoring or linked to this one
-	Wakeups       uint64 // Receive returns
 	TrapExit      bool   // see Process.SetTrapExit
 	// Busy is the time it has not spent waiting in Receive since it started,
 	// waits in Call included: its growth between two snapshots over the time
@@ -76,12 +75,11 @@ type ProcessInfo struct {
 type LinkState uint8
 
 const (
-	LinkConnecting LinkState = iota
-	LinkUp
+	LinkUp LinkState = iota + 1
 	LinkDown
 )
 
-var linkStates = [...]string{"connecting", "up", "down"}
+var linkStates = [...]string{"", "up", "down"}
 
 func (s LinkState) String() string { return enumName(linkStates[:], int(s), "LinkState") }
 

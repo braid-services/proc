@@ -88,22 +88,6 @@ func (o Op) String() string {
 // it should not block.
 type Policy func(op Op, name string) bool
 
-// Export is the Policy of a peer that may send to, call and monitor the
-// processes registered under names, by name or by PID, and nothing else: no
-// process without a name, and no exits. It suits a node of another
-// installation, which reaches the services this one offers it and is not
-// trusted to stop them.
-func Export(names ...string) Policy {
-	set := make(map[string]struct{}, len(names))
-	for _, n := range names {
-		set[n] = struct{}{}
-	}
-	return func(op Op, name string) bool {
-		_, ok := set[name]
-		return ok && op != OpExit
-	}
-}
-
 // opOf is the request an envelope of kind makes, or 0 for one a Policy does
 // not judge.
 func opOf(kind procv1.Kind) Op {

@@ -62,7 +62,7 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 		}
 		// OnExit runs once the process is gone and its name free.
 		events := r.listen()
-		if err := a.Exit(t.Context(), addr, proc.ReasonKilled); err != nil {
+		if err := a.Exit(t.Context(), addr, "killed"); err != nil {
 			t.Fatal(err)
 		}
 		for e := range events {
@@ -176,7 +176,7 @@ func TestProcessSendReplyAndMonitorVariants(t *testing.T) {
 				t.Errorf("got %+v", m.Down)
 			}
 			// Exit a remote process by name, from a process.
-			return p.Exit(proc.Name{Node: "b", Name: "echo"}, proc.ReasonKilled)
+			return p.Exit(proc.Name{Node: "b", Name: "echo"}, "killed")
 		})
 		if m := recv(t, ch); len(m.Metadata) != 0 || !proto.Equal(m.Body, &testpb.Ping{N: 1}) {
 			t.Fatalf("%+v", m)

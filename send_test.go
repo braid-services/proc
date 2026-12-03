@@ -216,7 +216,7 @@ func TestAddrForms(t *testing.T) {
 		}
 		// A value outside the enum, as a peer or a newer Inspector may send, is
 		// named by its number rather than a panic.
-		if s := proc.ProcessState(255).String() + proc.LinkState(9).String(); s != "ProcessState(255)LinkState(9)" {
+		if s := proc.ProcessState(255).String() + proc.LinkState(0).String() + proc.LinkState(9).String(); s != "ProcessState(255)LinkState(0)LinkState(9)" {
 			t.Fatal(s)
 		}
 		if proc.StateIdle.String() != "idle" || proc.StateExiting.String() != "exiting" || proc.LinkUp.String() != "up" {
@@ -326,30 +326,6 @@ func TestEncodeErrors(t *testing.T) {
 		go func() { _, _ = a.CallTo[*testpb.Pong](ctx(t), svc, &testpb.Ping{}) }()
 		if err := <-replyErr; err == nil || !strings.Contains(err.Error(), "encode") {
 			t.Fatalf("reply: %v", err)
-		}
-	})
-}
-
-func TestCopyLocal(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, CopyLocal: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = n.Stop(context.Background()) })
-		e, _ := n.Spawn(echo)
-		msg := &testpb.Ping{N: 1}
-		if err := n.SendTo(t.Context(), e, msg); err != nil {
-			t.Fatal(err)
-		}
-		msg.N = -100 // would crash the echo if the pointer were shared
-		req := &testpb.Ping{N: 1}
-		r, err := n.CallTo[*testpb.Pong](ctx(t), e, req)
-		if err != nil || r.N != 2 {
-			t.Fatalf("%v %v", r, err)
-		}
-		if _, ok := n.Process(e.PID()); !ok {
-			t.Fatal("echo crashed on a mutated message")
 		}
 	})
 }

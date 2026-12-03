@@ -314,7 +314,7 @@ func TestLinkBound(t *testing.T) {
 			n.down(from, to, 2, ReasonNormal, nil, false),
 			n.monitor(from, to, 3, l),
 			n.demonitor(from, to, 3),
-			n.exit(t.Context(), from, to, ReasonKilled),
+			n.exit(t.Context(), from, to, "killed"),
 		} {
 			if err != nil {
 				t.Fatal(err)

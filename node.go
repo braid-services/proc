@@ -145,9 +145,6 @@ type Config struct {
 	Logger *slog.Logger
 	// Hooks is the observability tap; nil means none.
 	Hooks Hooks
-	// CopyLocal clones every locally delivered message, so a sender can keep
-	// mutating what it sent. Off by default: the pointer is shared.
-	CopyLocal bool
 	// DialTimeout bounds a dial: resolving the peer, connecting, and the
 	// handshake. A send that waits for a dial waits at most this long, as
 	// long as the Resolver and any interceptors in DialOptions honour their
@@ -521,14 +518,6 @@ func (n *Node) Members() []Member {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return slices.SortedFunc(maps.Values(n.members), func(a, b Member) int { return cmp.Compare(a.Name, b.Name) })
-}
-
-// Member returns the member named name, as Members has it.
-func (n *Node) Member(name string) (Member, bool) {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	m, ok := n.members[name]
-	return m, ok
 }
 
 // memberEvent drops the links to a peer that left, or that came back as a
@@ -943,9 +932,6 @@ func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body p
 		sender.sent.Add(1)
 	}
 	if pid.Node == n.id.Name {
-		if n.cfg.CopyLocal {
-			body = proto.Clone(body)
-		}
 		n.deliver(pid, name, item{from: from, body: body, md: md}, nil)
 		return nil
 	}
@@ -1002,9 +988,6 @@ func (n *Node) callRef(watch uint64) uint64 {
 // cannot queue. No one else can, so nothing needs to find the call by its
 // ref, and the caller waits on nothing else but its ctx.
 func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata, watch uint64) callResult {
-	if n.cfg.CopyLocal {
-		req = proto.Clone(req)
-	}
 	ch := make(chan callResult, 1)
 	it := item{from: from, body: req, md: md, ref: n.callRef(watch), watch: watch != 0}
 	if d, ok := ctx.Deadline(); ok {

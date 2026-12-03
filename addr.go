@@ -160,7 +160,9 @@ var errWatchFromNode = errors.New("proc: only a process can monitor or link: cal
 // has no link to yet, and while dials to the peer are failing it does not
 // wait at all (see Config.DialBackoff). Sending to a process that does not
 // exist is not an error (it is a dead letter); an error means m could not be
-// encoded, the node could not be reached, or ctx ended first.
+// encoded, the node could not be reached, or ctx ended first. A process of
+// this node gets m itself, not a copy, as a callee gets a Call's req: a
+// sender that changes m once sent clones it first.
 func (a Addr[M]) Send(ctx context.Context, from Caller, m M) error {
 	o := from.origin(ctx)
 	return o.n.send(ctx, o.from, o.p, a.dest(), m, o.md)

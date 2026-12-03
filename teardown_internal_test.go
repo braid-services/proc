@@ -258,7 +258,7 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 		n.mu.Lock()
 		n.backoff["b"] = &redial{at: time.Now().Add(time.Hour), err: errors.New("unreachable")}
 		n.mu.Unlock()
-		if err := n.Exit(t.Context(), addr.PID(), ReasonKilled); err != nil {
+		if err := n.Exit(t.Context(), addr.PID(), "killed"); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

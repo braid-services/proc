@@ -236,8 +236,8 @@ func TestFenceHoldsWhenTheNewestIsGone(t *testing.T) {
 		// Reported up again, b#1 is not listed: nothing could reach it.
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 1}, Up: true}
 		flush(m)
-		if mb, ok := a.Member("b"); ok {
-			t.Fatalf("listed %v", mb)
+		if ms := a.Members(); slices.ContainsFunc(ms, func(m proc.Member) bool { return m.Name == "b" }) {
+			t.Fatalf("listed %v", ms)
 		}
 	})
 }

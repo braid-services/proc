@@ -696,9 +696,6 @@ func (p *proc) linkTo(t monitorTarget) (Ref, bool) {
 // Process.Exit or Node.Exit, is never trapped.
 func (p *proc) SetTrapExit(trap bool) { p.trapExit.Store(trap) }
 
-// TrapExit reports whether p traps exits.
-func (p *proc) TrapExit() bool { return p.trapExit.Load() }
-
 // Parent returns the process that spawned p with Process.Spawn or
 // SpawnMonitor, or the zero PID.
 func (p *proc) Parent() PID { return p.parent }
@@ -1136,7 +1133,6 @@ func (p *proc) info() ProcessInfo {
 		Links:         links,
 		Watchers:      watchers,
 		TrapExit:      p.trapExit.Load(),
-		Wakeups:       p.received.Load(), // the same count as Received
 	}
 	info.Busy, info.BusyFor, _ = p.busyTimes()
 	if t := p.lastMsg.Load(); t != nil {

@@ -103,7 +103,6 @@ const (
 	ReasonNoProc       = "noproc"
 	ReasonNoConnection = "noconnection"
 	ReasonShutdown     = "shutdown"
-	ReasonKilled       = "killed"
 	ReasonGoexit       = "goexit" // the process's function called runtime.Goexit
 	ReasonType         = "type"
 	ReasonDenied       = "denied"       // a dead letter a peer's Policy refused
@@ -117,7 +116,6 @@ var (
 	ErrMailboxFull  = errors.New("proc: mailbox full")      // see WithMailboxLimit
 	ErrTooLarge     = errors.New("proc: message too large") // see Config.MaxMessageSize
 	ErrNameTaken    = errors.New("proc: name already registered")
-	ErrNotLocal     = errors.New("proc: pid does not belong to this node")
 	ErrNodeStopped  = errors.New("proc: node stopped")
 	ErrNotCall      = errors.New("proc: message is not a call")
 	ErrType         = errors.New("proc: process does not accept this message type")

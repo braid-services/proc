@@ -31,7 +31,7 @@ func TestMonitorReasons(t *testing.T) {
 		{"error", func(w watching, e proc.Addr[*testpb.Ping]) { _ = e.Send(w.Context(), w, &testpb.Ping{N: -100}) }, "boom"},
 		{"panic", func(w watching, e proc.Addr[*testpb.Ping]) { _ = e.Send(w.Context(), w, &testpb.Ping{N: -200}) }, "panic: kaboom"},
 		{"goexit", func(w watching, e proc.Addr[*testpb.Ping]) { _ = e.Send(w.Context(), w, &testpb.Ping{N: -300}) }, "goexit"},
-		{"exit", func(w watching, e proc.Addr[*testpb.Ping]) { _ = w.Exit(e, proc.ReasonKilled) }, proc.ReasonKilled},
+		{"exit", func(w watching, e proc.Addr[*testpb.Ping]) { _ = w.Exit(e, "killed") }, "killed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,7 +302,7 @@ func TestSpawnMonitorRacesParentExit(t *testing.T) {
 				}
 				kids <- ps
 			}()
-			_ = a.Exit(t.Context(), pa, proc.ReasonKilled)
+			_ = a.Exit(t.Context(), pa, "killed")
 			ps := <-kids
 			recv(t, downs)
 			deadline := time.Now().Add(2 * time.Second)
@@ -317,7 +317,7 @@ func TestSpawnMonitorRacesParentExit(t *testing.T) {
 					}
 					time.Sleep(time.Millisecond)
 				}
-				_ = a.Exit(t.Context(), k, proc.ReasonKilled)
+				_ = a.Exit(t.Context(), k, "killed")
 			}
 		}
 	}()

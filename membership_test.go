@@ -247,15 +247,9 @@ func TestMembers(t *testing.T) {
 		up("x", 6, "2")
 		down("x", 5) // not the one kept
 		check("a#" + fmt.Sprint(a.ID().Incarnation) + "map[version:2] x#6map[version:2]")
-		if mb, ok := a.Member("x"); !ok || mb.Metadata["version"] != "2" {
-			t.Fatalf("Member(x): %+v, %v", mb, ok)
-		}
 		down("x", 0) // whichever
 		up("y", 0, "3")
 		check("a#" + fmt.Sprint(a.ID().Incarnation) + "map[version:2] y#0map[version:3]")
-		if _, ok := a.Member("x"); ok {
-			t.Fatal("x is still a member")
-		}
 		// One whose text could not be a node's own is left out, never listed
 		// with it changed.
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "q\xff"}}

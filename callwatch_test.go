@@ -207,7 +207,7 @@ func TestCallMonitor(t *testing.T) {
 					n, w, got, to, spawns := setup(t, echo)
 					res := callMonitor(ctx(t), w, to)
 					s := within(t, spawns, "spawn")
-					_ = w.Exit(to, proc.ReasonKilled)
+					_ = w.Exit(to, "killed")
 					if r := within(t, res, "answer"); !errors.Is(r.err, proc.ErrNoProc) {
 						t.Fatal(r.err)
 					}
@@ -249,7 +249,7 @@ func TestCallMonitorNeedsAProcess(t *testing.T) {
 			t.Fatal("a node links")
 		}
 		w, _ := watcher(t, a)
-		_ = a.Exit(ctx(t), w.PID(), proc.ReasonKilled)
+		_ = a.Exit(ctx(t), w.PID(), "killed")
 		eventually(t, "the process to exit", func() bool { _, ok := a.Process(w.PID()); return !ok })
 		if _, _, err := to.CallMonitor[*testpb.Pong](ctx(t), w, &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatal(err)
@@ -268,7 +268,7 @@ func TestCallMonitorOfAnExitedCaller(t *testing.T) {
 		to, spawns := spawner(t, c.Node("b"), echo)
 		res := callMonitor(context.WithoutCancel(ctx(t)), w, to)
 		s := within(t, spawns, "spawn")
-		_ = c.Node("a").Exit(ctx(t), w.PID(), proc.ReasonKilled)
+		_ = c.Node("a").Exit(ctx(t), w.PID(), "killed")
 		eventually(t, "the caller to exit", func() bool { _, ok := c.Node("a").Process(w.PID()); return !ok })
 		_ = s.m.Reply(&testpb.Pong{}, nil)
 		if r := within(t, res, "answer"); r.err != nil {

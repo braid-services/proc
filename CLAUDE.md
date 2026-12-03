@@ -23,7 +23,7 @@ The package: `node.go` (`Config`, `Node`, `NewNode`, `Start`, `Stop`,
 (`Process`, `Msg`, spawn options, mailbox, monitors and links), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
 `Name`, `Ref`, `Down`, the error types, the package doc), `queue.go` (the
-mailbox and link queue), `admit.go` (`Policy`, `Export`), `names.go` (global
+mailbox and link queue), `admit.go` (`Policy`, `AdmitTLS`), `names.go` (global
 names), `hooks.go`, `info.go` (the inspection types, the pprof
 label keys). `proctest` runs clusters over bufconn; `internal/testpb` holds the
 tests' messages; `proto/braid/proc/v1` is the wire.
@@ -211,7 +211,7 @@ send is checked by the compiler; the untyped process is
 `Process[proto.Message]`, one implementation. Types do not cross the wire:
 the receiving node checks `decoded.(M)`, and a mismatch is a dead letter
 with reason `type`, never a panic in the process. Local sends pass the
-pointer (`Config.CopyLocal` clones).
+pointer: a sender that changes what it sent clones it first.
 
 **Delivery is at-most-once, and errors say what is safe.** A failed dial
 backs off (`DialBackoff`, a half-open breaker: one send redials while the

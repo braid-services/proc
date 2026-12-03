@@ -162,7 +162,7 @@ func TestAdmitTLSMatchesExactly(t *testing.T) {
 }
 
 func TestAdmitTLSWithoutAVerifiedCertificate(t *testing.T) {
-	admit := proc.AdmitTLS(proc.Export("x"))
+	admit := proc.AdmitTLS(nil)
 	peerB := proc.NodeID{Name: "b"}
 	if _, err := admit(t.Context(), peerB); err == nil {
 		t.Fatal("admitted with no peer")
