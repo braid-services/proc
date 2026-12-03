@@ -145,11 +145,12 @@ func (p *proc) awaitWatch(ref Ref, node string, link bool) bool {
 }
 
 // noteWatched records that the answer to p's call under ref names watched,
-// the process the callee placed the watch on.
+// the process the callee placed the watch on: only a process of the node
+// the call went to.
 func (p *proc) noteWatched(ref Ref, watched PID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if a := p.awaiting[ref]; a != nil {
+	if a := p.awaiting[ref]; a != nil && a.node == watched.Node {
 		a.watched = watched
 	}
 }

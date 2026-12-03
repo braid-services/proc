@@ -565,7 +565,8 @@ sequenceDiagram
 
 A call is answered once, with the answer to its own request or an error
 (I30): its ref keys the caller's pending call and the callee's open calls,
-and whichever answer takes it first is the only one.
+and whichever answer takes it first is the only one; a reply from a peer
+the call did not go to takes nothing.
 
 ### A peer going down
 
@@ -998,7 +999,7 @@ a link and, when it admits one, returns what the peer may ask over it
 | **One decision per link.** The `Policy` is kept on the inbound link and judges every request the peer sends on it; a nil one lets everything through. It runs on the goroutine that reads the link, so it should not block | Whether a peer may link and what it may do come from the same evidence, so they are one decision; two hooks would read the certificate twice and could disagree |
 | **By the name of the process.** A request by name is judged by that name, one by PID by the name the process was spawned with, "" if none | A name is what a node offers others; a PID is not a capability, since incarnations and IDs can be guessed |
 | **Refused is not there.** A refused call fails with `ErrNoProc`, a monitor or a link gets `Down{noproc}`, a message or an exit is dropped; this node counts a dead letter with reason `denied` | The peer learns nothing of what it may not reach, and nothing on the wire is added for it |
-| **Answers always pass.** Replies and `Down`s answer what this node asked, a demonitor takes back what the peer placed; none is judged | A process here can call and monitor any process of the peer, whatever the peer may reach here |
+| **Answers always pass, from whom they answer.** Replies and `Down`s answer what this node asked, a demonitor takes back what the peer placed; none is judged. A reply answers only a call that went to the peer it came from, and a `Down` ends only a watch of one of its processes | A process here can call and monitor any process of the peer, whatever the peer may reach here; and one admitted peer must not answer for another, its refs known or guessed |
 | **Only the links.** Another service on the same server, an Inspector say, is guarded by the server's interceptors | It is another service on the port, not a peer's link |
 
 The usual `Policy` is a few lines: for a node of another installation, the

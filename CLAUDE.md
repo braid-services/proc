@@ -251,7 +251,9 @@ which the peer sees as `PermissionDenied`, or returns the `Policy` that
 judges the sends, calls, monitors (a link travels as one) and exits on it, by
 process name. What a `Policy` refuses is answered as for a process that does
 not exist: `ErrNoProc`, `Down{noproc}`, or dropped. Answers (replies,
-`Down`s, demonitors) are never judged.
+`Down`s, demonitors) are never judged, but count only from the peer they
+answer: a reply only for a call that went to it (`deliverReply`), a `Down`
+only for a watch of its process (`dropWatch`).
 
 ## Invariants that are easy to break
 

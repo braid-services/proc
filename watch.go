@@ -205,22 +205,25 @@ func (p *proc) removeWatcher(ref Ref) {
 	p.mu.Unlock()
 }
 
-// dropWatch removes the monitor or link ref: link says which it was. The
-// Down of a watch that waits for its call's answer waits with it, with
-// reason, and ok is false.
-func (p *proc) dropWatch(ref Ref, reason string) (t monitorTarget, link, ok bool) {
+// dropWatch removes the monitor or link ref, for a Down from a process of
+// node: link says which it was. Only a watch of a process of node is its to
+// end. The Down of a watch that waits for its call's answer waits with it,
+// with reason, and ok is false.
+func (p *proc) dropWatch(ref Ref, node, reason string) (t monitorTarget, link, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if a := p.awaiting[ref]; a != nil && !a.down {
+	if a := p.awaiting[ref]; a != nil && a.node == node && !a.down {
 		a.down, a.reason = true, reason
 	}
-	if t, ok = p.monitors[ref]; ok {
+	if t, ok = p.monitors[ref]; ok && t.pid.Node == node {
 		delete(p.monitors, ref)
 		return t, false, true
 	}
-	t, ok = p.links[ref]
-	delete(p.links, ref)
-	return t, true, ok
+	if t, ok = p.links[ref]; ok && t.pid.Node == node {
+		delete(p.links, ref)
+		return t, true, true
+	}
+	return monitorTarget{}, false, false
 }
 
 // exitSignal delivers the exit of a process p is linked to: an Exited message
@@ -333,8 +336,8 @@ func (n *Node) deliverDown(from, to PID, ref uint64, reason string) {
 		return
 	}
 	r := Ref{Node: n.id.Name, ID: ref}
-	switch t, link, ok := p.dropWatch(r, reason); {
-	case !ok: // demonitored or unlinked meanwhile
+	switch t, link, ok := p.dropWatch(r, from.Node, reason); {
+	case !ok: // demonitored or unlinked meanwhile, or not from's to end
 	case link:
 		p.exitSignal(from, cmp.Or(t.name, t.global), reason)
 	default:

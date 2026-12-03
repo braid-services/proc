@@ -373,18 +373,22 @@ Replies, `Down`s, `Exited`s, monitors and exits are never refused by
 
 Admission is one decision per link: `Admit` refuses the link or returns the
 `Policy` for it; what the `Policy` refuses is answered as for a process that
-does not exist; answers (replies, `Down`s, demonitors) are never judged.
+does not exist; answers (replies, `Down`s, demonitors) are never judged,
+and count only from the peer they answer.
 
-- **Enforced by:** `serveLink` (`cfg.Admit`), `dispatch` (`opOf`, `admits`)
+- **Enforced by:** `serveLink` (`cfg.Admit`), `dispatch` (`opOf`, `admits`);
+  `deliverReply`, `dropWatch` (an answer from the peer asked)
 - **Guards:** TestPolicyLetsAnswersThrough, TestAdmitRefuses, TestAdmitTLS,
   TestPolicySeesOps, TestAPolicyJudgesByName,
-  TestWhatAPolicyRefusesIsNoProcess
+  TestWhatAPolicyRefusesIsNoProcess, TestAnAnswerCountsOnlyFromItsPeer
 - **Broken on purpose:** `opOf` judged replies, `Down`s and demonitors:
   TestPolicyLetsAnswersThrough. `serveLink` ignored `Admit`'s error:
   TestAdmitRefuses, TestAdmitTLS. `dispatch` ignored the `Policy`:
   TestPolicySeesOps, TestAPolicyJudgesByName. A refused call, or monitor,
   went unanswered: TestAPolicyJudgesByName only;
-  TestWhatAPolicyRefusesIsNoProcess was written.
+  TestWhatAPolicyRefusesIsNoProcess was written. `dispatch` took a reply,
+  and `dropWatch` a `Down`, from whichever peer sent it:
+  TestAnAnswerCountsOnlyFromItsPeer was written.
 
 ## I18 A peer's bytes never panic or stall a node
 
@@ -446,13 +450,15 @@ field on an envelope goes through one of these.
 A monitor fires at most once, and exactly once for a target that ended, does
 not exist, or cannot be reached.
 
-- **Enforced by:** `dropWatch` takes the monitor as it fires; `terminate`
+- **Enforced by:** `dropWatch` takes the monitor as it fires, for a `Down`
+  from its target's node only; `terminate`
   sends each watcher its `Down`; `deliverMonitor` answers noproc;
   `nodeDown`/`proc.peerDown` fire noconnection; `settleWatch` delivers a
   `Down` that came before its call's answer, whatever its reason
 - **Guards:** TestSpawnMonitorSeesInstantExit, TestMonitorReasons,
   TestCallMonitor, TestReplacedLinkDownsFirst, TestLinkToNothing,
-  FuzzScenario, TestAWatchedExitWithAnEmptyReason
+  FuzzScenario, TestAWatchedExitWithAnEmptyReason,
+  TestAnAnswerCountsOnlyFromItsPeer
 - **FuzzScenario:** a monitor fires at most once, for its target, and
   exactly once for a target that ended
 - **Model:** NoLostDown (`watches`): never lost while the session stays up;
@@ -467,6 +473,8 @@ not exist, or cannot be reached.
   TestMonitorReasons, TestLinkToNothing, FuzzScenario. `settleWatch` took
   a `Down` with an empty reason, from a process that returned an error with
   no text, for none: TestAWatchedExitWithAnEmptyReason was written.
+  `dropWatch` ended a monitor on a `Down` from any peer:
+  TestAnAnswerCountsOnlyFromItsPeer was written.
 
 ## I22 Nothing reaches a later incarnation's process
 
@@ -603,14 +611,16 @@ A process runs once it is spawned, even if a hook panics (S4).
 
 A call is answered once, with the answer to its own request or an error.
 
-- **Enforced by:** a call's ref keys `pending` (`takePending`) and the
+- **Enforced by:** a call's ref keys `pending` (`takePending`; a reply
+  takes only a call that went to its peer, `deliverReply`) and the
   callee's open calls (taken once by `Reply`, `terminate`,
   `failLocalCalls`; a `Reply` that finds its call taken answers nothing);
   `answer` never blocks; a reply to an earlier incarnation's call is
   dropped
 - **Guards:** TestReplyToAnEarlierIncarnationIsDropped,
   TestDispatchMalformed, TestLostEnvelopes, TestSecondLocalAnswerIsDropped,
-  TestRemoteByPIDAndName, TestASecondReplyIsDropped
+  TestRemoteByPIDAndName, TestASecondReplyIsDropped,
+  TestAnAnswerCountsOnlyFromItsPeer
 - **FuzzScenario:** a call returns the answer to its own request, or an
   error
 - **Model:** NoLostCall (`calls`): never lost while the session stays up;
@@ -623,7 +633,8 @@ A call is answered once, with the answer to its own request or an error.
   blocked on a second answer: TestSecondLocalAnswerIsDropped. `Reply`
   answered a call it found taken: a peer's caller got the second of two
   Replies when the first, which took the call, was slower to send;
-  TestASecondReplyIsDropped was written.
+  TestASecondReplyIsDropped was written. `dispatch` took a reply from any
+  peer: TestAnAnswerCountsOnlyFromItsPeer was written.
 
 ## I31 A link fires once, when it is due
 
@@ -636,7 +647,8 @@ exits one `Exited`.
 - **Guards:** TestLinkEndsTheLinker, TestTrapExit, TestSpawnLinks,
   TestCallLink, TestLinkAcrossNodes,
   TestGlobalWatchesNameTheGlobalOnNoConnection, FuzzScenario,
-  TestALinkThatFiredCanBePlacedAgain, TestAWatchedExitWithAnEmptyReason
+  TestALinkThatFiredCanBePlacedAgain, TestAWatchedExitWithAnEmptyReason,
+  TestAnAnswerCountsOnlyFromItsPeer
 - **FuzzScenario:** a link to a target that ended ends a process that does
   not trap exits, and gives one that does exactly one `Exited`
 - **Broken on purpose:** `deliverDown` neither ended a linker nor gave it an
@@ -647,7 +659,8 @@ exits one `Exited`.
   target again placed nothing: nothing failed;
   TestALinkThatFiredCanBePlacedAgain was written. `settleWatch` took an
   exit with an empty reason, that came before its call's answer, for none:
-  TestAWatchedExitWithAnEmptyReason was written.
+  TestAWatchedExitWithAnEmptyReason was written. `dropWatch` ended a link
+  on a `Down` from any peer: TestAnAnswerCountsOnlyFromItsPeer.
 
 ## I32 Member hooks announce each change once
 

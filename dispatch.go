@@ -111,6 +111,7 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 			// whose refs this one reuses: its caller is gone.
 			return
 		}
+		// Noted even if the caller gave up, so that it takes the watch back.
 		if id := env.GetWatchedId(); id != 0 {
 			n.noteWatched(to, ref, PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: id})
 		}
@@ -118,11 +119,11 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 		if env.GetBodyType() != "" {
 			var err error
 			if body, err = decodeBody(env); err != nil {
-				n.deliverReply(ref, nil, procv1.Status_STATUS_TYPE, "")
+				n.deliverReply(peer, ref, nil, procv1.Status_STATUS_TYPE, "")
 				return
 			}
 		}
-		n.deliverReply(ref, body, env.GetStatus(), env.GetReason())
+		n.deliverReply(peer, ref, body, env.GetStatus(), env.GetReason())
 	case procv1.Kind_KIND_MONITOR:
 		n.deliverMonitor(from, to, name, ref, via)
 	case procv1.Kind_KIND_DEMONITOR:

@@ -29,6 +29,20 @@ func (n *Node) takePending(ref uint64) *pendingCall {
 	return pc
 }
 
+// deliverReply answers a call this node made to peer: only a call that
+// went to peer is its to answer, and one whose caller gave up is no one's.
+func (n *Node) deliverReply(peer string, ref uint64, body proto.Message, status procv1.Status, errText string) {
+	n.pendingMu.Lock()
+	pc := n.pending[ref]
+	if pc == nil || pc.node != peer {
+		n.pendingMu.Unlock()
+		return
+	}
+	delete(n.pending, ref)
+	n.pendingMu.Unlock()
+	pc.ch <- outcome(body, status, errText)
+}
+
 type callResult struct {
 	body proto.Message
 	err  error
@@ -268,13 +282,6 @@ func answer(ch chan<- callResult, r callResult) {
 	select {
 	case ch <- r:
 	default:
-	}
-}
-
-// deliverReply answers a call this node made to a peer.
-func (n *Node) deliverReply(ref uint64, body proto.Message, status procv1.Status, errText string) {
-	if pc := n.takePending(ref); pc != nil { // or the caller gave up
-		pc.ch <- outcome(body, status, errText)
 	}
 }
 
