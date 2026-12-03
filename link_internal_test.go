@@ -112,6 +112,7 @@ func TestCloseSendWaitsForWhatCameDuringTheLastWrite(t *testing.T) {
 // A frame handed to the stream keeps its envelopes after Send returns, as
 // gRPC requires of a message it may read later: the writer's next batch
 // does not reuse its slice.
+// Guards I33.
 func TestAWrittenFrameKeepsItsEnvelopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := queuedLink(t, newTestNode(t, "a"), NodeID{Name: "b", Incarnation: 1})

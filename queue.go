@@ -202,7 +202,9 @@ func (q *queue[T]) oldestStamp() int64 {
 func (q *queue[T]) drain() []T {
 	q.mu.Lock()
 	batch := q.in
-	q.in = make([]T, 0, len(batch))
+	if len(batch) > 0 {
+		q.in = make([]T, 0, len(batch))
+	}
 	q.popped.Store(q.popped.Load() + int64(len(batch)))
 	q.mu.Unlock()
 	return batch

@@ -49,6 +49,7 @@ test named was written then, and fails with the edit.
 - [I30](#i30-a-call-is-answered-once-with-its-own-answer): A call is answered once, with its own answer
 - [I31](#i31-a-link-fires-once-when-it-is-due): A link fires once, when it is due
 - [I32](#i32-member-hooks-announce-each-change-once): Member hooks announce each change once
+- [I33](#i33-a-frame-handed-to-grpc-is-not-changed-after): A frame handed to gRPC is not changed after
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -631,6 +632,17 @@ it; an event that changes nothing announces nothing.
 - **Guards:** TestMemberHooks
 - **Broken on purpose:** `recordMember` reported a member reported again as
   it was as a change: TestMemberHooks.
+
+## I33 A frame handed to gRPC is not changed after
+
+A frame the writer hands gRPC, and the envelopes it holds, stay as they
+were written: gRPC may read a message after `Send` returns.
+
+- **Enforced by:** `drain` hands each batch to the writer, never to be
+  reused; `putBack` copies what it puts back
+- **Guards:** TestAWrittenFrameKeepsItsEnvelopes
+- **Broken on purpose:** `drain` reused its buffer, cleared and refilled by
+  the next batch: TestAWrittenFrameKeepsItsEnvelopes was written.
 
 ## What this map leaves open
 
