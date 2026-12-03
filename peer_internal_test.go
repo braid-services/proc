@@ -595,39 +595,6 @@ func TestStopFlushesEveryLinkAtOnce(t *testing.T) {
 	})
 }
 
-type recordingRegistrar struct{ withdrawCtxErr chan error }
-
-func (r recordingRegistrar) Register(context.Context, Member) (func(context.Context) error, error) {
-	return func(ctx context.Context) error { r.withdrawCtxErr <- ctx.Err(); return nil }, nil
-}
-
-// Stop's withdraw runs with time of its own when the flush used Stop's ctx
-// up: a peer that never ends its stream must not leave the node published.
-func TestStopWithdrawsAfterALongFlush(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := recordingRegistrar{withdrawCtxErr: make(chan error, 1)}
-		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Registrar: r})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := n.Start(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		l := testOutLink(t, n, NodeID{Name: "b"})
-		l.stream = &fakeClientStream{}
-		n.mu.Lock()
-		n.out["b"] = l // its peer never ends the stream
-		n.mu.Unlock()
-		go l.writeLoop()
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		defer cancel()
-		_ = n.Stop(ctx)
-		if err := <-r.withdrawCtxErr; err != nil {
-			t.Fatalf("withdraw ran with a ctx already done: %v", err)
-		}
-	})
-}
-
 // A peer name that cannot travel enters no link, and a dial error's text
 // is kept as text that can.
 // Guards I20.

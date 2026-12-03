@@ -28,14 +28,6 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "\xff", Resolver: proc.StaticResolver{}}); err == nil {
 			t.Fatal("a name that is not UTF-8")
 		}
-		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Advertise: "\xff"}); err == nil {
-			t.Fatal("an address that is not UTF-8")
-		}
-		for _, md := range []map[string]string{{"\xff": "v"}, {"k": "\xff"}, {"k": strings.Repeat("v", 16<<10+1)}} {
-			if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Metadata: md}); err == nil {
-				t.Fatalf("metadata %q", md)
-			}
-		}
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, MaxMessageSize: 1 << 10}); err == nil {
 			t.Fatal("MaxMessageSize below the least taken")
 		}

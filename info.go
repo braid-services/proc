@@ -123,8 +123,6 @@ type LinkInfo struct {
 // NodeInfo is a snapshot of the node.
 type NodeInfo struct {
 	ID          NodeID
-	Advertise   string
-	Metadata    map[string]string // Config.Metadata
 	StartedAt   time.Time
 	Processes   int
 	Spawned     uint64

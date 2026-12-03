@@ -33,19 +33,8 @@ type Resolver interface {
 type Member struct {
 	Name        string
 	Incarnation uint64
-	Addr        string            // where peers dial it: its Config.Advertise
-	Metadata    map[string]string // its Config.Metadata; not to be modified
-}
-
-// Registrar publishes a node to the cluster, so that peers resolve it and
-// Membership reports it.
-type Registrar interface {
-	// Register returns once self is published, and keeps it published
-	// until withdraw is called. Start calls Register; Stop calls withdraw
-	// last, after the node's processes have exited and their Down notices
-	// have reached its peers. An error must leave self unpublished: Start
-	// may call Register again.
-	Register(ctx context.Context, self Member) (withdraw func(context.Context) error, err error)
+	Addr        string            // as the Membership reports it; links are dialed through Config.Resolver
+	Metadata    map[string]string // what it says of itself, its version or zone say; not to be modified
 }
 
 // Membership is the cluster's authoritative view of which nodes are alive.
@@ -53,8 +42,11 @@ type Registrar interface {
 // allows and not at all behind a half-open connection; Membership (an etcd
 // lease expiring, say) settles it.
 type Membership interface {
-	// Watch reports members joining and leaving until ctx is done, then
-	// closes the channel, which Stop waits for.
+	// Watch reports members joining and leaving on a channel of its own,
+	// not nil, until ctx is done, then closes it. Stop waits for that, for
+	// the watch of the Start that succeeded; a watch a failed Start gave up
+	// is read, its events dropped, until it closes, and the next Start
+	// calls Watch again meanwhile.
 	Watch(ctx context.Context) (<-chan MemberEvent, error)
 }
 
@@ -101,10 +93,6 @@ func (s StaticResolver) Resolve(_ context.Context, node string) (string, error) 
 type Config struct {
 	// Name is the node's logical name; peers address it by this.
 	Name string
-	// Advertise is the address peers dial to reach this node's gRPC server.
-	// It is only informational to the core (NodeInfo, Hello); a Registrar
-	// publishes it.
-	Advertise string
 	// Incarnation distinguishes this start of the node from earlier ones,
 	// and must grow with each start: a peer that has seen an incarnation of
 	// the node refuses links from older ones, so that an instance that was
@@ -123,18 +111,9 @@ type Config struct {
 	Incarnation uint64
 	// Resolver maps peer names to addresses.
 	Resolver Resolver
-	// Registrar, if set, publishes the node on Start and withdraws it on Stop.
-	Registrar Registrar
 	// Names, if set, looks up the installation's global names, which Global
 	// targets resolve through.
 	Names Names
-	// Metadata describes this start of the node to the cluster: the
-	// application's version, its zone, whatever placement or a rolling
-	// deploy decides by. proc reads none of it. It is published with the
-	// node's Member through the Registrar, so peers find it in their
-	// Membership (Node.Members), and NodeInfo and the Inspector show it. It
-	// is fixed for the node's life, so a change is a new start.
-	Metadata map[string]string
 	// Membership, if set, is watched from Start: a peer that leaves the
 	// cluster, or comes back as a newer incarnation, has its links dropped,
 	// which fires Down{noconnection} for monitors across them and fails
@@ -233,11 +212,10 @@ type Node struct {
 	cancel context.CancelFunc
 	dialWG sync.WaitGroup // finishDial goroutines; Stop waits for them
 
-	nextID   atomic.Uint64
-	nextRef  atomic.Uint64
-	started  atomic.Int64                // unix nanos, 0 before Start succeeds
-	startMu  sync.Mutex                  // one Start at a time
-	withdraw func(context.Context) error // from Registrar; guarded by mu
+	nextID  atomic.Uint64
+	nextRef atomic.Uint64
+	started atomic.Int64 // unix nanos, 0 before Start succeeds
+	startMu sync.Mutex   // one Start at a time
 
 	// pending is the calls waiting for an answer from a peer. pendingMu
 	// guards it, and nothing is locked while pendingMu is held: every such
@@ -342,19 +320,12 @@ func NewNode(cfg Config) (*Node, error) {
 	if cfg.Admit == nil {
 		return nil, errors.New("proc: Config.Admit is required: AdmitTLS admits peers whose certificates name them, AdmitAll every peer")
 	}
-	if !validName(cfg.Advertise) {
-		return nil, errors.New("proc: Config.Advertise must be valid UTF-8 and at most 16 KiB")
-	}
-	if !validMetadata(cfg.Metadata) {
-		return nil, errors.New("proc: Config.Metadata must be valid UTF-8, each key and value at most 16 KiB")
-	}
 	if cfg.MaxMessageSize != 0 && cfg.MaxMessageSize < minMessageSize {
 		return nil, fmt.Errorf("proc: Config.MaxMessageSize is %d, less than %d", cfg.MaxMessageSize, minMessageSize)
 	}
 	if cfg.Incarnation == 0 {
 		cfg.Incarnation = nextIncarnation()
 	}
-	cfg.Metadata = maps.Clone(cfg.Metadata)
 	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	cfg.DialTimeout = cmp.Or(cfg.DialTimeout, 5*time.Second)
 	cfg.DialBackoff = cmp.Or(cfg.DialBackoff, 5*time.Second)
@@ -417,12 +388,11 @@ func (n *Node) ID() NodeID { return n.id }
 // from outside any process.
 func (n *Node) PID() PID { return PID{Node: n.id.Name, Incarnation: n.id.Incarnation} }
 
-// Start watches Membership and publishes the node with its Registrar, when
-// configured. Processes may be spawned before Start and run immediately;
-// Start only makes the node known. ctx bounds it. A call after one that
-// succeeded does nothing; after one that failed, Start tries again, once
-// the Membership's watch of the failed one has ended; concurrent calls
-// wait for the one in progress; after Stop began, Start fails with
+// Start watches Config.Membership, when it is set, and records when the
+// node started (NodeInfo.StartedAt). Processes may be spawned before Start
+// and run at once. ctx bounds it. A call after one that succeeded does
+// nothing, and one after one that failed tries again; concurrent calls wait
+// for the one in progress; after Stop began, Start fails with
 // ErrNodeStopped.
 func (n *Node) Start(ctx context.Context) error {
 	n.startMu.Lock()
@@ -431,75 +401,45 @@ func (n *Node) Start(ctx context.Context) error {
 		return nil
 	}
 	n.mu.Lock()
-	stopping, previous := n.stopping, n.watched
+	stopping := n.stopping
 	n.mu.Unlock()
 	if stopping {
 		return ErrNodeStopped
 	}
-	if previous != nil {
-		// A Start that failed with its ctx done left its watch to end on the
-		// Membership's time: no event of it lands on this one's.
-		select {
-		case <-previous:
-		case <-ctx.Done():
-			return fmt.Errorf("proc: start: the last watch has not ended: %w", context.Cause(ctx))
-		}
-	}
 	now := time.Now()
-	// A Start that fails undoes itself: it stops watching and waits for the
-	// watcher to finish, so that no event from it lands after a retry.
-	watching, unwatch := context.WithCancel(n.ctx)
-	watched := make(chan struct{})
-	failed := func(err error) error {
-		unwatch()
-		select {
-		case <-watched:
-		case <-ctx.Done():
-		}
-		return err
-	}
 	if m := n.cfg.Membership; m != nil {
+		watching, unwatch := context.WithCancel(n.ctx)
 		stop := context.AfterFunc(ctx, unlabelled(unwatch)) // ctx bounds the Watch call too
 		events, err := m.Watch(watching)
-		if !stop() && err == nil {
-			err = context.Cause(ctx)
-		}
+		late := !stop()
 		if err != nil {
-			close(watched)
-			return failed(fmt.Errorf("proc: membership: %w", err))
+			unwatch()
+			return fmt.Errorf("proc: membership: %w", err)
 		}
+		watched := make(chan struct{})
 		n.mu.Lock()
 		stopping = n.stopping
-		if !stopping {
+		if !late && !stopping {
 			n.watched = watched
 		}
 		n.mu.Unlock()
+		if late || stopping {
+			// A watch given up, which Stop does not wait for: it ends, and
+			// what it still reports is drained, with no hook run for it.
+			unwatch()
+			go unlabelled(func() {
+				for range events {
+				}
+			})()
+			if stopping {
+				return ErrNodeStopped // Stop began while this watched
+			}
+			return fmt.Errorf("proc: membership: %w", context.Cause(ctx))
+		}
 		go unlabelled(func() {
 			defer close(watched)
 			n.watchMembers(events)
 		})()
-		if stopping {
-			// Stop began while this watched: it would not wait for the watch.
-			return failed(ErrNodeStopped)
-		}
-	} else {
-		close(watched)
-	}
-	if r := n.cfg.Registrar; r != nil {
-		withdraw, err := r.Register(ctx, Member{Name: n.id.Name, Incarnation: n.id.Incarnation, Addr: n.cfg.Advertise, Metadata: maps.Clone(n.cfg.Metadata)})
-		if err != nil {
-			return failed(fmt.Errorf("proc: register: %w", err))
-		}
-		n.mu.Lock()
-		stopping := n.stopping
-		if !stopping {
-			n.withdraw = withdraw
-		}
-		n.mu.Unlock()
-		if stopping {
-			// Stop began while this registered: it would not withdraw it.
-			return failed(errors.Join(ErrNodeStopped, withdraw(ctx)))
-		}
 	}
 	n.started.Store(now.UnixNano())
 	return nil
@@ -521,9 +461,10 @@ func (n *Node) watchMembers(events <-chan MemberEvent) {
 // of the same name, unless it is an older incarnation than the one kept or
 // than the newest this node has seen (fenced, see stale), and one reported
 // down goes, if it is the incarnation kept or the event says whichever. A member
-// whose name, address or metadata could not be a node's own (NewNode) is
-// left out, so that whatever lists Members can send them. It returns the
-// member listed or unlisted, if the event changed Members.
+// whose name, address or metadata cannot travel (each must be valid UTF-8
+// and at most 16 KiB) is left out, so that whatever lists Members can send
+// them. It returns the member listed or unlisted, if the event changed
+// Members.
 func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 	m = ev.Member
 	listable := m.Name != "" && validName(m.Name) && validName(m.Addr) && validMetadata(m.Metadata)
@@ -571,8 +512,8 @@ func (n *Node) memberChanged(m Member, up bool) {
 
 // Members lists the nodes Config.Membership reports up, this one among them
 // once it reports it,
-// ordered by name, each as the newest incarnation reported and with the
-// Metadata it registered: what placement chooses among, by version or zone
+// ordered by name, each as the newest incarnation reported, with the
+// Metadata reported: what placement chooses among, by version or zone
 // say. It is this node's view, as current as the Membership's events, and
 // empty without a Membership. The Metadata maps are shared: do not modify
 // them.
@@ -640,8 +581,7 @@ func (n *Node) memberEvent(ev MemberEvent) {
 // outbound link flushes, and is waited on until its peer ends it, or ctx is
 // done. A dial in flight completes within Config.DialTimeout and its link is
 // discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
-// these waits short, Stop returns its error. The Registrar's withdraw comes
-// last, and gets a second of its own if ctx is done by then.
+// these waits short, Stop returns its error.
 func (n *Node) Stop(ctx context.Context) error {
 	n.mu.Lock()
 	if n.stopping {
@@ -724,26 +664,10 @@ func (n *Node) Stop(ctx context.Context) error {
 	// that installed its link may still be announcing it, so every dial is
 	// waited for, not only those under way.
 	wait(returned(n.dialWG.Wait))
-	var err error
 	if cut {
-		err = fmt.Errorf("proc: stop: %w", ctx.Err())
+		return fmt.Errorf("proc: stop: %w", ctx.Err())
 	}
-	n.mu.Lock()
-	withdraw := n.withdraw
-	n.mu.Unlock()
-	if withdraw != nil {
-		// Withdrawing is what tells the cluster this node is gone; one peer
-		// that never ended its stream must not leave it published.
-		wctx, cancel := context.WithCancel(ctx)
-		if ctx.Err() != nil {
-			wctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		}
-		defer cancel()
-		if werr := withdraw(wctx); werr != nil {
-			err = errors.Join(err, fmt.Errorf("proc: withdraw: %w", werr))
-		}
-	}
-	return err
+	return nil
 }
 
 // ---------- registry & inspection ----------
@@ -799,8 +723,6 @@ func (n *Node) Info() NodeInfo {
 	n.mu.Lock()
 	info := NodeInfo{
 		ID:          n.id,
-		Advertise:   n.cfg.Advertise,
-		Metadata:    maps.Clone(n.cfg.Metadata),
 		Processes:   len(n.procs),
 		Spawned:     n.spawned.Load(),
 		Exited:      n.exited.Load(),

@@ -40,10 +40,10 @@ func WithHooks(h proc.Hooks) Option { return func(c *Cluster) { c.hooks = h } }
 func WithLogger(l *slog.Logger) Option { return func(c *Cluster) { c.logger = l } }
 
 // WithConfig adjusts each node's Config before the node is created, each
-// time it starts (including after Restart): a Registrar, a Membership, hooks
-// for one node only. It runs after WithHooks and WithLogger have set theirs,
-// so what it sets wins, whatever the order of the options. The Cluster then
-// joins a hook of its own, which Kill waits on, after the node's Hooks.
+// time it starts (including after Restart): a Membership, hooks for one node
+// only. It runs after WithHooks and WithLogger have set theirs, so what it
+// sets wins, whatever the order of the options. The Cluster then joins a
+// hook of its own, which Kill waits on, after the node's Hooks.
 func WithConfig(fn func(name string, cfg *proc.Config)) Option {
 	return func(c *Cluster) { c.configure = append(c.configure, fn) }
 }
@@ -330,7 +330,6 @@ func (c *Cluster) start(name string) *proc.Node {
 	cfg := proc.Config{
 		Admit:       proc.AdmitAll,
 		Name:        name,
-		Advertise:   name,
 		Incarnation: c.incs.Add(1),
 		Resolver:    c.Resolver(),
 		DialOptions: []grpc.DialOption{

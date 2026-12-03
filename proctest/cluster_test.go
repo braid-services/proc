@@ -175,10 +175,10 @@ func TestNewNodeRefused(t *testing.T) {
 	})
 }
 
-// refusing is a Registrar that cannot publish a node.
+// refusing is a Membership that cannot be watched.
 type refusing struct{}
 
-func (refusing) Register(context.Context, proc.Member) (func(context.Context) error, error) {
+func (refusing) Watch(context.Context) (<-chan proc.MemberEvent, error) {
 	return nil, errors.New("registry out of reach")
 }
 
@@ -195,7 +195,7 @@ func TestStartFailed(t *testing.T) {
 		c := proctest.NewWith(ft, []proctest.Option{
 			proctest.WithConfig(func(_ string, cfg *proc.Config) {
 				if refuse {
-					cfg.Registrar = refusing{}
+					cfg.Membership = refusing{}
 				}
 			}),
 			proctest.WithServices(func(n *proc.Node, s *grpc.Server) { last, lastSrv = n, s }),
