@@ -548,6 +548,9 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	n.releases.Add(1) // let go of by terminate, once its releases have joined
 	n.mu.Unlock()
 	n.spawned.Add(1)
+	// It runs once the hooks have heard of it, even if one panics: it is
+	// registered and counted, and Stop waits for it.
+	defer func() { go p.run(func() error { return fn(&Process[M]{p}) }) }()
 	if n.hooks != nil || n.subs.active() {
 		info := p.info()
 		if n.hooks != nil {
@@ -555,8 +558,6 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		}
 		n.subs.publish(Event{Kind: EventSpawn, Process: info})
 	}
-
-	go p.run(func() error { return fn(&Process[M]{p}) })
 	return Addr[M]{pid: p.pid}, ref, nil
 }
 

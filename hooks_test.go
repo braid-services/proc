@@ -1,6 +1,7 @@
 package proc_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -299,5 +300,39 @@ func TestNopHooks(t *testing.T) {
 		h.OnLinkDown(proc.NodeID{}, nil)
 		h.OnMemberUp(proc.Member{})
 		h.OnMemberDown(proc.Member{})
+	})
+}
+
+// panicOnSpawn is hooks whose OnSpawn panics.
+type panicOnSpawn struct{ proc.NopHooks }
+
+func (panicOnSpawn) OnSpawn(proc.ProcessInfo) { panic("OnSpawn") }
+
+// A process whose OnSpawn hook panics runs all the same: the panic reaches
+// Spawn's caller, and the process, registered and counted, stops with its
+// node like any other.
+func TestAProcessRunsWhenItsSpawnHookPanics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(panicOnSpawn{})}, "a")
+		a := c.Node("a")
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("Spawn did not panic")
+				}
+			}()
+			_, _ = a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				_, err := p.Receive()
+				return err
+			})
+		}()
+		if got := len(a.Processes()); got != 1 {
+			t.Fatalf("%d processes", got)
+		}
+		sctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := a.Stop(sctx); err != nil {
+			t.Fatalf("stop: %v", err)
+		}
 	})
 }

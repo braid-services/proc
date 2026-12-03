@@ -377,14 +377,14 @@ that the count is held while the process runs and let go when it exits; the
 race itself only `-race` runs show (the first test hit it in 1 of 100 on the
 old code).
 
-**S4: a process whose `OnSpawn` hook panics.** Found by S3's review, not yet
-fixed. `spawn` registers the process and counts it in `n.wg` and
-`n.releases` before it calls the hook, and starts its goroutine after: a
-hook that panics leaves a process that never runs, in `n.procs` and both
-WaitGroups, so every later `Stop` runs out its ctx. The fix undoes what
-spawn registered (the process, its name, a parent's link or watch) or
-starts the goroutine first; the hooks' order (OnSpawn before anything the
-process does) is the constraint.
+**S4: a process whose `OnSpawn` hook panics.** Found by S3's review, fixed.
+`spawn` registered the process and counted it in `n.wg` and `n.releases`
+before it called the hook, and started its goroutine after: a hook that
+panicked left a process that never ran, in `n.procs` and both WaitGroups,
+so every later `Stop` ran out its ctx. The goroutine is now started in a
+deferred call made before the hooks: it still starts after OnSpawn, and
+starts even if a hook panics, the panic going on to Spawn's caller.
+`TestAProcessRunsWhenItsSpawnHookPanics` fails on the old `spawn`.
 
 **S2: the session code has untested branches.** The survivors in 2b that
 touch sessions (from gremlins: `epochs` and `settling` incremented the other
