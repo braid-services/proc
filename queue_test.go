@@ -67,6 +67,7 @@ func TestQueue(t *testing.T) {
 
 // putBack returns items to the front of an open queue, and refuses a closed
 // one.
+// Guards I01.
 func TestQueuePutBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q := newQueue[int](false)

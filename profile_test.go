@@ -51,6 +51,7 @@ type goroutineRecord struct {
 // A process's goroutine and the goroutines it starts carry its pprof labels,
 // which pprof.Do over its Context adds to; the link its first send to a peer
 // dials carries none.
+// Guards I24.
 func TestProfileLabels(t *testing.T) {
 	c := proctest.New(t, "a", "b")
 	a := c.Node("a")

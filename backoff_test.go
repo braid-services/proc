@@ -185,6 +185,7 @@ func unreachable(gate func()) func(name string, cfg *proc.Config) {
 // A reply or a Down that a cannot route to b would be lost without b ever
 // knowing, since b's own link to a stays up. a cuts that link instead, so b
 // sees a as unreachable: its call fails, its monitor fires.
+// Guards I05, I13.
 func TestUnroutableReplyOrDownCutsThePeersLink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(unreachable(nil))}, "a", "b")

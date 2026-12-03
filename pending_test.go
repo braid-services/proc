@@ -93,6 +93,7 @@ func TestFailLocalCalls(t *testing.T) {
 
 // A second answer to a local call is dropped rather than block: it cannot
 // happen, but a blocked send would hang a process's exit.
+// Guards I30.
 func TestSecondLocalAnswerIsDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")

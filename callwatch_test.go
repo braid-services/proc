@@ -77,6 +77,7 @@ func early(*proc.Process[*testpb.Ping]) error { return errors.New("early") }
 // that process runs, on the callee's node or another: however soon it exits,
 // the Down comes after the answer, with the real reason. A call that fails
 // leaves no monitor behind, and no Down comes of it.
+// Guards I21.
 func TestCallMonitor(t *testing.T) {
 	for _, node := range []string{"a", "b"} {
 		t.Run(node, func(t *testing.T) {
@@ -319,6 +320,7 @@ func TestCallMonitorAcrossABrokenLink(t *testing.T) {
 // CallLink links the caller to the process the callee spawns for it, from
 // before that process runs: its exit ends the caller, or reaches it as an
 // Exited, however soon it comes.
+// Guards I31.
 func TestCallLink(t *testing.T) {
 	for _, node := range []string{"a", "b"} {
 		t.Run(node, func(t *testing.T) {

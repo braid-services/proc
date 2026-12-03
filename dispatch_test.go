@@ -47,6 +47,7 @@ func dialsHeld(t *testing.T) (c *proctest.Cluster, entered <-chan struct{}, rele
 // An answer dispatch makes itself, "no such process" to a peer this node
 // has no link to yet, does not hold the peer's link while it dials:
 // Disconnect, which closes that link, does not wait out the dial.
+// Guards I12.
 func TestDispatchAnswersDoNotWaitForADial(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, entered, _ := dialsHeld(t)
@@ -70,6 +71,7 @@ func TestDispatchAnswersDoNotWaitForADial(t *testing.T) {
 
 // Answers that wait for a dial go out in the order they were made, once the
 // link is up.
+// Guards I01.
 func TestDispatchAnswersKeepTheirOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, entered, release := dialsHeld(t)

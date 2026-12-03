@@ -30,6 +30,7 @@ func (s sessionStream) Send(f *procv1.Frame) error {
 // that this node did not see end: the links of that session go, and fail
 // what was pending on them, and this node takes the peer's count, which its
 // Hello carries back.
+// Guards I08.
 func TestLinkFromAPeerThatEndedItsSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -71,6 +72,7 @@ func TestLinkFromAPeerThatEndedItsSession(t *testing.T) {
 // on Membership's word that the peer left, from an incarnation it saw
 // replaced meanwhile, stays refused: neither lifts the fence, so the link
 // does not go in as a restart and take back the session count.
+// Guards I04, I09.
 func TestAHeldLinkOfAReplacedIncarnationStaysFenced(t *testing.T) {
 	for _, tc := range []struct {
 		name string

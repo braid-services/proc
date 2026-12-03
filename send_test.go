@@ -57,6 +57,7 @@ func TestLocalTypedSendAndCall(t *testing.T) {
 	})
 }
 
+// Guards I30.
 func TestRemoteByPIDAndName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -239,6 +240,7 @@ func TestAddrForms(t *testing.T) {
 	})
 }
 
+// Guards I14.
 func TestTypeMismatchIsDeadLetter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}
@@ -275,6 +277,7 @@ func TestTypeMismatchIsDeadLetter(t *testing.T) {
 	})
 }
 
+// Guards I01.
 func TestRemoteOrdering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")

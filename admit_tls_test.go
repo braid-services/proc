@@ -108,6 +108,7 @@ func mtlsNode(t *testing.T, name string, cert tls.Certificate, ca *testCA, lns m
 	return n
 }
 
+// Guards I17.
 func TestAdmitTLS(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ca := newTestCA(t)

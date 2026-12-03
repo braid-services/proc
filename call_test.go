@@ -243,6 +243,7 @@ func TestReplyThroughAnotherProcess(t *testing.T) {
 
 // A restarted node reuses its call refs, so a reply meant for its earlier
 // incarnation must not answer the new one's call with the same ref.
+// Guards I08, I30.
 func TestReplyToAnEarlierIncarnationIsDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")

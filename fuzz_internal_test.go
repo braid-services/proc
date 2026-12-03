@@ -139,6 +139,7 @@ func fuzzSeeds() []*procv1.Frame {
 	}
 }
 
+// Guards I18.
 func FuzzDispatch(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
 		b, err := proto.Marshal(fr)
@@ -188,6 +189,7 @@ func answeredEmpty(fr *procv1.Frame, ref uint64) bool {
 	return false
 }
 
+// Guards I18.
 func FuzzServeLink(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
 		b, err := proto.Marshal(fr)

@@ -129,6 +129,7 @@ func TestGlobal(t *testing.T) {
 
 // A monitor or a link placed by a global name names it in the Down or the
 // Exited its node's loss brings, as in those its holder's exit brings.
+// Guards I31.
 func TestGlobalWatchesNameTheGlobalOnNoConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -551,6 +552,7 @@ func TestClaimSaysWhyItsWaitEnded(t *testing.T) {
 
 // A process that outlives its node's Stop still gives up its global names
 // when it exits: the release goes through, and the name is free again.
+// Guards I28.
 func TestNamesOfAProcessThatOutlivedStopAreReleased(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")

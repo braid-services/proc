@@ -12,6 +12,7 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
+// Guards I30.
 func TestDispatchMalformed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")

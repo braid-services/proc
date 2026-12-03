@@ -26,6 +26,7 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
+// Guards I28.
 func TestLostStaleAndSendClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -106,6 +107,7 @@ func TestRecvGoroutineStopsWhenClosed(t *testing.T) {
 }
 
 // A frame arriving after the link closed is not dispatched.
+// Guards I03.
 func TestNoDispatchAfterClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -121,6 +123,7 @@ func TestNoDispatchAfterClose(t *testing.T) {
 // may have gone out: its messages are dead letters and its call fails with
 // the peer, as possibly handled. The rest of the batch never went: its call
 // fails as unsent, whether the link was still open or had closed meanwhile.
+// Guards I15.
 func TestOutboundWriteFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, closedFirst := range []bool{false, true} {
@@ -205,6 +208,7 @@ func TestFinishArms(t *testing.T) {
 	})
 }
 
+// Guards I07.
 func TestOutboundLostWhileInboundAlive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -236,6 +240,7 @@ func TestOutboundLostWhileInboundAlive(t *testing.T) {
 
 // What a closing link never wrote: its messages are dead letters, and its
 // calls fail at once as unsent. The queue depth counts what waits.
+// Guards I30.
 func TestLostEnvelopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -278,6 +283,7 @@ func TestLostEnvelopes(t *testing.T) {
 // A full link refuses messages and calls to its peer at once, as unsent;
 // what the peer waits for, and what cannot be refused, is queued regardless,
 // and counted. Once the writer has written, there is room again.
+// Guards I16.
 func TestLinkBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Incarnation: 1, MaxQueued: 2})
@@ -525,6 +531,7 @@ func (c errHook) Err() error { c.f(); return nil }
 
 // getOut looks again under the exclusive lock: a link may have come up, or
 // the node stopped, since its shared look. A dial then would be a second link.
+// Guards I28.
 func TestGetOutLooksAgainBeforeDialing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -625,6 +632,7 @@ func TestStopWithdrawsAfterALongFlush(t *testing.T) {
 
 // A peer name that cannot travel enters no link, and a dial error's text
 // is kept as text that can.
+// Guards I20.
 func TestPeerTextThatCannotTravel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1, Resolver: ResolverFunc(func(context.Context, string) (string, error) {

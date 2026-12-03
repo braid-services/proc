@@ -40,6 +40,7 @@ func TestWaitOnAProcessExiting(t *testing.T) {
 
 // A Down to the node's own PID answers a waiter only from a process of this
 // node: one a peer sends, forged or astray, is dropped as it always was.
+// Guards I26.
 func TestWaitIgnoresAPeersDown(t *testing.T) {
 	n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Incarnation: 1})
 	if err != nil {

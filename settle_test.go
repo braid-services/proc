@@ -127,6 +127,7 @@ func (e settleEnv) watched(r Ref) bool {
 // A new session of b that begins while the old one is being torn down waits
 // for b to be declared down: otherwise that would drop the monitors set over
 // it, and b's Downs would come after its new messages.
+// Guards I04.
 func TestNewSessionWaitsForTheOldOnesDown(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -167,6 +168,7 @@ func TestNewSessionWaitsForTheOldOnesDown(t *testing.T) {
 // goes in and the later replaces it; or the later goes in first, and the
 // earlier, given up for it, ends the session (lastIn). The link events say
 // which, in order.
+// Guards I04, I05.
 func TestNewStreamsSettleInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSettleEnv(t)
@@ -266,6 +268,7 @@ func TestOldDispatchDoesNotCutTheNewLink(t *testing.T) {
 
 // A new stream from b ends the old session first: process 5's Down for b's
 // process is queued before anything the new stream carries.
+// Guards I21.
 func TestReplacedLinkDownsFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSettleEnv(t)
@@ -297,6 +300,7 @@ func TestReplacedLinkDownsFirst(t *testing.T) {
 // A dial that fails with answers queued cuts the links they answer, not a
 // link that has replaced them since: b restarted, and its new session is
 // owed nothing.
+// Guards I12.
 func TestFailedDialCutsOnlyTheLinksItAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})

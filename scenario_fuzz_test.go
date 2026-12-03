@@ -39,6 +39,7 @@ import (
 // each one sends is sent by it, in order with its own exit, as in a real
 // program. The run is in a synctest bubble: timeouts cost nothing, and a
 // goroutine left behind fails it.
+// Guards I01, I21, I31.
 func FuzzScenario(f *testing.F) {
 	for _, seed := range scenarioSeeds {
 		f.Add(seed)

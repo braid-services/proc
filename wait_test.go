@@ -13,6 +13,7 @@ import (
 // Wait returns a process's exit reason to plain Go: by PID, by name, and
 // for a node that stops; a process that has exited is ErrNoProc, and a
 // peer's an error.
+// Guards I26.
 func TestWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")

@@ -124,6 +124,7 @@ func isStale(err error, old, seen string) bool {
 // b was replaced by incarnation 2 while incarnation 1 still runs. The old
 // one's links are refused: it cannot cut a off from the current b, and its
 // messages do not arrive.
+// Guards I09.
 func TestOldIncarnationIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
@@ -169,6 +170,7 @@ func TestOldIncarnationIsRefused(t *testing.T) {
 
 // A dial that reaches an old incarnation, through an address that still
 // points at it, fails, and the links with the current one stay.
+// Guards I09.
 func TestDialReachingAnOldIncarnationFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
@@ -202,6 +204,7 @@ func TestDialReachingAnOldIncarnationFails(t *testing.T) {
 
 // The fence holds after Membership reports the newest incarnation gone: an
 // older one stays refused, since the report may be wrong.
+// Guards I09.
 func TestFenceHoldsWhenTheNewestIsGone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
@@ -240,6 +243,7 @@ func TestFenceHoldsWhenTheNewestIsGone(t *testing.T) {
 
 // Disconnect drops the links with the newest incarnation and keeps the
 // fence: an older one stays refused, as nothing lifts it.
+// Guards I09.
 func TestDisconnectKeepsTheFence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
@@ -282,6 +286,7 @@ func (e oldB) linksIn(t *testing.T, n *proc.Node) {
 // A newer incarnation takes the place of the older one: a's links with the
 // old one go before the new one's come in, monitors across them fire, and
 // the old one cannot link again.
+// Guards I09.
 func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

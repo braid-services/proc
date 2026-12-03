@@ -31,6 +31,7 @@ func observed(t *testing.T, n *proc.Node) (*proc.Process[proto.Message], <-chan 
 
 // A process linked to another exits when it does, with its reason, however
 // it exits: normally, with an error, or asked to.
+// Guards I31.
 func TestLinkEndsTheLinker(t *testing.T) {
 	type ender = func(t *testing.T, a *proc.Node, e proc.Addr[*testpb.Ping])
 	for _, tc := range []struct {
@@ -79,6 +80,7 @@ func TestLinkIsOneWay(t *testing.T) {
 }
 
 // A process that traps exits receives them, and carries on.
+// Guards I31.
 func TestTrapExit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a")
@@ -107,6 +109,7 @@ func TestTrapExit(t *testing.T) {
 
 // A link to a process that does not exist ends the linker with noproc; by
 // name, the Exit names what was linked to.
+// Guards I21.
 func TestLinkToNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a")
@@ -182,6 +185,7 @@ func TestLinkOnceAndUnlink(t *testing.T) {
 
 // Across nodes a link is the same: the target's reason, or noconnection when
 // its node cannot be reached, now or later.
+// Guards I31.
 func TestLinkAcrossNodes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -214,6 +218,7 @@ func TestLinkAcrossNodes(t *testing.T) {
 }
 
 // LinkParent and LinkChild link a child and its parent before the child runs.
+// Guards I31.
 func TestSpawnLinks(t *testing.T) {
 	t.Run("parent", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) { // the child goes with its parent

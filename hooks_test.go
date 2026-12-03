@@ -311,6 +311,7 @@ func (panicOnSpawn) OnSpawn(proc.ProcessInfo) { panic("OnSpawn") }
 // A process whose OnSpawn hook panics runs all the same: the panic reaches
 // Spawn's caller, and the process, registered and counted, stops with its
 // node like any other.
+// Guards I29.
 func TestAProcessRunsWhenItsSpawnHookPanics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(panicOnSpawn{})}, "a")

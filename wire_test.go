@@ -28,6 +28,7 @@ func bystander(t *testing.T, a, b *proc.Node) <-chan proc.Msg[proto.Message] {
 
 // What a peer would refuse is refused before it is sent, and the link to the
 // peer, with everything else on it, stays up.
+// Guards I20.
 func TestUnsendableIsRefusedAndTheLinkStays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -61,6 +62,7 @@ func TestUnsendableIsRefusedAndTheLinkStays(t *testing.T) {
 
 // A reply that cannot be carried reaches its caller as an error, and its
 // Reply says why.
+// Guards I20.
 func TestUnsendableReplyIsAnError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -106,6 +108,7 @@ func TestUnsendableReplyIsAnError(t *testing.T) {
 
 // Names and reasons that protobuf could not carry, or that would outgrow a
 // frame, travel cut down to valid text.
+// Guards I20.
 func TestNamesAndReasonsTravelAsText(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -167,6 +170,7 @@ func TestNamesAndReasonsTravelAsText(t *testing.T) {
 }
 
 // A smaller MaxMessageSize is what the sender holds itself to.
+// Guards I20.
 func TestMaxMessageSize(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(_ string, cfg *proc.Config) {

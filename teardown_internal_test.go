@@ -88,6 +88,7 @@ func lateSessionEnd(t *testing.T, a *Node, act func()) {
 // A call made while a session's end is under way goes on the next session's
 // link, which comes up only once that end is carried out: the end does not
 // fail it.
+// Guards I04, I10.
 func TestALateSessionEndSparesTheNextSessionsCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _ := bufconnPair(t, nil, nil)
@@ -106,6 +107,7 @@ func TestALateSessionEndSparesTheNextSessionsCall(t *testing.T) {
 
 // The same holds for a monitor: the end of a session it never went on does
 // not fire it.
+// Guards I04, I10.
 func TestALateSessionEndSparesTheNextSessionsMonitor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _ := bufconnPair(t, nil, nil)
@@ -131,6 +133,7 @@ func TestALateSessionEndSparesTheNextSessionsMonitor(t *testing.T) {
 
 // The same holds for the watch a CallMonitor asks for, which echo places:
 // the end of a session before it does not fire it.
+// Guards I04, I10.
 func TestALateSessionEndSparesTheNextSessionsCallMonitor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _ := bufconnPair(t, nil, nil)
@@ -160,6 +163,7 @@ func TestALateSessionEndSparesTheNextSessionsCallMonitor(t *testing.T) {
 
 // A call that joins a dial begun before a session ended, whose link the end
 // makes stale, is dialed again for: the session was not its.
+// Guards I08, I10.
 func TestACallJoiningAStaleDialIsDialedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate := make(chan struct{})
@@ -210,6 +214,7 @@ func cutLinks(n *Node) (old, replaced *inLink) {
 
 // An answer dispatch makes itself, queued on a dial that then fails, cuts
 // the link its request came by, not the one that has replaced it.
+// Guards I13.
 func TestADispatchedAnswerCutsOnlyTheLinkItCameBy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a") // its Resolver knows no b: the dial fails
@@ -235,6 +240,7 @@ func TestADispatchedAnswerCutsOnlyTheLinkItCameBy(t *testing.T) {
 }
 
 // A Down that cannot go back cuts the link its watch came by.
+// Guards I13.
 func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -274,6 +280,7 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 
 // An answer that cannot go back cuts the link its call came by, not one that
 // has replaced it since: the new session is owed nothing.
+// Guards I13.
 func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
@@ -388,6 +395,7 @@ func TestStopGivesUpOnALinkUpWithItsContext(t *testing.T) {
 
 // A session's end is announced after its start, even when the session ends
 // while its start is still being announced.
+// Guards I11.
 func TestLinkDownFollowsItsLinkUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &gatedHooks{gate: make(chan struct{})}

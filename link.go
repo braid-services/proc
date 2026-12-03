@@ -768,8 +768,9 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	// Recv cannot be interrupted, so it runs on its own goroutine, which also
 	// dispatches what it reads (no hop through a channel), and the handler
 	// can return when the link is closed from this side. The stream's own
-	// context is deliberately not selected on: a peer's cancel must be seen
-	// through Recv, after every envelope that preceded it.
+	// context is deliberately not selected on: it reads until Recv fails, so
+	// a stream the peer half-closes ends with EOF after every frame; one the
+	// peer cancels may lose frames gRPC had already buffered.
 	errs := make(chan error, 1)
 	go unlabelled(func() {
 		for {

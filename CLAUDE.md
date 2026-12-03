@@ -74,6 +74,7 @@ go test -run '^$' -fuzz '^FuzzScenario$' -fuzztime 5m .        # FuzzDispatch, F
 go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...  # the nightly stress, for a concurrency change
 go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 .  # mutation: operators flipped
 ALLOW=testdata/mutation/equivalent.txt scripts/mutate.sh . /tmp/mutation  # mutation: statements and branches removed (go-mutesting, see the script)
+scripts/invariants.sh                                # every row of docs/INVARIANTS.md has a guard
 ```
 
 `buf generate` needs `protoc-gen-go` v1.36.12 and `protoc-gen-go-grpc` v1.6.2,
@@ -83,7 +84,7 @@ The gate, as CI runs it. Run it before committing:
 
 ```sh
 test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... \
-  && go test -race -count=1 ./...
+  && scripts/invariants.sh && go test -race -count=1 ./...
 ```
 
 Then coverage, which must stay at 100% for `.` and for `./proctest`, whose
@@ -198,8 +199,9 @@ peer's call carries `via`, the inbound link it arrived on, into its open
 call (`answerTo.via`), and a watch into the watched process's `watchers`;
 `routeOrCut` aborts that link, never `n.in[peer]`, which may belong to a
 newer session that is owed nothing. The inbound handler never selects on the
-stream's context: a peer's cancel is seen through `Recv`, after everything
-that preceded it.
+stream's context: it reads until `Recv` fails. A half-closed stream, as
+`Stop` leaves, ends with EOF after every frame; a cancelled one may lose
+frames gRPC had already buffered (its read picks at random between the two).
 
 **Types live on the address.** `Addr[M]` carries the message type, so every
 send is checked by the compiler; the untyped process is
@@ -231,51 +233,27 @@ not exist: `ErrNoProc`, `Down{noproc}`, or dropped. Answers (replies,
 
 ## Invariants that are easy to break
 
-`docs/INVARIANTS.md` (Phase 2a) will give each an ID and the test that guards
-it; until then, this list.
+[`docs/INVARIANTS.md`](docs/INVARIANTS.md) lists what the package promises,
+one row each (`I01`, `I02`, ...): the code that keeps it, and the tests that
+failed when it was broken on purpose. Each such test says so above its func,
+`// Guards I07.`, and `scripts/invariants.sh` fails CI when a row has none: a
+new promise comes with its row and a test that fails without it. The rules
+most easily broken:
 
-- A change to the wire format, the handshake metadata or what a peer may
-  send bumps `protoVersion` in `link.go`, and the release notes say whether
-  nodes of the last release and this one can share a cluster.
-- Nothing dispatched from a link after its `Down`; nothing from a new
-  session before the old session's `Down`s (`settling`); no inbound link
-  in after one from the same incarnation whose `Hello` was numbered later
-  (`lastIn`).
-- A peer is declared down from its inbound link, not from an outbound
-  failure.
-- `epochs` is taken, not incremented, on a larger count, and a restarted
-  peer's count is taken as it comes, not reset; either change makes the two
-  ends' counts disagree and drops sessions for nothing.
-- Nothing forgets `newest` (`Disconnect`, `memberEvent`): an incarnation
-  linking after a lift counts as restarted, its session count is taken as
-  it comes, and a replaced incarnation's count would forget the session
-  that ended.
-- No user code, hook or `Hooks` method runs under `n.mu` or a process's
-  `mu`; no panic is reachable from a peer's bytes (`FuzzDispatch`,
-  `FuzzServeLink`).
-- A local `Send` allocates nothing and never panics; configuration errors
-  come from `NewNode`, not later.
-- Nothing is queued on a link that its peer would refuse, since a frame the
-  peer cannot take ends the link for everything on it: sends and calls are
-  checked and fail (`encode`, `fits`: `ErrTooLarge`, UTF-8), answers are
-  made to fit (`replyEnv`, `wireText`), and a name that cannot travel
-  travels as none (`wireName`), never as another name. A peer whose name
-  cannot travel gets no link (`getOut`, `serveLink`), and a member whose
-  text cannot is not listed (`recordMember`). A new string or unbounded
-  field on an envelope goes through one of them.
-- A process's goroutine carries its pprof labels (`profileLabels`), and
-  every other goroutine the package starts, a `go` or a `context.AfterFunc`,
-  goes through `unlabelled`: a process's send starts a dial, and a link that
-  kept its labels would be charged to whichever process sent first.
-- The package opens no listener, reads no environment and installs no
-  global; the application owns the `*grpc.Server`, credentials, discovery
-  and logging. Every goroutine it starts — a process, a release of its
-  global names, a link's reader and writer, a dial — belongs to a node, and
-  `Stop` waits for it (`n.wg`, `n.dialWG`, `n.releases`), until its ctx is
-  done: a process that outlives `Stop`, and the releases it starts when it
-  exits, run on after `Stop` returns. A goroutine joins a WaitGroup only
-  before `Stop` waits on it or while the WaitGroup counts above zero: each
-  process holds a count in `n.releases` until its `terminate` returns.
+- A change to the wire, the handshake's metadata or what a peer may send
+  bumps `protoVersion` in `link.go` and records the new wire's hash in
+  `wireHashes` (I27), and the release notes say whether nodes of the last
+  release and this one can share a cluster.
+- No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`
+  (I23); every `settling[peer]++` has its `settle(peer)` (I05).
+- A peer is declared down from its inbound link, never from an outbound
+  failure (I07); `epochs` is taken, not incremented, on a larger count, and
+  nothing forgets `newest` (I08, I09).
+- A goroutine the package starts is `unlabelled`, unless it is a process or
+  a `SendAfter` timer sending for one (I24). A goroutine that `Stop` counts
+  (a process, a dial, a release of a global name) joins its WaitGroup only
+  before `Stop` waits on it or while it counts above zero (I28); a link's
+  goroutines are not counted, and end with their stream (I25).
 
 ## Testing strategy
 

@@ -318,6 +318,7 @@ func TestMembershipIsTheConfigs(t *testing.T) {
 // registered: a newer incarnation replaces an older one, which is not let
 // back, and a member goes when its incarnation, or whichever, is reported
 // down.
+// Guards I20.
 func TestMembers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
@@ -432,6 +433,7 @@ func (h *stopOrderHooks) OnMemberDown(proc.Member) {
 
 // Stop waits for the Membership's watch to end, so no member hook comes
 // once it has returned; a watch that keeps going holds Stop until its ctx.
+// Guards I11.
 func TestStopWaitsForTheMembershipWatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &stopOrderHooks{}
@@ -523,6 +525,7 @@ func memberText(what string, m proc.Member) string {
 // applied it: a member listed, a newer incarnation of one, one unlisted as
 // Members had it, this node among them. An event that changes nothing, an
 // older incarnation reported up say, announces nothing.
+// Guards I32.
 func TestMemberHooksAndEvents(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &memberHooks{}

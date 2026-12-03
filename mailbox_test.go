@@ -12,6 +12,7 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// Guards I16.
 func TestMailboxLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}

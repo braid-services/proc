@@ -28,6 +28,7 @@ func (h helloStream) Send(*procv1.Frame) error {
 
 // A dial that reached b#2 drops a's links with b#1 before its link goes in.
 // If a hears b#3 is up meanwhile, the dial is refused.
+// Guards I05, I09.
 func TestDialRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSettleEnv(t)
@@ -50,6 +51,7 @@ func TestDialRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 
 // A link from b#3 waits to go in behind a change to b's links, its Hello
 // sent, while a hears b#4 is up: then it is refused.
+// Guards I04, I09.
 func TestLinkRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSettleEnv(t)

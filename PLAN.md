@@ -17,7 +17,7 @@ deleted; git keeps it.
   142 s on 14 cores.
 - Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
-  at 100% (2d).
+  at 100% (2d); the invariant map is in place, every row guarded (2a).
 
 ## Decisions
 
@@ -136,43 +136,43 @@ Before anything is cut or moved, make the tests strong enough to notice.
 
 `docs/INVARIANTS.md`: one row per promise, with an ID, the invariant in one
 sentence, where the code enforces it, and what fails when it breaks (tests,
-FuzzScenario properties, model properties from 2c). The seed list, from the
-old CLAUDE.md and DESIGN.md:
+FuzzScenario properties, model properties from 2c). The seed list came from
+the old CLAUDE.md and DESIGN.md, I01 to I26; the map holds it now.
 
-| ID | Invariant | Enforced by |
-|---|---|---|
-| I01 | Messages from one sender to one process arrive in the order sent | one link per direction, in-order link queue |
-| I02 | A process's last message arrives before its `Down` | same link carries both |
-| I03 | Nothing from a link is dispatched after its `Down{noconnection}` | inbound link's `mu` held while dispatching and closing |
-| I04 | Nothing from a new session is dispatched before the old session's `Down`s | `settling`, `settled` |
-| I05 | Every `settling[peer]++` has its `settle(peer)` | `takeLinks`, `outLost`, `serveLink` |
-| I06 | No inbound link goes in after one from the same incarnation whose `Hello` was numbered later | `lastIn` |
-| I07 | A peer is declared down from its inbound link, never from an outbound failure alone | `outLost`, `inLost`, `peerDown` |
-| I08 | Both ends' session counts agree: a larger count is taken, not incremented; a restarted peer's is taken as it comes | `supersede`, `admit`, `finishDial` |
-| I09 | An older incarnation's links are refused, a newer one's replace them | `newest`, `meet` |
-| I10 | A remote call or watch is recorded only after its link is known | `callRemote`, `placeWatch`, `getOut`, `errSessionEnded` |
-| I11 | A session's `linkUp` is announced before its `linkDown`; no hook runs after `Stop` returns | `announcing`, `watched` |
-| I12 | Dispatch never waits for a dial | answers queued on the dial |
-| I13 | An answer that cannot go back cuts the link its request came by, never a newer session's | `answerTo.via`, `routeOrCut` |
-| I14 | A message of the wrong type is a dead letter with reason `type`, never a panic | `decoded.(M)` check |
-| I15 | Delivery is at most once; only a `LinkError` with `Unsent` is safe to send again | link queue, `LinkError` |
-| I16 | Replies and `Down`s are never refused by `MaxQueued` or a mailbox limit | queue, mailbox |
-| I17 | Admission is one decision per link; what a `Policy` refuses is answered as a missing process; answers are never judged | `Admit`, `Policy` |
-| I18 | No panic is reachable from a peer's bytes | FuzzDispatch, FuzzServeLink |
-| I19 | A local `Send` allocates nothing and never panics; configuration errors come from `NewNode` only | `queue_test.go` `AllocsPerRun` |
-| I20 | Nothing is queued on a link that its peer would refuse | `encode`, `fits`, `replyEnv`, `wireText`, `wireName` |
-| I21 | A monitor fires at most once, and exactly once for a target that ended | `deliverDown` |
-| I22 | Nothing is delivered to a restarted node's process | incarnation in PID |
-| I23 | No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`; the lock order is inbound link `mu`, `n.mu`, process `mu`, with `pendingMu` a leaf | lock discipline |
-| I24 | A process's goroutine carries its pprof labels; every other goroutine the core starts is unlabelled | `profileLabels`, `unlabelled` |
-| I25 | The library opens no listener, reads no environment, installs no global; `Stop` waits for every goroutine it started | `n.wg`, `n.dialWG` |
-| I26 | `Wait` is local only | `waiters` |
+Procedure, per row: break the invariant on purpose and see what fails. When
+nothing does, write the test that does. A test that guards a row says so in
+one line, `// Guards I07.`, and `scripts/invariants.sh` fails CI when a row
+has no guard. Rows the audit adds or removes in Phase 3 are kept in step.
 
-Procedure, per row: break the invariant on purpose in a scratch branch and
-see what fails. When nothing does, write the test that does. A test that
-guards a row says so in one line, `// Guards I07.`, and
-`scripts/invariants.sh` fails CI when a row has no guard. Rows the audit adds
-or removes in Phase 3 are kept in step.
+Done 2026-12-03. The seed rows were checked against the code and reworded
+where it had moved: I09 says the fence never lifts (D12, D13); I07 no longer
+says that a peer's cancel reaches the handler after all it sent, which
+gRPC's server does not promise (its `Recv` may return the cancel with frames
+still buffered); I16 and I21 name everything they cover. Six rows were
+added: I27 (the wire changes only with `protoVersion`), I28 (S3: when a
+goroutine may join a WaitGroup of the node), I29 (S4: a process runs even if
+a hook panics), I30 (a call is answered once, with its own answer), I31 (a
+link fires as a monitor does) and I32 (member hooks announce each change to
+`Members` once). Every row was broken on purpose, 91 edits in all, each run
+with `-race` and undone; the map's Breaks section says what each was and
+what failed. For 16 of them nothing failed, and for 5 more only a test that
+hung for another reason, or one of code that leaves in Phase 3. Twelve of
+the 16 and those 5 now have a test that fails, in `invariants_test.go` and
+`invariants_internal_test.go`, 13 tests in all: one each for I02, I05, I08,
+I16, I17, I19, I23 (whichever of four hooks runs under a lock), I24, I25,
+I27 and I31, two for I11. The other four change nothing a test can see
+(below). `scripts/invariants.sh` runs in CI after Lint.
+
+Left, as the map's last section says: the four breaks that nothing
+observable tells from the code (`supersede`'s `ended` ignoring a restart
+changes only the reason a session's end gives; `memberEvent` keeping the
+count of an incarnation reported newer leaves both ends counting from the
+old count, still agreeing; a link's writer started without `unlabelled`
+inherits no labels anyway; the handler selecting on its stream's context
+drops only frames gRPC may drop already), which 2b marks as equivalent or
+kills; and the lock order beyond hooks (I23): taking two locks the other way
+deadlocks only when goroutines interleave, which only the stress run can
+show.
 
 ### 2b. Mutation baseline
 

@@ -42,6 +42,7 @@ func deadLetter(t *testing.T, events <-chan proc.Event, reason string) {
 
 // A peer admitted with Export reaches the exported names, by name or PID,
 // and nothing else: what it may not reach does not exist for it.
+// Guards I17.
 func TestExport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := admitted(t, proc.Export("ledger"))
@@ -105,6 +106,7 @@ func TestExport(t *testing.T) {
 
 // Replies and Downs on a link a Policy judges always pass: they answer what
 // the node that admitted the link asked.
+// Guards I17.
 func TestPolicyLetsAnswersThrough(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := admitted(t, func(proc.Op, string) bool { return false })
@@ -126,6 +128,7 @@ func TestPolicyLetsAnswersThrough(t *testing.T) {
 }
 
 // A Policy sees each kind of request, and the name of the process it is for.
+// Guards I17.
 func TestPolicySeesOps(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		seen := make(chan string, 8)

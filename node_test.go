@@ -13,6 +13,7 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// Guards I19, I28.
 func TestNewNodeValidation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll}); err == nil {
@@ -67,6 +68,7 @@ func TestNewNodeValidation(t *testing.T) {
 	})
 }
 
+// Guards I25.
 func TestGracefulStopSendsShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -109,6 +111,7 @@ func dialStuck(t *testing.T, n *proc.Node, entered <-chan struct{}) {
 	}
 }
 
+// Guards I25.
 func TestStopWaitsForDials(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// A peer that never resolves: the dial ends at its timeout, and Stop

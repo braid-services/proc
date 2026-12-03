@@ -14,6 +14,7 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// Guards I21, I22.
 func TestMonitorReasons(t *testing.T) {
 	type watching = *proc.Process[proto.Message]
 	setup := func(t *testing.T) (a, b *proc.Node, w watching, ch <-chan proc.Msg[proto.Message]) {
@@ -158,6 +159,7 @@ func TestExitDemonitors(t *testing.T) {
 	})
 }
 
+// Guards I21.
 func TestSpawnMonitorSeesInstantExit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a")

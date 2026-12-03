@@ -151,6 +151,7 @@ func sessionHello(session uint64) *procv1.Frame {
 // A Hello that counts more ended sessions than the node does tells it the
 // peer ended one it did not see end: the node takes the count, and LinkInfo
 // shows it.
+// Guards I08.
 func TestHelloCountsMoreEndedSessions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := nodeAgainst(t, &fakePeer{hello: sessionHello(5)}, time.Second)
@@ -166,6 +167,7 @@ func TestHelloCountsMoreEndedSessions(t *testing.T) {
 // A Hello that counts fewer ended sessions than the node does answers a dial
 // made before the node ended its session with the peer: its link is dropped,
 // and the failure is not the peer's, so it does not back off.
+// Guards I08.
 func TestHelloFromASessionThatEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		drop := make(chan struct{})
@@ -400,6 +402,7 @@ func TestInboundRejections(t *testing.T) {
 	})
 }
 
+// Guards I17.
 func TestAdmitRefuses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ln := bufconn.Listen(1 << 20)
@@ -625,6 +628,7 @@ func TestSlowPeerFillsItsOwnLink(t *testing.T) {
 // once the peer's next link went in: what it carries was sent before
 // everything the next one carried, which is already delivered, and the
 // session the next one began goes on.
+// Guards I06.
 func TestLinkAfterTheNextOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold, release := holdFirstLink()
@@ -777,6 +781,7 @@ func TestPartitionAndHeal(t *testing.T) {
 	})
 }
 
+// Guards I22.
 func TestKillAndRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}
