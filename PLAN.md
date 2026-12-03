@@ -18,6 +18,20 @@ deleted; git keeps it.
 - Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
   at 100% (2d); the invariant map is in place, every row guarded (2a).
+- Phase 3: under way. The removals decided 2026-12-03 are made, a commit
+  each, `c446f1b` to `a3003e1`: the claims of global names, with S3's
+  `n.releases` and its tests (the `Global` target stays, over a one-method
+  `Names`); `Subscribe` and `Event`, for `Hooks`; `WithQuery`, `Node.Query`
+  and `SetLogLevel`; `SendAfter` and `Timer`; the `Registrar`, with
+  `Advertise` and `Metadata`; and `CopyLocal`, `Node.Member`, the
+  `Process.TrapExit` getter, `ErrNotLocal`, `LinkConnecting`,
+  `ReasonKilled`, `Export` and `ProcessInfo.Wakeups`. Fixed on the way:
+  `Start` read a Membership watch that `Stop`, begun meanwhile, did not wait
+  for, so member hooks could run after `Stop` returned (I11), and never
+  read one whose `Watch` outlived its ctx. Open:
+  `TestASessionEndedCleanlyEndsWithNoError/dropped` fails in about one run
+  in fifteen, at `eba267c` too (the session ends with `EOF`). Next: the
+  wire, the renames, `StaticMembership`, the code steps.
 
 ## Decisions
 
