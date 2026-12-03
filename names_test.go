@@ -548,3 +548,44 @@ func TestClaimSaysWhyItsWaitEnded(t *testing.T) {
 		}
 	})
 }
+
+// A process that outlives its node's Stop still gives up its global names
+// when it exits: the release goes through, and the name is free again.
+func TestNamesOfAProcessThatOutlivedStopAreReleased(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		stuck := make(chan struct{})
+		claimed := make(chan error, 1)
+		if _, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			_, err := p.Claim(p.Context(), "ledger")
+			claimed <- err
+			<-stuck // ignores its node's stop
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-claimed; err != nil {
+			t.Fatal(err)
+		}
+		sctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := a.Stop(sctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stop: %v", err)
+		}
+		close(stuck)
+		synctest.Wait()
+		again := make(chan error, 1)
+		if _, err := c.Node("b").Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			_, err := p.Claim(p.Context(), "ledger")
+			again <- err
+			<-p.Context().Done()
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-again; err != nil {
+			t.Fatalf("claim after the release: %v", err)
+		}
+	})
+}

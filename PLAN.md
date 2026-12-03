@@ -361,6 +361,31 @@ Where it stands (2026-12-02):
   `TestFenceHoldsWhenTheNewestIsGone`, fail on v0.17.0's `memberEvent`. S1
   is closed; the model's runs are on `spike/q1-quint`, `spike/q1/s1`.
 
+**S3: a race in `Node.Stop`.** Found by 2d's stress run (2026-12-03), fixed.
+Stop waited for the releases of global names on a WaitGroup of their own,
+from a goroutine it left behind when its ctx ran out; a process that
+outlived the Stop and then exited added to that WaitGroup from zero while
+the leftover goroutine still waited, which `sync.WaitGroup` forbids (the
+race detector reports it; it can panic). Each process now holds a count in
+that WaitGroup from its spawn until its `terminate` returns, so a release
+never adds from zero, and Stop still waits for the
+releases last, after the links have flushed; a claim that completes after
+its process exited is released on the caller's goroutine.
+`TestNamesOfAProcessThatOutlivedStopAreReleased` checks that such a
+process's release goes through, and `TestAProcessHoldsReleasesUntilItExits`
+that the count is held while the process runs and let go when it exits; the
+race itself only `-race` runs show (the first test hit it in 1 of 100 on the
+old code).
+
+**S4: a process whose `OnSpawn` hook panics.** Found by S3's review, not yet
+fixed. `spawn` registers the process and counts it in `n.wg` and
+`n.releases` before it calls the hook, and starts its goroutine after: a
+hook that panics leaves a process that never runs, in `n.procs` and both
+WaitGroups, so every later `Stop` runs out its ctx. The fix undoes what
+spawn registered (the process, its name, a parent's link or watch) or
+starts the goroutine first; the hooks' order (OnSpawn before anything the
+process does) is the constraint.
+
 **S2: the session code has untested branches.** The survivors in 2b that
 touch sessions (from gremlins: `epochs` and `settling` incremented the other
 way, `settle`'s zero check, the new-incarnation check; from go-mutesting:

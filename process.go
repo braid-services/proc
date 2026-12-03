@@ -545,6 +545,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	}
 	n.procs[id] = p
 	n.wg.Add(1)
+	n.releases.Add(1) // let go of by terminate, once its releases have joined
 	n.mu.Unlock()
 	n.spawned.Add(1)
 	if n.hooks != nil || n.subs.active() {
@@ -1369,6 +1370,7 @@ func (p *proc) exitReason(err error) string {
 }
 
 func (p *proc) terminate(reason string) {
+	defer p.n.releases.Done()
 	var err error
 	if reason != ReasonNormal {
 		err = errors.New(reason)

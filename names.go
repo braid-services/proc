@@ -229,7 +229,9 @@ func (c *Claim) notified(ev ClaimEvent) {
 // released: the name is p's to all the installation's nodes, whose Global
 // targets reach p. A name another process holds fails with a *TakenError,
 // which says which (errors.Is matches ErrTaken), unless WaitForName waits
-// for it. A node without Config.Names fails with ErrNoNames.
+// for it. A node without Config.Names fails with ErrNoNames. A claim the
+// store makes after p has exited is released before Claim returns ErrNoProc,
+// which may take up to Config.DialTimeout whatever ctx says.
 //
 // A claim the store loses, an etcd lease that ended, ends p with reason
 // ReasonNameLost, before another process can claim the name, unless it was
@@ -264,7 +266,7 @@ func (p *proc) Claim(ctx context.Context, name string, opts ...ClaimOption) (*Cl
 	if p.exited {
 		p.mu.Unlock()
 		c.end()
-		p.n.release(nc)
+		p.n.releaseNow(nc) // on the caller's goroutine, which waits for the store anyway
 		return nil, ErrNoProc
 	}
 	if p.claims == nil {
@@ -285,18 +287,21 @@ func (p *proc) claimNames() []string {
 	return names
 }
 
-// release gives up claims of a process that exited, in the background: the
+// release gives up a claim of a process that exited, in the background: the
 // store may be slow or out of reach, and the process's watchers are not to
-// wait for it. Stop waits for them, before it withdraws the node.
-func (n *Node) release(claims ...NameClaim) {
-	for _, nc := range claims {
-		n.releases.Go(unlabelled(func() { // started by the process that exited
-			ctx, cancel := context.WithTimeout(context.Background(), n.cfg.DialTimeout)
-			defer cancel()
-			if err := nc.Release(ctx); err != nil {
-				n.log.Warn("release of a global name failed", "err", err)
-			}
-		}))
+// wait for it. It is called by terminate, before terminate lets go of the
+// process's own count in n.releases, so it never joins that WaitGroup from
+// zero.
+func (n *Node) release(nc NameClaim) {
+	n.releases.Go(unlabelled(func() { n.releaseNow(nc) }))
+}
+
+// releaseNow gives up nc, within Config.DialTimeout.
+func (n *Node) releaseNow(nc NameClaim) {
+	ctx, cancel := context.WithTimeout(context.Background(), n.cfg.DialTimeout)
+	defer cancel()
+	if err := nc.Release(ctx); err != nil {
+		n.log.Warn("release of a global name failed", "err", err)
 	}
 }
 

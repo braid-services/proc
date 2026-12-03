@@ -234,7 +234,7 @@ type Node struct {
 	ctx      context.Context // parent of every process; cancelled first by Stop
 	cancel   context.CancelFunc
 	dialWG   sync.WaitGroup // finishDial goroutines; Stop waits for them
-	releases sync.WaitGroup // global names given up by processes that exited; Stop waits for them
+	releases sync.WaitGroup // each process until its terminate returns, and the releases of its global names (see release); Stop waits for them last
 
 	nextID   atomic.Uint64
 	nextRef  atomic.Uint64
@@ -287,7 +287,7 @@ type Node struct {
 	// only after it, so a peer's link events come up, down, in that order.
 	announcing map[string]int
 	settled    *sync.Cond
-	wg         sync.WaitGroup
+	wg         sync.WaitGroup // processes
 
 	spawned, exited, deadLetters atomic.Uint64
 	subs                         subscribers
@@ -654,9 +654,12 @@ func (n *Node) memberEvent(ev MemberEvent) {
 // processes receive Down{shutdown} while the links are still up: every
 // outbound link flushes, and is waited on until its peer ends it, or ctx is
 // done. A dial in flight completes within Config.DialTimeout and its link is
-// discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
-// these waits short, Stop returns its error. The Registrar's withdraw comes
-// last, and gets a second of its own if ctx is done by then.
+// discarded; Stop waits for it too, until ctx is done. Then it waits, until
+// ctx is done, for the release of the global names its processes held; a
+// process that outlives Stop releases its names once it exits, and a claim
+// completed after its process exited is released before Claim returns. If
+// ctx cuts any of these waits short, Stop returns its error. The Registrar's
+// withdraw comes last, and gets a second of its own if ctx is done by then.
 func (n *Node) Stop(ctx context.Context) error {
 	n.mu.Lock()
 	if n.stopping {

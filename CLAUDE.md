@@ -267,9 +267,13 @@ it; until then, this list.
   kept its labels would be charged to whichever process sent first.
 - The package opens no listener, reads no environment and installs no
   global; the application owns the `*grpc.Server`, credentials, discovery
-  and logging. Every goroutine it starts — a process, a link's reader and
-  writer, a dial — belongs to a node, and `Stop` waits for it (`n.wg`,
-  `n.dialWG`).
+  and logging. Every goroutine it starts — a process, a release of its
+  global names, a link's reader and writer, a dial — belongs to a node, and
+  `Stop` waits for it (`n.wg`, `n.dialWG`, `n.releases`), until its ctx is
+  done: a process that outlives `Stop`, and the releases it starts when it
+  exits, run on after `Stop` returns. A goroutine joins a WaitGroup only
+  before `Stop` waits on it or while the WaitGroup counts above zero: each
+  process holds a count in `n.releases` until its `terminate` returns.
 
 ## Testing strategy
 

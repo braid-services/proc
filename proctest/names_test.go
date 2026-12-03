@@ -79,12 +79,7 @@ func TestKillFreesNames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		release := make(chan struct{})
-		defer func() {
-			// The killed nodes' Stops have stopped waiting for releases before
-			// the stuck processes exit and release their names.
-			synctest.Wait()
-			close(release)
-		}()
+		defer close(release) // the stuck processes exit once the killed nodes' Stops gave up on them
 		hall := holder(t, c.Node("a"), release, "hall", proc.KeepOnLoss())
 		holder(t, c.Node("b"), release, "ledger")
 		c.Kill("b")
