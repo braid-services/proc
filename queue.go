@@ -170,7 +170,7 @@ func (q *queue[T]) refill() bool {
 	defer q.mu.Unlock()
 	q.out, q.in = q.in, q.out[:0]
 	q.head = 0
-	if n := int64(len(q.out)); n > q.peak.Load() {
+	if n := int64(len(q.out)); n > q.peak.Load() { //nomutant:conditionals-boundary storing an equal peak changes nothing
 		q.peak.Store(n)
 	}
 	if q.stamped && len(q.out) > 0 {

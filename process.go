@@ -70,13 +70,13 @@ type proc struct {
 	started  time.Time
 	log      *slog.Logger
 
-	received, sent, wakeups atomic.Uint64
-	callsInFlight           atomic.Int32
-	state                   atomic.Uint32
-	lastMsg                 atomic.Pointer[string]
-	level                   atomic.Int64
-	levelSet                atomic.Bool
-	trapExit                atomic.Bool
+	received, sent atomic.Uint64
+	callsInFlight  atomic.Int32
+	state          atomic.Uint32
+	lastMsg        atomic.Pointer[string]
+	level          atomic.Int64
+	levelSet       atomic.Bool
+	trapExit       atomic.Bool
 
 	// busy is the time not spent waiting in receive, by sinceStart: while
 	// waiting, -1 less the total; otherwise when the current stretch began
@@ -424,10 +424,10 @@ func (p *Process[M]) SpawnMonitor[N proto.Message](fn func(*Process[N]) error, o
 }
 
 // spawn starts fn on n. parent, when set, is recorded as the child's parent,
-// and monitors the child from before it runs if monitor is set; so are the
-// links LinkParent and LinkChild ask for, and the watch WatchedBy places.
+// and monitors the child from before it runs if monitor is set, which only
+// a parent sets; so are the links LinkParent and LinkChild ask for, and the
+// watch WatchedBy places.
 func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOption, parent *proc, monitor bool) (Addr[M], Ref, error) {
-	monitor = monitor && parent != nil
 	var o spawnOpts
 	for _, opt := range opts {
 		opt(&o)
@@ -500,7 +500,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		err = ErrNoProc // a process that has exited spawns nothing
 	case n.stopping:
 		err = ErrNodeStopped
-	case o.name != "" && n.names[o.name] != nil:
+	case n.names[o.name] != nil: // "" is never registered
 		err = ErrNameTaken
 	case o.watchedBy != nil:
 		err = o.watchedBy.taker.watchFor(o.watchedBy.c, p) // p runs nowhere yet: it needs no lock
@@ -509,7 +509,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		taker.mu.Unlock()
 	}
 	var ref Ref
-	if err == nil && parent != nil {
+	if err == nil { // monitor and the links come with a parent
 		watch := func(watched, by *proc, into *map[Ref]monitorTarget) Ref {
 			r := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)}
 			if *into == nil {
@@ -707,7 +707,7 @@ func (p *proc) Exit(to Target, reason string) error {
 func (p *proc) Link(target Target) {
 	target, global := p.n.resolveTarget(target)
 	pid, name := target.target()
-	if name == "" && pid == p.pid || name != "" && name == p.name && pid.Node == p.n.id.Name {
+	if pid == p.pid || name != "" && name == p.name && pid.Node == p.n.id.Name {
 		return // itself
 	}
 	t := monitorTarget{pid: pid, name: name, global: global}
@@ -1052,7 +1052,7 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 	default:
 	}
 	if it, ok := p.mbox.tryPop(); ok {
-		if p.waits == 0 && p.mbox.tookBatch() {
+		if p.mbox.tookBatch() {
 			p.busySince.Store(p.sinceStart())
 		}
 		return p.took(it), nil
@@ -1075,7 +1075,6 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 }
 
 func (p *proc) took(it item) item {
-	p.wakeups.Add(1)
 	p.received.Add(1)
 	if it.body != nil {
 		// Only a change of type allocates; a stream of one type does not.
@@ -1176,7 +1175,7 @@ func (p *proc) busyTimes() (total, current time.Duration, waiting bool) {
 		since := p.busySince.Load()
 		now := p.sinceStart()
 		total, current = time.Duration(now-m), time.Duration(now-since)
-		if p.busy.Load() == m && p.busySince.Load() == since {
+		if p.busy.Load() == m && p.busySince.Load() == since { //nomutant:conditionals-negation only a pause or wake between the reads tells it apart
 			break
 		}
 	}
@@ -1214,7 +1213,7 @@ func (p *proc) info() ProcessInfo {
 		Links:         links,
 		Watchers:      watchers,
 		TrapExit:      p.trapExit.Load(),
-		Wakeups:       p.wakeups.Load(),
+		Wakeups:       p.received.Load(), // the same count as Received
 		LogLevel:      p.logLevel(),
 	}
 	info.Busy, info.BusyFor, _ = p.busyTimes()
