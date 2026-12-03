@@ -192,6 +192,70 @@ func TestStartBoundsTheWatch(t *testing.T) {
 	})
 }
 
+// A StaticMembership reports each node of its map up, as whichever
+// incarnation it is, and none leaving: Members lists them all, c that never
+// started among them, and goes on listing a peer that restarts as it was,
+// while links with the new one go in. Each Watch, as a Start retried
+// makes, reports them all, and ends with its ctx, as Stop needs.
+func TestStaticMembership(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		static := proc.StaticMembership{"c": "addr-c", "b": "addr-b", "a": "addr-a"}
+		h := &memberHooks{}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
+			cfg.Membership = static
+			if name == "a" {
+				cfg.Hooks = h
+			}
+		})}, "a", "b")
+		a := c.Node("a")
+		members := func() string {
+			t.Helper()
+			synctest.Wait()
+			var out []string
+			for _, m := range a.Members() {
+				out = append(out, fmt.Sprintf("%s#%d@%s", m.Name, m.Incarnation, m.Addr))
+			}
+			return strings.Join(out, " ")
+		}
+		const all = "a#0@addr-a b#0@addr-b c#0@addr-c"
+		if got := members(); got != all {
+			t.Fatalf("members %q", got)
+		}
+		if _, err := spawnEcho(t, c.Node("b")).Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		c.Kill("b")
+		if _, err := spawnEcho(t, c.Restart("b")).Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatalf("the restarted b: %v", err)
+		}
+		got := members()
+		h.mu.Lock()
+		heard := strings.Join(h.log, ", ")
+		h.mu.Unlock()
+		if got != all || heard != "up a#0map[], up b#0map[], up c#0map[]" {
+			t.Fatalf("after b restarted: members %q, member hooks %q", got, heard)
+		}
+
+		for range 2 {
+			watching, cancel := context.WithCancel(t.Context())
+			events, err := static.Watch(watching)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for range len(static) {
+				if ev := <-events; ev.Up && ev.Member.Incarnation == 0 && ev.Member.Addr == static[ev.Member.Name] {
+					names = append(names, ev.Member.Name)
+				}
+			}
+			cancel()
+			if _, open := <-events; open || strings.Join(names, " ") != "a b c" {
+				t.Fatalf("reported %v up, open after its ctx %v", names, open)
+			}
+		}
+	})
+}
+
 func TestMembershipIsTheConfigs(t *testing.T) {
 	m := &fakeMembership{}
 	with, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: m})

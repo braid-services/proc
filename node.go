@@ -89,6 +89,25 @@ func (s StaticResolver) Resolve(_ context.Context, node string) (string, error) 
 	return "", fmt.Errorf("proc: unknown node %q", node)
 }
 
+// StaticMembership is a fixed cluster, node name -> address, as
+// StaticResolver is a fixed map of addresses, so one map can configure
+// both, and must then not change while a node uses it. Its Watch reports
+// each node up, as whichever incarnation it is, and none ever leaving:
+// Members lists every node of the map, reachable or not, with Incarnation
+// 0. Links still notice a dead peer by themselves.
+type StaticMembership map[string]string
+
+// Watch reports every node of s up, Addr its address, in name order, and
+// closes the channel once ctx is done.
+func (s StaticMembership) Watch(ctx context.Context) (<-chan MemberEvent, error) {
+	ch := make(chan MemberEvent, len(s)) // every event fits: nothing waits for a reader
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		ch <- MemberEvent{Member: Member{Name: name, Addr: s[name]}, Up: true}
+	}
+	context.AfterFunc(ctx, unlabelled(func() { close(ch) }))
+	return ch, nil
+}
+
 // Config configures a Node. Name, Resolver and Admit are required.
 type Config struct {
 	// Name is the node's logical name; peers address it by this.
@@ -118,6 +137,7 @@ type Config struct {
 	// cluster, or comes back as a newer incarnation, has its links dropped,
 	// which fires Down{noconnection} for monitors across them and fails
 	// pending calls. An older incarnation reported up is ignored.
+	// StaticMembership lists a fixed cluster.
 	Membership Membership
 	// DialOptions are used for every outbound connection: credentials,
 	// keepalive, interceptors. Keepalive is what turns a silent partition
