@@ -77,7 +77,8 @@ and list the other in its `Resolver`. Node `b` then calls a process spawned
 on `a` with `proc.WithName("greeter")` at
 `proc.Named[*wrapperspb.StringValue]("a", "greeter")`. `AdmitAll` trusts
 whoever can reach the server; `Config.Admit` is where a node checks its
-peers, by their TLS client certificates for instance.
+peers, by their TLS client certificates for instance, as `Config`'s
+mutual-TLS example does.
 
 ## Documentation
 

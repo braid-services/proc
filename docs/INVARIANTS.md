@@ -378,12 +378,13 @@ and count only from the peer they answer.
 
 - **Enforced by:** `serveLink` (`cfg.Admit`), `dispatch` (`opOf`, `admits`);
   `deliverReply`, `dropWatch` (an answer from the peer asked)
-- **Guards:** TestPolicyLetsAnswersThrough, TestAdmitRefuses, TestAdmitTLS,
+- **Guards:** TestPolicyLetsAnswersThrough, TestAdmitRefuses, TestAdmitByCertificate,
   TestPolicySeesOps, TestAPolicyJudgesByName,
   TestWhatAPolicyRefusesIsNoProcess, TestAnAnswerCountsOnlyFromItsPeer
 - **Broken on purpose:** `opOf` judged replies, `Down`s and demonitors:
   TestPolicyLetsAnswersThrough. `serveLink` ignored `Admit`'s error:
-  TestAdmitRefuses, TestAdmitTLS. `dispatch` ignored the `Policy`:
+  TestAdmitRefuses, TestAdmitByCertificate (the `Admit` of `Config`'s
+  mutual-TLS example). `dispatch` ignored the `Policy`:
   TestPolicySeesOps, TestAPolicyJudgesByName. A refused call, or monitor,
   went unanswered: TestAPolicyJudgesByName only;
   TestWhatAPolicyRefusesIsNoProcess was written. `dispatch` took a reply,

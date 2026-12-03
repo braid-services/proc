@@ -73,7 +73,8 @@ func ExampleNewNode() {
 		// Where the other nodes' gRPC servers listen.
 		Resolver: proc.StaticResolver{"stock": "stock.internal:7070"},
 		// Every peer that reaches the server is let in; across a network
-		// that is not trusted, AdmitTLS checks each peer's certificate.
+		// that is not trusted, Admit checks each peer's credentials, as
+		// Config's mutual-TLS example does.
 		Admit: proc.AdmitAll,
 		// The options for the connections to each peer: credentials,
 		// keepalive, interceptors.
@@ -109,7 +110,7 @@ func ExampleNewNode() {
 	// Output:
 	// <nil> orders []
 	// <nil>
-	// proc: Config.Admit is required: AdmitTLS admits peers whose certificates name them, AdmitAll every peer
+	// proc: Config.Admit is required: it checks each peer's credentials, or AdmitAll admits every peer
 }
 
 func ExampleNode_Spawn() {

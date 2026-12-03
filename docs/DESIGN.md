@@ -61,7 +61,7 @@ release.
 node, err := proc.NewNode(proc.Config{
 	Name:        "orders-1",
 	Resolver:    resolver,           // required: a node name to the address its gRPC server listens on
-	Admit:       proc.AdmitTLS(nil), // required: a peer's certificate must name its node
+	Admit:       admit,              // required: what a peer's credentials prove; proc.AdmitAll trusts the network
 	Membership:  membership,         // optional: which nodes are alive; proc.StaticMembership for a fixed set
 	DialOptions: dialOptions,        // func(peer string) []grpc.DialOption: credentials, keepalive, interceptors
 	Hooks:       hooks,              // optional: the one tap
@@ -123,7 +123,7 @@ The package's files, each one concern:
 | `addr.go` | `Addr[M]`, typed `Send` and `Call`, `Caller`, metadata |
 | `pid.go` | `PID`, `Name`, `Target`, `Ref`, `Down`, `Exited`, `Metadata`, reasons, the errors |
 | `queue.go` | the mailbox's and a link's queue |
-| `admit.go` | `AdmitAll`, `AdmitTLS`, `Op`, `Policy` |
+| `admit.go` | `AdmitAll`, `Op`, `Policy` |
 | `names.go` | `Global` and `Names` |
 | `hooks.go` | `Hooks` and what they are given, `NopHooks`, `JoinHooks`, `NodeID` |
 | `info.go` | the snapshots and their types, the pprof label keys |
@@ -982,7 +982,6 @@ type Op uint8 // OpSend, OpCall, OpMonitor (a link travels as one), OpExit
 type Policy func(op Op, name string) bool
 
 Admit func(ctx context.Context, peer NodeID) (Policy, error) // in Config, required; the peer's credentials are in ctx (grpc/peer)
-func AdmitTLS(pol Policy) func(context.Context, NodeID) (Policy, error)
 func AdmitAll(context.Context, NodeID) (Policy, error)
 ```
 
@@ -994,8 +993,9 @@ a link and, when it admits one, returns what the peer may ask over it
 
 | Rule | Why |
 |---|---|
-| **Required.** `NewNode` refuses a config without `Admit`. `AdmitTLS(pol)` admits a peer whose verified client certificate names its node exactly, as a DNS subject alternative name or an IP one of the address the name is, with no wildcard; `AdmitAll` admits every peer, for a network where whoever reaches the server is trusted | The node's service is mounted on the application's server, which may face more than the cluster. A peer is who its metadata says, so one admitted without proof may claim any node's name with a newer incarnation, and this node then refuses the real one for as long as it runs; it may also exit any process. Erlang asks for a cookie for the same reason; Proto.Actor checks nothing |
-| **Of who dials.** A dialer checks that the server's `Hello` names the node it dialed, and takes its word for it; that the server is that node is for the dial's credentials: `DialOptions(peer)` can give each peer's TLS a `ServerName` of the node's name | Server certificates commonly name hosts, not nodes, so proc does not check it itself |
+| **Required.** `NewNode` refuses a config without `Admit`. `AdmitAll` admits every peer, for a network where whoever reaches the server is trusted; elsewhere the application's `Admit` checks what the peer's credentials prove | The node's service is mounted on the application's server, which may face more than the cluster. A peer is who its metadata says, so one admitted without proof may claim any node's name with a newer incarnation, and this node then refuses the real one for as long as it runs; it may also exit any process. Erlang asks for a cookie for the same reason; Proto.Actor checks nothing |
+| **The scheme is the application's.** proc ships `Admit`, `Policy` and `AdmitAll`, and no check of a certificate. `Config`'s mutual-TLS example is the reference, its certificate authority included: the server verifies client certificates; `Admit` takes a peer whose verified certificate names its node exactly, a DNS subject alternative name equal to the name or an IP one equal to the address the name is, with no wildcard; and a dial takes a server whose certificate names the node dialed, by its `ServerName` and the same exact match. Tests check those functions | How a credential names a node is decided where the credentials are, by the application: its CA, and whether a node is a DNS name, an IP address, a SPIFFE ID or a URI. One scheme in the core would be wrong for every installation that names its nodes another way, and an example is code the application reads and owns |
+| **Of who dials.** A dialer checks that the server's `Hello` names the node it dialed, and takes its word for it; that the server is that node is for the dial's credentials: `DialOptions(peer)` can give each peer's TLS a `ServerName` of the node's name, which crypto/tls matches by a wildcard too, and a `VerifyConnection` that matches it exactly, as the mutual-TLS example does | Server certificates commonly name hosts, not nodes, so proc does not check it itself |
 | **One decision per link.** The `Policy` is kept on the inbound link and judges every request the peer sends on it; a nil one lets everything through. It runs on the goroutine that reads the link, so it should not block | Whether a peer may link and what it may do come from the same evidence, so they are one decision; two hooks would read the certificate twice and could disagree |
 | **By the name of the process.** A request by name is judged by that name, one by PID by the name the process was spawned with, "" if none | A name is what a node offers others; a PID is not a capability, since incarnations and IDs can be guessed |
 | **Refused is not there.** A refused call fails with `ErrNoProc`, a monitor or a link gets `Down{noproc}`, a message or an exit is dropped; this node counts a dead letter with reason `denied` | The peer learns nothing of what it may not reach, and nothing on the wire is added for it |

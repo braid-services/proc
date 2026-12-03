@@ -2,52 +2,16 @@ package proc
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"net"
-	"slices"
-
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/peer"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // AdmitAll is a Config.Admit that admits every peer, with no Policy: for a
 // network where whoever can reach the node's gRPC server is trusted, since
-// such a peer may claim any node name and exit any process.
+// such a peer may claim any node name and exit any process. Elsewhere an
+// Admit of the application's checks the peer's credentials, as Config's
+// mutual-TLS example does.
 func AdmitAll(context.Context, NodeID) (Policy, error) { return nil, nil }
-
-var errNoCertificate = errors.New("proc: no verified client certificate")
-
-// AdmitTLS is a Config.Admit that admits a peer whose verified TLS client
-// certificate names the node it claims to be, and judges it by pol, nil for
-// no Policy. The name is a DNS subject alternative name equal to the node's,
-// or an IP one of the address the node's name is; a wildcard names no node,
-// since a node name is a name, not a host to match. The server's
-// credentials must verify client certificates
-// (tls.RequireAndVerifyClientCert), or no peer is admitted.
-//
-// It proves who dialed this node. That the node this one dials is the one
-// it meant is for the dial's own credentials: Config.DialOptions can give
-// each peer's TLS a ServerName of the peer's node name.
-func AdmitTLS(pol Policy) func(ctx context.Context, peer NodeID) (Policy, error) {
-	return func(ctx context.Context, id NodeID) (Policy, error) {
-		p, ok := peer.FromContext(ctx)
-		if !ok {
-			return nil, errNoCertificate
-		}
-		info, _ := p.AuthInfo.(credentials.TLSInfo) // not TLS: the zero TLSInfo, with no chains
-		if len(info.State.VerifiedChains) == 0 || len(info.State.VerifiedChains[0]) == 0 {
-			return nil, errNoCertificate
-		}
-		cert, ip := info.State.VerifiedChains[0][0], net.ParseIP(id.Name)
-		if !slices.Contains(cert.DNSNames, id.Name) && (ip == nil || !slices.ContainsFunc(cert.IPAddresses, ip.Equal)) {
-			return nil, fmt.Errorf("proc: the certificate does not name node %q", id.Name)
-		}
-		return pol, nil
-	}
-}
 
 // Op is what a peer asks of a process on this node, as a Policy sees it.
 type Op uint8

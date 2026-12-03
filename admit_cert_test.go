@@ -2,20 +2,14 @@ package proc_test
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"errors"
-	"math/big"
 	"net"
+	"strings"
 	"testing"
 	"testing/synctest"
-	"time"
 
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
@@ -26,99 +20,26 @@ import (
 	"braid.services/proc/internal/testpb"
 )
 
-// testCA issues certificates naming nodes, valid from 1970, since the
-// clock in a synctest bubble starts in 2000.
-type testCA struct {
-	cert *x509.Certificate
-	key  *ecdsa.PrivateKey
-	pool *x509.CertPool
-}
-
-func newTestCA(t *testing.T) *testCA {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"},
-		NotBefore: time.Unix(0, 0), NotAfter: time.Unix(1<<32, 0),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, _ := x509.ParseCertificate(der)
-	pool := x509.NewCertPool()
-	pool.AddCert(cert)
-	return &testCA{cert: cert, key: key, pool: pool}
-}
-
-// issue makes a certificate for a client and a server that names dnsName.
-func (ca *testCA) issue(t *testing.T, dnsName string) tls.Certificate {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: dnsName}, DNSNames: []string{dnsName},
-		NotBefore: time.Unix(0, 0), NotAfter: time.Unix(1<<32, 0),
-		KeyUsage:    x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
-}
-
-// mtlsNode starts a node named name over bufconn, serving with mTLS that
-// verifies clients against ca, presenting cert both ways, and admitting
-// peers with AdmitTLS. lns are the other nodes' listeners, by name.
+// mtlsNode is startTLSNode, stopped when the test ends.
 func mtlsNode(t *testing.T, name string, cert tls.Certificate, ca *testCA, lns map[string]*bufconn.Listener) *proc.Node {
 	t.Helper()
-	ln := bufconn.Listen(1 << 20)
-	lns[name] = ln
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
-		Certificates: []tls.Certificate{cert}, ClientCAs: ca.pool, ClientAuth: tls.RequireAndVerifyClientCert,
-	})))
-	resolver := proc.StaticResolver{}
-	for _, peer := range []string{"a", "b", "c"} {
-		resolver[peer] = "passthrough:///" + peer
-	}
-	n, err := proc.NewNode(proc.Config{
-		Name: name, Resolver: resolver, Admit: proc.AdmitTLS(nil),
-		DialOptions: func(string) []grpc.DialOption {
-			return []grpc.DialOption{
-				grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: ca.pool})),
-				grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) { return lns[addr].DialContext(ctx) }),
-			}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.Register(srv)
-	go func() { _ = srv.Serve(ln) }()
-	if err := n.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = n.Stop(context.Background()); srv.Stop() })
+	n, stop := startTLSNode(name, cert, ca.pool, lns)
+	t.Cleanup(stop)
 	return n
 }
 
 // Guards I17.
-func TestAdmitTLS(t *testing.T) {
+func TestAdmitByCertificate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ca := newTestCA(t)
+		ca := newTestCA()
 		lns := map[string]*bufconn.Listener{}
-		a := mtlsNode(t, "a", ca.issue(t, "a"), ca, lns)
-		b := mtlsNode(t, "b", ca.issue(t, "b"), ca, lns)
+		for _, name := range []string{"a", "b", "c"} {
+			lns[name] = bufconn.Listen(1 << 20)
+		}
+		a := mtlsNode(t, "a", ca.issue("a"), ca, lns)
+		b := mtlsNode(t, "b", ca.issue("b"), ca, lns)
 		// c's certificate names another node: what it claims is not proven.
-		c := mtlsNode(t, "c", ca.issue(t, "someone-else"), ca, lns)
+		c := mtlsNode(t, "c", ca.issue("someone-else"), ca, lns)
 		e := spawnEcho(t, b)
 
 		// Each certificate names its node: admitted.
@@ -134,9 +55,25 @@ func TestAdmitTLS(t *testing.T) {
 	})
 }
 
+// A dial takes a server whose certificate names the node dialed exactly: a
+// wildcard, which crypto/tls's check of ServerName matches, does not.
+func TestADialMatchesTheServerExactly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ca := newTestCA()
+		lns := map[string]*bufconn.Listener{"a.prod": bufconn.Listen(1 << 20), "b.prod": bufconn.Listen(1 << 20)}
+		a := mtlsNode(t, "a.prod", ca.issue("a.prod"), ca, lns)
+		mtlsNode(t, "b.prod", ca.issue("*.prod"), ca, lns)
+		err := a.SendTo(ctx(t), proc.Name{Node: "b.prod", Name: "x"}, &testpb.Ping{})
+		if le, ok := errors.AsType[*proc.LinkError](err); !ok || status.Code(le.Err) != codes.Unavailable ||
+			!strings.Contains(err.Error(), "the certificate does not name node") {
+			t.Fatalf("a to b: %v", err)
+		}
+	})
+}
+
 // A certificate names a node exactly: no wildcard, no other case.
-func TestAdmitTLSMatchesExactly(t *testing.T) {
-	admit := proc.AdmitTLS(nil)
+func TestAdmitByCertificateMatchesExactly(t *testing.T) {
+	admit := admitByCertificate
 	with := func(cert *x509.Certificate) context.Context {
 		return peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{
 			VerifiedChains: [][]*x509.Certificate{{cert}},
@@ -163,8 +100,8 @@ func TestAdmitTLSMatchesExactly(t *testing.T) {
 	}
 }
 
-func TestAdmitTLSWithoutAVerifiedCertificate(t *testing.T) {
-	admit := proc.AdmitTLS(nil)
+func TestAdmitByCertificateWithoutAVerifiedCertificate(t *testing.T) {
+	admit := admitByCertificate
 	peerB := proc.NodeID{Name: "b"}
 	if _, err := admit(t.Context(), peerB); err == nil {
 		t.Fatal("admitted with no peer")
@@ -185,8 +122,8 @@ func TestAdmitTLSWithoutAVerifiedCertificate(t *testing.T) {
 // A node name that is not an IP address is matched against DNS names only,
 // even by a certificate whose IP address is empty, which crypto/x509 never
 // parses but a caller building its own TLSInfo can pass.
-func TestAdmitTLSMatchesNoIPForAName(t *testing.T) {
-	admit := proc.AdmitTLS(nil)
+func TestAdmitByCertificateMatchesNoIPForAName(t *testing.T) {
+	admit := admitByCertificate
 	for _, c := range []struct {
 		dns   []string
 		admit bool
@@ -203,11 +140,11 @@ func TestAdmitTLSMatchesNoIPForAName(t *testing.T) {
 
 // A verified chain with no certificate in it is no certificate: refused,
 // never a panic.
-func TestAdmitTLSRefusesAnEmptyChain(t *testing.T) {
+func TestAdmitByCertificateRefusesAnEmptyChain(t *testing.T) {
 	ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
 		State: tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{}}},
 	}})
-	if _, err := proc.AdmitTLS(nil)(ctx, proc.NodeID{Name: "a"}); err == nil {
+	if _, err := admitByCertificate(ctx, proc.NodeID{Name: "a"}); err == nil {
 		t.Fatal("admitted")
 	}
 }

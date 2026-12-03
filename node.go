@@ -83,9 +83,10 @@ type Config struct {
 	// that dial.
 	//
 	// It is required, since a peer that is let in may exit any process, and
-	// claim any node name: AdmitTLS admits a peer whose verified certificate
-	// names its node, and AdmitAll every peer, for a network where whoever
-	// reaches the server is trusted.
+	// claim any node name. AdmitAll admits every peer, for a network where
+	// whoever reaches the server is trusted; elsewhere Admit checks what the
+	// peer's credentials prove, as the mutual-TLS example does with its
+	// verified certificate.
 	Admit func(ctx context.Context, peer NodeID) (Policy, error)
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
@@ -228,7 +229,7 @@ func NewNode(cfg Config) (*Node, error) {
 		return nil, errors.New("proc: Config.Resolver is required")
 	}
 	if cfg.Admit == nil {
-		return nil, errors.New("proc: Config.Admit is required: AdmitTLS admits peers whose certificates name them, AdmitAll every peer")
+		return nil, errors.New("proc: Config.Admit is required: it checks each peer's credentials, or AdmitAll admits every peer")
 	}
 	if cfg.MaxMessageSize != 0 && cfg.MaxMessageSize < minMessageSize {
 		return nil, fmt.Errorf("proc: Config.MaxMessageSize is %d, less than %d", cfg.MaxMessageSize, minMessageSize)

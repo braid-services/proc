@@ -33,15 +33,17 @@ limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
 `Name`, `Ref`, `Down`, the error types), `doc.go` (the package doc),
-`queue.go` (the mailbox and link queue), `admit.go` (`Policy`, `AdmitTLS`),
+`queue.go` (the mailbox and link queue), `admit.go` (`Policy`, `AdmitAll`),
 `names.go` (global names), `hooks.go`, `info.go` (the inspection types and
 the snapshots that fill them, the pprof label keys). Tests are grouped by
 behaviour, in files named for it (`invariants_test.go` by invariant), with
 the helpers most tests share in `helpers_test.go` and
 `helpers_internal_test.go`, and a helper of one behaviour beside its tests.
-`example_test.go` holds the godoc examples. `proctest` runs clusters over
-bufconn; `internal/testpb` holds the tests' messages; `proto/braid/proc/v1`
-is the wire.
+`example_test.go` holds the godoc examples but one: mutual TLS is alone in
+`example_tls_test.go`, so that godoc shows the whole file, and its
+`admitByCertificate` is what `admit_cert_test.go` tests. `proctest` runs
+clusters over bufconn; `internal/testpb` holds the tests' messages;
+`proto/braid/proc/v1` is the wire.
 
 ## Working rules
 
@@ -245,8 +247,9 @@ message as a dead letter and a call with `ErrMailboxFull` (sent as
 `STATUS_MAILBOX_FULL`), never a `Down` or an `Exited`.
 
 **Admission is one decision per link.** `Config.Admit` is required, since a
-peer is whoever its metadata says: `AdmitTLS` checks that the peer's
-certificate names its node, `AdmitAll` trusts the network. It refuses a link,
+peer is whoever its metadata says: `AdmitAll` trusts the network, and any
+other check is the application's, as its credentials are (the mutual-TLS
+example's `admitByCertificate` is the reference). It refuses a link,
 which the peer sees as `PermissionDenied`, or returns the `Policy` that
 judges the sends, calls, monitors (a link travels as one) and exits on it, by
 process name. What a `Policy` refuses is answered as for a process that does
