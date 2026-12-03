@@ -7,8 +7,8 @@ import (
 
 func itoa(v uint64) string { return strconv.FormatUint(v, 10) }
 
-// The pprof labels a process's goroutine carries, and the goroutines its code
-// starts: a profile splits by them (see docs/DESIGN.md, Observability).
+// The pprof labels a process's goroutine carries, as do the goroutines it
+// starts, which inherit them: a profile splits by them.
 const (
 	ProfileLabel = "proc.label" // WithLabel
 	ProfilePID   = "proc.pid"   // PID.String

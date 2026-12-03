@@ -34,7 +34,7 @@ type Member struct {
 	Name        string
 	Incarnation uint64
 	Addr        string            // as the Membership reports it; links are dialed through Config.Resolver
-	Metadata    map[string]string // what it says of itself, its version or zone say; not to be modified
+	Metadata    map[string]string // as the Membership reports it: its version or zone, say; not to be modified
 }
 
 // Membership is the cluster's authoritative view of which nodes are alive.
@@ -119,14 +119,15 @@ type Config struct {
 	// The peer refuses them for as long as it runs, whatever its Membership
 	// reports: a random or hashed Incarnation would be refused whenever it
 	// came out lower than the last one. So a node keeps, for each peer name
-	// it meets, the newest incarnation and a count of ended sessions while
-	// it runs: a few dozen bytes a name, which add up over a long run where
-	// node names change with each start. Zero picks the current
-	// Unix time in nanoseconds, which grows as long as the clocks of the
-	// hosts the node starts on agree to within the time between two starts,
-	// or one more than the last incarnation picked in this program, if the
-	// clock has not moved since: a coarse clock, or a testing/synctest
-	// bubble, whose clock stands still until every goroutine in it waits.
+	// it meets, the newest incarnation, a count of ended sessions and a few
+	// more numbers while it runs: 180 to 275 bytes a name, which add up over
+	// a long run where node names change with each start (a thousand new
+	// names a day is about 90 MB a year). Zero picks the current Unix time
+	// in nanoseconds, which grows as long as the clocks of the hosts the
+	// node starts on agree to within the time between two starts, or one
+	// more than the last incarnation picked in this program, if the clock
+	// has not moved since: a coarse clock, or a testing/synctest bubble,
+	// whose clock stands still until every goroutine in it waits.
 	Incarnation uint64
 	// Resolver maps peer names to addresses.
 	Resolver Resolver
@@ -268,11 +269,11 @@ type Node struct {
 	stopped  bool               // links closed: no new links
 	// settling counts, per peer, the changes to its links that were decided
 	// under mu and are still being carried out: a teardown until the peer is
-	// declared down, a new inbound link until it is announced. A new inbound
-	// link waits for none to be under way (settled, on mu), so nothing it
-	// carries overtakes the old session's Downs, and the peer's inbound link
-	// events come in order. (A dial is not held up: its link carries nothing
-	// in.)
+	// declared down, a new inbound link until it is announced. A new link
+	// waits for none to be under way (settled, on mu), an inbound one in
+	// serveLink and a dialed one in admit, so nothing the new session carries
+	// overtakes the old session's Downs, and the old session's end fails
+	// nothing that went on the new one.
 	settling map[string]int
 	// announcing counts, per peer, the sessions with it that began (see
 	// linkUp) and are still being announced: the end of one is announced

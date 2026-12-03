@@ -1,6 +1,7 @@
 // Package proctest runs a proc cluster inside one test binary. Nodes talk
 // over in-memory gRPC connections (bufconn), so a multi-node scenario,
-// including a partition or a node dying, needs no sockets and no registry.
+// including a partition or a node dying, needs no sockets and no discovery
+// service.
 //
 // Every node's Hooks include one of the Cluster's own, which Kill waits on,
 // so its nodes never run the paths of a node without hooks.
