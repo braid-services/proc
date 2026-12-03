@@ -22,12 +22,15 @@ says what changed and how to move.
 
 ## Example
 
+A node, a process that answers, and a call to it:
+
 ```go
 package main
 
 import (
 	"context"
 	"fmt"
+	"log"
 
 	"braid.services/proc"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -37,50 +40,44 @@ func main() {
 	ctx := context.Background()
 	node, err := proc.NewNode(proc.Config{
 		Name:     "a",
-		Resolver: proc.StaticResolver{"b": "10.0.0.2:9000"}, // where peers' gRPC servers listen
-		Admit:    proc.AdmitAll,                             // trusts the network; see AdmitTLS
+		Resolver: proc.StaticResolver{},
+		Admit:    proc.AdmitAll,
 	})
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 	defer node.Stop(ctx)
-	// A process whose mailbox takes *wrapperspb.StringValue, and nothing else.
-	greeter, _ := node.Spawn(func(p *proc.Process[*wrapperspb.StringValue]) error {
+
+	greeter, err := node.Spawn(func(p *proc.Process[*wrapperspb.StringValue]) error {
 		for {
 			m, err := p.Receive()
 			if err != nil {
-				return err // asked to exit, or the node is stopping
+				return err
 			}
-			fmt.Println("got", m.Body.GetValue())
-			if m.IsCall() {
-				m.Reply(wrapperspb.String("hello, "+m.Body.GetValue()), nil)
-			}
+			m.Reply(wrapperspb.String("hello, "+m.Body.GetValue()), nil)
 		}
-	}, proc.WithName("greeter"))
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	greeter.Send(ctx, node, wrapperspb.String("a message")) // returns once queued
-	r, err := greeter.Call[*wrapperspb.StringValue](ctx, node, wrapperspb.String("world"))
-	fmt.Println(r.GetValue(), err)
+	reply, err := greeter.Call[*wrapperspb.StringValue](ctx, node, wrapperspb.String("world"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(reply.GetValue())
 }
 ```
 
-It prints:
+It prints `hello, world`. `Spawn` returns an address typed by the process's
+mailbox, so a `Call` with any other message does not compile.
 
-```
-got a message
-got world
-hello, world <nil>
-```
-
-The address `Spawn` returns carries the mailbox's type, so sending anything
-else does not compile.
-
-To serve peers, mount the node on your gRPC server with
-`node.Register(grpcServer)`. Node `b` then reaches the process as
-`proc.Named[*wrapperspb.StringValue]("a", "greeter")`. Each node's
-`Resolver` must list the other, because a node sends only on links it dials
-itself. In production, use `AdmitTLS`, which admits only peers whose client
-certificates name their nodes.
+For two nodes, mount each on its gRPC server with `node.Register(server)`
+and list the other in its `Resolver`. Node `b` then calls a process spawned
+on `a` with `proc.WithName("greeter")` at
+`proc.Named[*wrapperspb.StringValue]("a", "greeter")`. `AdmitAll` trusts
+whoever can reach the server; `Config.Admit` is where a node checks its
+peers, by their TLS client certificates for instance.
 
 ## Documentation
 
