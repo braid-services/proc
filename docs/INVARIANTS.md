@@ -525,7 +525,9 @@ program's. `Stop` waits, until its ctx is done, for the goroutines it
 counts: processes, dials and the Membership's watch; it closes every link,
 whose goroutines end with their stream, uncounted: an outbound link's writer
 and reader once `Stop` has flushed and closed it, an inbound link's reader
-once its handler returns to the gRPC server the application owns. A
+once its handler returns to the gRPC server the application owns. The wait
+for a dropped link's writer (`closed`) is counted in `closing`, which
+`Stop` waits for. A
 Membership's watch that `Start` gave up is drained, uncounted, until the
 Membership closes it.
 

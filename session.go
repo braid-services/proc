@@ -159,7 +159,7 @@ func (n *Node) outLost(l *outLink, err error) {
 	}
 	n.mu.Unlock()
 	if current {
-		defer n.closed(l) // last: once the peer's next link may go in
+		defer n.closed(l)
 	}
 	if down {
 		defer n.settle(peer)
@@ -224,7 +224,7 @@ func (n *Node) linksLost(out *outLink, in *inLink, err error) {
 		n.mu.Lock()
 		n.closing++
 		n.mu.Unlock()
-		defer n.closed(out) // last: once the peer's next link may go in
+		defer n.closed(out)
 	}
 	defer n.settle(id.Name)
 	if out != nil {
@@ -236,14 +236,18 @@ func (n *Node) linksLost(out *outLink, in *inLink, err error) {
 	n.peerDown(id, err)
 }
 
-// closed waits for the writer of l, an outbound link counted in closing
-// and closed, to be quiet (see outLink.quiet), and uncounts it.
+// closed uncounts l, an outbound link counted in closing and closed, once
+// its writer is quiet (see outLink.quiet), on a goroutine of its own: the
+// teardown goes on, and the writer, which may be the caller, reports what
+// it failed to write meanwhile. Stop waits for closing, so for it.
 func (n *Node) closed(l *outLink) {
-	l.quiet()
-	n.mu.Lock()
-	n.closing--
-	n.mu.Unlock()
-	n.settled.Broadcast()
+	go unlabelled(func() {
+		l.quiet()
+		n.mu.Lock()
+		n.closing--
+		n.mu.Unlock()
+		n.settled.Broadcast()
+	})()
 }
 
 // settle ends a change to peer's links begun under n.mu (see settling).

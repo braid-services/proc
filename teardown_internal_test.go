@@ -572,8 +572,9 @@ func (*cancelledStream) CloseSend() error { return nil }
 // Stop waits for a link's writer, caught in Send as the link closed, to
 // report what it could not write: its dead letters come before Stop
 // returns, whoever closed the link: Stop, the link's reader, which saw it
-// break, or Disconnect. Stop's ctx bounds that wait, as its others, and a
-// later Stop waits for that writer in turn.
+// break, or Disconnect, which itself does not wait for it. Stop's ctx
+// bounds that wait, as its others, and a later Stop waits for that writer
+// in turn.
 // Guards I11.
 func TestStopWaitsForAWritersDeadLetters(t *testing.T) {
 	for _, closer := range []string{"stop", "stop cut short", "reader", "disconnect"} {
@@ -620,7 +621,10 @@ func TestStopWaitsForAWritersDeadLetters(t *testing.T) {
 				case "reader":
 					s.recv <- errors.New("reset")
 				case "disconnect":
-					go n.Disconnect("b")
+					disconnected := make(chan struct{})
+					go func() { n.Disconnect("b"); close(disconnected) }()
+					<-h.dead.entered
+					<-disconnected // while the writer's hook is held
 				}
 				if stopsAfter(t, n, h.dead) {
 					t.Fatal("Stop returned while the writer ran OnDeadLetter")

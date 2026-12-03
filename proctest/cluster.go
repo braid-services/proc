@@ -141,9 +141,7 @@ func NewWith(t testing.TB, opts []Option, names ...string) *Cluster {
 		c.mu.Lock()
 		members := make([]*member, 0, len(c.nodes))
 		for _, m := range c.nodes {
-			if !m.dead { // Kill or Stop stopped it, as far as it will
-				members = append(members, m)
-			}
+			members = append(members, m)
 		}
 		conns := slices.Collect(maps.Values(c.conns))
 		c.mu.Unlock()

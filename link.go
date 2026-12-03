@@ -159,7 +159,7 @@ func (l *outLink) writeLoop() {
 				if !l.q.putBack(batch[k:]) {
 					n.lost(l.peer.Name, batch[k:], err) // the link has closed meanwhile
 				}
-				wrote() // before outLost, which waits for it
+				wrote() // what it failed to write is reported: quiet need wait no more
 				// EOF says only that the stream has ended: the reader's Recv
 				// says how, cleanly or with the peer's status, and loses the link.
 				if !errors.Is(err, io.EOF) {
@@ -214,8 +214,8 @@ func (l *outLink) finish(ctx context.Context) (cut bool) {
 
 // quiet waits, once the link is closed, for its writer to have reported
 // what it failed to write: a Send that the close cut short ends in dead
-// letters, which a teardown, and Stop, wait for (I11). The close cancels the
-// stream, so the writer is not held for long.
+// letters, which Stop waits for (I11), through closed or finish. The close
+// cancels the stream, so the writer is not held for long.
 func (l *outLink) quiet() {
 	if l.written != nil {
 		<-l.written
