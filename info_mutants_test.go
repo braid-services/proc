@@ -15,7 +15,7 @@ func TestNumbersInText(t *testing.T) {
 	if s := proc.Op(10).String(); s != "op(10)" {
 		t.Error(s)
 	}
-	if s := proc.ProcessState(4).String() + proc.LinkState(3).String(); s != "ProcessState(4)LinkState(3)" {
+	if s := proc.State(4).String() + proc.LinkState(3).String(); s != "State(4)LinkState(3)" {
 		t.Error(s)
 	}
 }

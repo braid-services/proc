@@ -1065,7 +1065,7 @@ func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
 	}
 }
 
-func (p *proc) setState(s ProcessState) { p.state.Store(uint32(s)) }
+func (p *proc) setState(s State) { p.state.Store(uint32(s)) }
 
 // sinceStart is the clock busy is kept by.
 func (p *proc) sinceStart() int64 { return int64(time.Since(p.started)) }
@@ -1114,17 +1114,17 @@ func typeString[M proto.Message]() string {
 	return "proto.Message"
 }
 
-func (p *proc) info() ProcessInfo {
+func (p *proc) info() Info {
 	p.mu.Lock()
 	monitors, links, watchers := len(p.monitors), len(p.links), len(p.watchers)
 	p.mu.Unlock()
-	info := ProcessInfo{
+	info := Info{
 		PID:           p.pid,
 		Name:          p.name,
 		Label:         p.label,
 		Type:          p.typ,
 		Parent:        p.parent,
-		State:         ProcessState(p.state.Load()),
+		State:         State(p.state.Load()),
 		StartedAt:     p.started,
 		Received:      p.received.Load(),
 		Sent:          p.sent.Load(),

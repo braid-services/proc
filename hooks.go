@@ -46,8 +46,8 @@ type Done func(err error)
 // the message. They must not modify md, which may be shared; return a copy
 // to change it.
 type Hooks interface {
-	OnSpawn(ProcessInfo)
-	OnExit(info ProcessInfo, reason string)
+	OnSpawn(Info)
+	OnExit(info Info, reason string)
 	OnSend(s SendInfo, md Metadata) (Metadata, Done)
 	OnReceive(r ReceiveInfo, md Metadata) (Metadata, Done)
 	// OnDeadLetter runs when a message could not be delivered: no such
@@ -79,8 +79,8 @@ type Hooks interface {
 // NopHooks implements Hooks with no-ops, for embedding.
 type NopHooks struct{}
 
-func (NopHooks) OnSpawn(ProcessInfo)                                   {}
-func (NopHooks) OnExit(ProcessInfo, string)                            {}
+func (NopHooks) OnSpawn(Info)                                          {}
+func (NopHooks) OnExit(Info, string)                                   {}
 func (NopHooks) OnSend(_ SendInfo, md Metadata) (Metadata, Done)       { return md, nil }
 func (NopHooks) OnReceive(_ ReceiveInfo, md Metadata) (Metadata, Done) { return md, nil }
 func (NopHooks) OnDeadLetter(PID, PID, proto.Message, string)          {}
@@ -111,13 +111,13 @@ func JoinHooks(hs ...Hooks) Hooks {
 
 type joined []Hooks
 
-func (j joined) OnSpawn(i ProcessInfo) {
+func (j joined) OnSpawn(i Info) {
 	for _, h := range j {
 		h.OnSpawn(i)
 	}
 }
 
-func (j joined) OnExit(i ProcessInfo, reason string) {
+func (j joined) OnExit(i Info, reason string) {
 	for _, h := range j {
 		h.OnExit(i, reason)
 	}

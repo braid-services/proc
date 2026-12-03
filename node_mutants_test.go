@@ -283,7 +283,7 @@ func TestProcessCountsItsSendsAndCalls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		check := func(state proc.ProcessState, inFlight uint32) {
+		check := func(state proc.State, inFlight uint32) {
 			t.Helper()
 			synctest.Wait()
 			info, _ := n.Process(caller.PID())

@@ -32,7 +32,7 @@ type tapHooks struct {
 }
 
 type tapExit struct {
-	info   proc.ProcessInfo
+	info   proc.Info
 	reason string
 }
 
@@ -51,7 +51,7 @@ func (h *tapHooks) OnReceive(r proc.ReceiveInfo, md proc.Metadata) (proc.Metadat
 	}
 }
 
-func (h *tapHooks) OnExit(info proc.ProcessInfo, reason string) {
+func (h *tapHooks) OnExit(info proc.Info, reason string) {
 	h.mu.Lock()
 	h.exits[info.PID] = tapExit{info, reason}
 	h.mu.Unlock()

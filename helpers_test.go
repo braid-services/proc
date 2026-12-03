@@ -157,15 +157,15 @@ func noMore[M proto.Message](t *testing.T, ch <-chan proc.Msg[M]) {
 
 // heard is one call of a recorder's hooks.
 type heard struct {
-	kind    string           // "spawn", "exit", "link-up", "link-down", "dead-letter", "member-up" or "member-down"
-	process proc.ProcessInfo // spawn, exit
-	reason  string           // exit, dead letter
-	peer    proc.NodeID      // link up, link down
-	err     error            // link down
-	from    proc.PID         // dead letter
-	to      proc.PID         // dead letter
-	body    proto.Message    // dead letter
-	member  proc.Member      // member up, member down
+	kind    string        // "spawn", "exit", "link-up", "link-down", "dead-letter", "member-up" or "member-down"
+	process proc.Info     // spawn, exit
+	reason  string        // exit, dead letter
+	peer    proc.NodeID   // link up, link down
+	err     error         // link down
+	from    proc.PID      // dead letter
+	to      proc.PID      // dead letter
+	body    proto.Message // dead letter
+	member  proc.Member   // member up, member down
 }
 
 // recorder is a Hooks that passes what it hears to each listener, from when
@@ -196,8 +196,8 @@ func (r *recorder) tell(ev heard) {
 	}
 }
 
-func (r *recorder) OnSpawn(info proc.ProcessInfo) { r.tell(heard{kind: "spawn", process: info}) }
-func (r *recorder) OnExit(info proc.ProcessInfo, reason string) {
+func (r *recorder) OnSpawn(info proc.Info) { r.tell(heard{kind: "spawn", process: info}) }
+func (r *recorder) OnExit(info proc.Info, reason string) {
 	r.tell(heard{kind: "exit", process: info, reason: reason})
 }
 func (r *recorder) OnDeadLetter(from, to proc.PID, body proto.Message, reason string) {
@@ -276,8 +276,8 @@ type countingHooks struct {
 	lastDead                                                                                atomic.Pointer[string]
 }
 
-func (h *countingHooks) OnSpawn(proc.ProcessInfo)        { h.spawns.Add(1) }
-func (h *countingHooks) OnExit(proc.ProcessInfo, string) { h.exits.Add(1) }
+func (h *countingHooks) OnSpawn(proc.Info)        { h.spawns.Add(1) }
+func (h *countingHooks) OnExit(proc.Info, string) { h.exits.Add(1) }
 func (h *countingHooks) OnSend(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
 	h.sends.Add(1)
 	return md, nil

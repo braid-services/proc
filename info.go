@@ -15,19 +15,19 @@ const (
 	ProfileName  = "proc.name"  // WithName; absent for an unnamed process
 )
 
-// ProcessState is where a process is in its loop.
-type ProcessState uint8
+// State is where a process is in its loop.
+type State uint8
 
 const (
-	StateIdle         ProcessState = iota // blocked in Receive
-	StateRunning                          // between Receive calls
-	StateWaitingReply                     // blocked in Call
+	StateIdle         State = iota // blocked in Receive
+	StateRunning                   // between Receive calls
+	StateWaitingReply              // blocked in Call
 	StateExiting
 )
 
 var processStates = [...]string{"idle", "running", "waiting-reply", "exiting"}
 
-func (s ProcessState) String() string { return enumName(processStates[:], int(s), "ProcessState") }
+func (s State) String() string { return enumName(processStates[:], int(s), "State") }
 
 // MailboxInfo is a snapshot of a mailbox.
 type MailboxInfo struct {
@@ -40,15 +40,15 @@ type MailboxInfo struct {
 	Limit     int // WithMailboxLimit; 0 is none
 }
 
-// ProcessInfo is a snapshot of one process, the same for local inspection,
+// Info is a snapshot of one process, the same for local inspection,
 // the Inspector service and any tool built on either.
-type ProcessInfo struct {
+type Info struct {
 	PID           PID
 	Name          string // WithName; "" for an unnamed process
 	Label         string // WithLabel; the low-cardinality key for metrics
 	Type          string // the Go type of M, for display
 	Parent        PID    // the spawning process, for Process.Spawn and SpawnMonitor; zero for Node.Spawn
-	State         ProcessState
+	State         State
 	StartedAt     time.Time
 	Mailbox       MailboxInfo
 	Received      uint64

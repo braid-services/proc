@@ -689,12 +689,12 @@ func (n *Node) Whereis(name string) (PID, bool) {
 }
 
 // Processes snapshots every local process, ordered by PID.
-func (n *Node) Processes() []ProcessInfo {
+func (n *Node) Processes() []Info {
 	n.mu.RLock()
 	procs := slices.Collect(maps.Values(n.procs))
 	n.mu.RUnlock()
 	slices.SortFunc(procs, func(a, b *proc) int { return cmp.Compare(a.pid.ID, b.pid.ID) }) // PIDs never change
-	out := make([]ProcessInfo, len(procs))
+	out := make([]Info, len(procs))
 	for i, p := range procs {
 		out[i] = p.info()
 	}
@@ -702,10 +702,10 @@ func (n *Node) Processes() []ProcessInfo {
 }
 
 // Process snapshots one local process.
-func (n *Node) Process(pid PID) (ProcessInfo, bool) {
+func (n *Node) Process(pid PID) (Info, bool) {
 	p := n.local(pid)
 	if p == nil {
-		return ProcessInfo{}, false
+		return Info{}, false
 	}
 	return p.info(), true
 }

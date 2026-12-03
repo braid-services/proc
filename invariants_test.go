@@ -280,8 +280,8 @@ func (h *reentrantHooks) enter(hook string, named ...proc.PID) {
 	}
 }
 
-func (h *reentrantHooks) OnSpawn(i proc.ProcessInfo)          { h.enter("OnSpawn", i.PID) }
-func (h *reentrantHooks) OnExit(i proc.ProcessInfo, _ string) { h.enter("OnExit", i.PID) }
+func (h *reentrantHooks) OnSpawn(i proc.Info)          { h.enter("OnSpawn", i.PID) }
+func (h *reentrantHooks) OnExit(i proc.Info, _ string) { h.enter("OnExit", i.PID) }
 func (h *reentrantHooks) OnSend(s proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
 	h.enter("OnSend", s.From, s.To)
 	return md, nil

@@ -211,8 +211,8 @@ func TestJoinHooks(t *testing.T) {
 		if _, d := proc.JoinHooks(proc.NopHooks{}, first).OnReceive(proc.ReceiveInfo{}, nil); d == nil {
 			t.Fatal("single Done expected")
 		}
-		h.OnSpawn(proc.ProcessInfo{})
-		h.OnExit(proc.ProcessInfo{}, "")
+		h.OnSpawn(proc.Info{})
+		h.OnExit(proc.Info{}, "")
 		h.OnDeadLetter(proc.PID{}, proc.PID{}, nil, "")
 		h.OnLinkUp(proc.NodeID{})
 		h.OnLinkDown(proc.NodeID{}, nil)
@@ -287,8 +287,8 @@ func TestExitCountsQueuedCallBeforeAnswering(t *testing.T) {
 func TestNopHooks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var h proc.Hooks = proc.NopHooks{}
-		h.OnSpawn(proc.ProcessInfo{})
-		h.OnExit(proc.ProcessInfo{}, "")
+		h.OnSpawn(proc.Info{})
+		h.OnExit(proc.Info{}, "")
 		if md, d := h.OnSend(proc.SendInfo{}, proc.Metadata{"k": "v"}); md["k"] != "v" || d != nil {
 			t.Fatal("OnSend must pass metadata through")
 		}
@@ -306,7 +306,7 @@ func TestNopHooks(t *testing.T) {
 // panicOnSpawn is hooks whose OnSpawn panics.
 type panicOnSpawn struct{ proc.NopHooks }
 
-func (panicOnSpawn) OnSpawn(proc.ProcessInfo) { panic("OnSpawn") }
+func (panicOnSpawn) OnSpawn(proc.Info) { panic("OnSpawn") }
 
 // A process whose OnSpawn hook panics runs all the same: the panic reaches
 // Spawn's caller, and the process, registered and counted, stops with its
@@ -398,13 +398,13 @@ type orderHooks struct {
 	log []string
 }
 
-func (h *orderHooks) OnSpawn(info proc.ProcessInfo) {
+func (h *orderHooks) OnSpawn(info proc.Info) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.log = append(h.log, "spawn "+info.Label)
 }
 
-func (h *orderHooks) OnExit(info proc.ProcessInfo, _ string) {
+func (h *orderHooks) OnExit(info proc.Info, _ string) {
 	time.Sleep(10 * time.Millisecond)
 	h.mu.Lock()
 	defer h.mu.Unlock()
