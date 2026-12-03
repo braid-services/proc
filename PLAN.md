@@ -422,6 +422,26 @@ moved out and why.
 | Proto in the API | `PIDFromProto` | Stays: extensions' protos embed `braid.proc.v1.PID` |
 | Membership | `Member`, `MemberEvent`, `Membership`, `Registrar`, `Node.Member`, `Node.Members` | Stays: the core judges links by it. Add `StaticMembership` beside `StaticResolver`, so the cluster always has a member list |
 
+Decided 2026-12-03, from a read-only audit of every exported identifier,
+its users in proc and in the old repository's extensions, and the wire
+(the full audit, with the evidence per row, is the basis of
+`docs/DESIGN.md`'s "What was moved out"):
+
+| Area | Decision | Why |
+|---|---|---|
+| Global names | Keep the `Global` target and its resolution (`Down.Name`, `Unlink` by name, no allocation per send); `Config.Names` becomes `interface{ Lookup(name string) (PID, bool) }`. Claims leave for `braid.services/names` (store with Watch/Resolve/Claim/List, the in-memory store from `proctest`, a claim tied to its process through `Wait` and `Exit`), etcd as its backend | The target needs `Addr`'s internals; claims can be built on `Wait` and `Exit`, and no code outside the core's tests claims a name. Takes `n.releases` (S3's machinery) with it |
+| Introspection | Keep `WithInspect`, `Node.Inspect`. `WithQuery`, `Node.Query`, `ErrNoQuery` leave for inspect (a registry by PID); `SetLogLevel`, `ProcessInfo.LogLevel` leave for inspect (an `slog.Handler` keyed by the documented `pid` attribute) | Inspect runs on the process's goroutine inside `Receive`; the others can be built outside |
+| Two taps | Keep `Hooks` (and `SendInfo`, `ReceiveInfo`, `Done`, `JoinHooks`, `NopHooks`); `Subscribe`, `Event`, `EventKind` leave for inspect, built on `Hooks` | Every event is published where the matching hook is called with the same data; `OnSend`/`OnReceive` rewrite metadata, which nothing else can |
+| Timers | Remove `SendAfter`, `Timer` | They promise nothing beyond `time.AfterFunc` and a send |
+| `Node.Wait`, call metadata | Keep | `Wait` is the extensions' "on exit"; metadata is on the wire |
+| Knobs | Remove `CopyLocal`; keep the rest, each with its sentence | A sender can clone |
+| Registrar | `Registrar`, `Config.Advertise`, `Config.Metadata`, `NodeInfo.Advertise`/`Metadata` leave for the application and the discovery extensions | proc reads none of them; publishing after `Start` and withdrawing after `Stop` keeps the order |
+| Membership | Keep; remove `Node.Member` (only tests used it); add `StaticMembership` beside `StaticResolver` | Links are judged by it |
+| Renames | `ProcessInfo` → `Info`, `ProcessState` → `State`; keep `Process`, `ErrNoProc` (Erlang's word) | Names free in proc and proctest |
+| Small removals | `ErrNotLocal`, `LinkConnecting` (never produced), `ReasonKilled` (never produced; to inspect/otel), `Process.TrapExit()` (the getter), `Export` (becomes an example) | No user, or never produced |
+| Wire | `STATUS_MAILBOX_FULL` replaces `STATUS_NOPROC` with reason "mailbox full"; a reply no longer sends `from_id`, which nothing reads; `PIDFromProto`/`PID.Proto` stay | D8: no older peer to keep them for |
+| Per-peer state | Accepted for v0.1.0; `Config.Incarnation`'s doc gets the measured cost (180 to 275 bytes a name). Forgetting a quiet name is an open question for later, checked by the model first, since it lifts part of the fence D13 keeps | |
+
 Then the code itself, each step behaviour-preserving and checked by Phase 2's
 net:
 
@@ -536,8 +556,8 @@ is archived, is the owner's call.
   functions they stand for, and a change to one of those functions changes
   the model in the same pull request; until the ITF replay (2c's stretch)
   holds them together in CI, review does.
-- **An old node meets a new one.** Refused at the handshake by
-  `protoVersion` 3 (D8). After v0.1.0, a change to anything a peer sees bumps
+- **An old node meets a new one.** A v0.17 node finds no service it
+  knows (D5, D8). After v0.1.0, a change to anything a peer sees bumps
   it again and the release notes say so; before it, the wire changes freely
   and the formal model is updated with it.
 - **Every API change ripples to the extensions.** Phase 6 starts after
