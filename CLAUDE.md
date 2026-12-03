@@ -17,7 +17,7 @@ work, and keep it current: an open question that is settled moves into the
 decisions table, and a phase's step that changes is changed there first.
 
 The package: `node.go` (`Config`, `Node`, `NewNode`, `Start`, `Stop`,
-`Disconnect`, discovery interfaces, `dispatch`, `Query`, `Wait`), `link.go`
+`Disconnect`, discovery interfaces, `dispatch`, `Inspect`, `Wait`), `link.go`
 (outbound and inbound links, dialing and backoff, the handshake, sessions:
 `supersede`, `admit`, `outLost`, `inLost`, `takeLinks`), `process.go`
 (`Process`, `Msg`, spawn options, mailbox, monitors and links), `addr.go`
@@ -317,8 +317,8 @@ most easily broken:
 - **Errors are values with what a caller needs:** `LinkError` with `Peer`
   and `Unsent`, `ExitError` with the reason, `RemoteError` matching by
   message; sentinels (`ErrNoProc`, `ErrNoConnection`, `ErrType`,
-  `ErrLinkBusy`, `ErrMailboxFull`, `ErrNoQuery`, `ErrNodeStopped`) are matched
-  with `errors.Is`.
+  `ErrLinkBusy`, `ErrMailboxFull`, `ErrNodeStopped`) are matched with
+  `errors.Is`.
 
 ## Tooling caveats
 

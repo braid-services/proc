@@ -38,29 +38,17 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 			t.Fatal("whereis")
 		}
 		info, _ := a.Process(addr.PID())
-		if !info.Parent.IsZero() || info.Name != "one" || info.LogLevel != slog.LevelInfo {
+		if !info.Parent.IsZero() || info.Name != "one" {
 			t.Fatalf("%+v", info)
 		}
-		// Per-process log level: the node's handler is at Info, so debug is dropped
-		// by default; a process can be made more verbose, or quieter, on its own.
+		// The process's logger is the node's, whose handler is at Info, with
+		// the attributes a handler can key on: node, pid and label.
 		p.Log().Debug("hidden")
-		if err := a.SetLogLevel(addr.PID(), slog.LevelDebug); err != nil {
-			t.Fatal(err)
-		}
-		p.Log().WithGroup("g").Debug("shown", "k", "v")
-		if info, _ = a.Process(addr.PID()); info.LogLevel != slog.LevelDebug {
-			t.Fatalf("%+v", info)
-		}
-		if err := a.SetLogLevel(addr.PID(), slog.LevelError); err != nil {
-			t.Fatal(err)
-		}
-		p.Log().Info("dropped by process threshold")
+		p.Log().WithGroup("g").Info("shown", "k", "v")
 		out := buf.String()
-		if strings.Contains(out, "hidden") || !strings.Contains(out, "shown") || strings.Contains(out, "dropped") {
+		attrs := " node=a pid=" + addr.PID().String() + " label=*testpb.Ping g.k=v"
+		if strings.Contains(out, "hidden") || !strings.Contains(out, "msg=shown"+attrs+"\n") {
 			t.Fatalf("log output:\n%s", out)
-		}
-		if err := a.SetLogLevel(proc.PID{Node: "a"}, slog.LevelDebug); !errors.Is(err, proc.ErrNoProc) {
-			t.Fatal(err)
 		}
 		if _, ok := a.Process(proc.PID{Node: "zzz"}); ok {
 			t.Fatal("foreign pid")

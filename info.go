@@ -1,7 +1,6 @@
 package proc
 
 import (
-	"log/slog"
 	"strconv"
 	"time"
 )
@@ -60,8 +59,7 @@ type ProcessInfo struct {
 	Links         int    // process links held by this one: whose exits end it, or reach it as an Exited
 	Watchers      int    // processes monitoring or linked to this one
 	Wakeups       uint64 // Receive returns
-	LogLevel      slog.Level
-	TrapExit      bool // see Process.SetTrapExit
+	TrapExit      bool   // see Process.SetTrapExit
 	// Busy is the time it has not spent waiting in Receive since it started,
 	// waits in Call included: its growth between two snapshots over the time
 	// between them is the share of that time it was busy, near 1 for a

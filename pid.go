@@ -121,7 +121,6 @@ var (
 	ErrNodeStopped  = errors.New("proc: node stopped")
 	ErrNotCall      = errors.New("proc: message is not a call")
 	ErrType         = errors.New("proc: process does not accept this message type")
-	ErrNoQuery      = errors.New("proc: process answers no queries") // see WithQuery
 )
 
 // RemoteError is the error a Call handler returned, carried back to the

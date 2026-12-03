@@ -55,7 +55,6 @@ type proc struct {
 	limit   int64 // WithMailboxLimit; 0 is none
 	sys     chan inspectReq
 	inspect func() map[string]string
-	query   func(context.Context, proto.Message) (proto.Message, error)
 	accept  func(proto.Message) bool
 
 	// current is the metadata of the message being handled, after
@@ -73,8 +72,6 @@ type proc struct {
 	callsInFlight  atomic.Int32
 	state          atomic.Uint32
 	lastMsg        atomic.Pointer[string]
-	level          atomic.Int64
-	levelSet       atomic.Bool
 	trapExit       atomic.Bool
 
 	// busy is the time not spent waiting in receive, by sinceStart: while
@@ -151,7 +148,6 @@ type spawnOpts struct {
 	name                  string
 	label                 string
 	inspect               func() map[string]string
-	query                 func(context.Context, proto.Message) (proto.Message, error)
 	linkParent, linkChild bool
 	watchedBy             *heldCall
 	mailboxLimit          int
@@ -174,17 +170,6 @@ func WithLabel(label string) SpawnOption { return func(o *spawnOpts) { o.label =
 // Node.Inspect.
 func WithInspect(fn func() map[string]string) SpawnOption {
 	return func(o *spawnOpts) { o.inspect = fn }
-}
-
-// WithQuery lets the process be asked questions that WithInspect cannot
-// answer, because they take an argument or read what the process does not
-// hold, such as a store: fn answers q, a question its author defined. See
-// Node.Query, which a read-only Inspector serves. fn runs on the asker's
-// goroutine, not the process's, for as long as the process runs, and must
-// change nothing; its ctx is the asker's. A panic in it is the asker's
-// error, not the process's.
-func WithQuery(fn func(ctx context.Context, q proto.Message) (proto.Message, error)) SpawnOption {
-	return func(o *spawnOpts) { o.query = fn }
 }
 
 // WithMailboxLimit bounds the process's mailbox: while it holds n items, a
@@ -470,14 +455,12 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		limit:   int64(o.mailboxLimit),
 		sys:     make(chan inspectReq),
 		inspect: o.inspect,
-		query:   o.query,
 		accept:  func(m proto.Message) bool { _, ok := m.(M); return ok },
 		ctx:     ctx,
 		cancel:  cancel,
 		started: time.Now(),
 	}
-	p.log = slog.New(&levelHandler{h: n.log.Handler(), p: p}).With(
-		"pid", pidText, "label", o.label)
+	p.log = n.log.With("pid", pidText, "label", o.label)
 
 	// One critical section admits the child: under n.mu, with the parent's
 	// lock inside it (n.mu first, then a process's lock: the one order), a
@@ -571,8 +554,12 @@ func (p *Process[M]) Addr() Addr[M] { return Addr[M]{pid: p.pid} }
 // which pprof.Do over it keeps, and over another context drops.
 func (p *proc) Context() context.Context { return p.ctx }
 
-// Log returns a logger with the process's pid and label attached. Its
-// threshold can be changed at runtime with Node.SetLogLevel.
+// Log returns the node's logger, Config.Logger.With("node", the node's
+// name), with two attributes more, added by With: "pid", the process's PID
+// as PID.String writes it, and "label", its label (WithLabel, the name of
+// M's type by default). A handler can key on them as its WithAttrs sees
+// them, under any group Config.Logger has open: to give one process a level
+// of its own, say, which its Enabled answers for.
 func (p *proc) Log() *slog.Logger { return p.log }
 
 // Receive blocks until a message, a Down or an Exited arrives, or the process
@@ -1204,7 +1191,6 @@ func (p *proc) info() ProcessInfo {
 		Watchers:      watchers,
 		TrapExit:      p.trapExit.Load(),
 		Wakeups:       p.received.Load(), // the same count as Received
-		LogLevel:      p.logLevel(),
 	}
 	info.Busy, info.BusyFor, _ = p.busyTimes()
 	if t := p.lastMsg.Load(); t != nil {
@@ -1219,13 +1205,6 @@ func (p *proc) info() ProcessInfo {
 	// its peak right now.
 	info.Mailbox.Peak = max(int(p.mbox.peak.Load()), info.Mailbox.Depth)
 	return info
-}
-
-func (p *proc) logLevel() slog.Level {
-	if p.levelSet.Load() {
-		return slog.Level(p.level.Load())
-	}
-	return slog.LevelInfo
 }
 
 func (p *proc) addWatcher(ref Ref, w watcher) bool {
@@ -1410,26 +1389,4 @@ func (p *proc) terminate(reason string) {
 	for ref, t := range links {
 		_ = n.demonitor(p.pid, t, ref.ID)
 	}
-}
-
-// levelHandler gives a process its own threshold. Once set, it replaces the
-// node handler's: a single process can be made more verbose than the rest of
-// the node, or quieter.
-type levelHandler struct {
-	h slog.Handler
-	p *proc
-}
-
-func (l *levelHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	if l.p.levelSet.Load() {
-		return level >= slog.Level(l.p.level.Load())
-	}
-	return l.h.Enabled(ctx, level)
-}
-func (l *levelHandler) Handle(ctx context.Context, r slog.Record) error { return l.h.Handle(ctx, r) }
-func (l *levelHandler) WithAttrs(a []slog.Attr) slog.Handler {
-	return &levelHandler{h: l.h.WithAttrs(a), p: l.p}
-}
-func (l *levelHandler) WithGroup(g string) slog.Handler {
-	return &levelHandler{h: l.h.WithGroup(g), p: l.p}
 }
