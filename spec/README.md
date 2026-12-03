@@ -144,17 +144,17 @@ Each takes one fix or mechanism out of the code as it is, and must fail.
 
 | Instance | Switch | What it stands for | Must break |
 |---|---|---|---|
-| `noCounts` | `COUNTS`, `DROP_ENDED` false | before d6dade0: no session counts on either end | `NoLostDown` |
-| `noLastIn` | `LAST_IN` false | before 89c2f72: no `lastIn` | `InOrder` |
+| `noCounts` | `COUNTS`, `DROP_ENDED` false | no session counts on either end | `NoLostDown` |
+| `noLastIn` | `LAST_IN` false | no `lastIn` | `InOrder` |
 | `noSettling` | `SETTLE` false | a link goes in while a teardown is under way: no wait on `settled` in `serveLink` and `admit` | `NoLostDown` |
-| `forgetNewest` | `FORGET` true | v0.17.0's `Disconnect`, which forgot `newest` (S1) | `NoLostDown` |
+| `forgetNewest` | `FORGET` true | a `Disconnect` that forgets `newest` (S1) | `NoLostDown` |
 
 ## Bounds and the state space
 
 Two nodes, two incarnations each (`MAX_INC = 2`), three links in all
 (`MAX_LINKS = 3`), and one monitor, one call, or two messages. The bugs
-above need no more: d6dade0, 89c2f72 and the lack of `settling` need two
-links, S1 three.
+above need no more: the lack of counts, of `lastIn` and of `settling` need
+two links, S1 three.
 
 Quint's TLC backend takes no `VIEW` and no `SYMMETRY` (its configuration
 sets workers and memory only), so the reduction is in the model:
@@ -215,13 +215,12 @@ only A's notice of that link ends the session and fires the monitor.
 
 The traces of the variants:
 
-- `noCounts` (d6dade0's, with Membership where the commit had
-  `Disconnect`): A takes in B's link, then Membership reports B gone, and A
+- `noCounts` (with Membership where `replay.qnt` has `Disconnect`): A takes in B's link, then Membership reports B gone, and A
   takes its links; A's own link to B goes in at B, which, with no count to
   say A ended a session, ends none and keeps its link to A, closed at A's
   end. A's monitor goes over A's link, and B's `Down` over the closed one.
-  `replay.qnt` has the `Disconnect` version (`d6dade0LostDownTest`).
-- `noLastIn` (89c2f72's): A sends message 1 over its link, which B holds in
+  `replay.qnt` has the `Disconnect` version (`noCountsLostDownTest`).
+- `noLastIn`: A sends message 1 over its link, which B holds in
   `serveLink`; A's `Disconnect` gives it up, and A sends message 2 over its
   next link, which B takes in and reads. The held link then goes in, its
   `supersede` replacing the newer one, and message 1 comes after 2

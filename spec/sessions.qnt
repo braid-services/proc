@@ -13,7 +13,7 @@ module sessions {
   const DROP_ENDED: bool  // finishDial drops a link opened in a session the dialer ended since
   const LAST_IN: bool     // serveLink refuses a link numbered before the last that went in (lastIn)
   const SETTLE: bool      // a link goes in only once no teardown is under way (settled)
-  const FORGET: bool      // Disconnect forgets the newest incarnation, as v0.17.0 did
+  const FORGET: bool      // Disconnect forgets the newest incarnation (S1)
   // What A asks of B: one monitor, one call, or MSGS messages.
   const WATCH: bool
   const CALL: bool
@@ -432,7 +432,7 @@ module sessions {
   }
 
   // Disconnect: the links taken, a dial under way marked to be dropped. It
-  // keeps newest; with FORGET it forgets it, as v0.17.0 did.
+  // keeps newest; with FORGET it forgets it (S1).
   action Disconnect(n: str): bool = all {
     s.out.get(n) != 0 or s.inb.get(n) != 0 or (s.dialing.get(n) != 0 and not(s.disc.get(n)))
       or (FORGET and s.newest.get(n) != 0),
@@ -678,7 +678,7 @@ module sessions {
       or (s.watch.st == "sent" and gone(s, s.watch.down))
       or s.watch.st == "dropped"
 
-  // I21 (d6dade0's symptom): a monitor that hears nothing from B fires once
+  // I21 (what is lost without the counts): a monitor that hears nothing from B fires once
   // A's session with B ends; it is never left with a session that stays up.
   // Guards I21.
   val NoLostDown: bool = not(WatchLost and Stuck)
@@ -758,11 +758,11 @@ module messages {
 }
 
 // Bugs fixed before, each of which must fail.
-// d6dade0: no session counts on either end.
+// No session counts on either end.
 module noCounts {
   import sessions(COUNTS = false, DROP_ENDED = false, LAST_IN = true, SETTLE = true, FORGET = false, WATCH = true, CALL = false, MSGS = 0, MAX_LINKS = 3, MAX_INC = 2).*
 }
-// 89c2f72: no lastIn.
+// No lastIn.
 module noLastIn {
   import sessions(COUNTS = true, DROP_ENDED = true, LAST_IN = false, SETTLE = true, FORGET = false, WATCH = false, CALL = false, MSGS = 2, MAX_LINKS = 3, MAX_INC = 2).*
 }
@@ -770,7 +770,7 @@ module noLastIn {
 module noSettling {
   import sessions(COUNTS = true, DROP_ENDED = true, LAST_IN = true, SETTLE = false, FORGET = false, WATCH = true, CALL = false, MSGS = 0, MAX_LINKS = 3, MAX_INC = 2).*
 }
-// S1, v0.17.0: Disconnect forgets the newest incarnation.
+// S1: Disconnect forgets the newest incarnation.
 module forgetNewest {
   import sessions(COUNTS = true, DROP_ENDED = true, LAST_IN = true, SETTLE = true, FORGET = true, WATCH = true, CALL = false, MSGS = 0, MAX_LINKS = 3, MAX_INC = 2).*
 }

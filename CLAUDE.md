@@ -8,10 +8,9 @@ whether the target runs in this binary or on another node. It is the runtime
 of the github.com/braid-services organization, whose modules are served at
 braid.services, and nothing more: actors and supervisors, pub/sub, the
 Inspector, groups, cron, leader election, sagas, discovery and telemetry
-adapters, the CLI and the protoc plugin are repositories of their own.
+adapters, the CLI and the protoc plugin are not in it.
 
-The code came here from floatdrop/grpcproc v0.17.0, which is frozen: nothing
-is fixed there. [`PLAN.md`](PLAN.md) is the plan. Its decisions are settled;
+[`PLAN.md`](PLAN.md) is the plan. Its decisions are settled;
 its phases say what comes next and when each is done. Read it before starting
 work, and keep it current: an open question that is settled moves into the
 decisions table, and a phase's step that changes is changed there first.
@@ -73,8 +72,7 @@ is the wire.
   sentence about what the package does is a claim a reviewer verifies line by
   line; write it as one.
 - **Before 1.0, prefer the cleaner API and the cleaner wire.** A minor
-  release may break either; nothing is kept for compatibility with
-  floatdrop/grpcproc (D8). The release notes say how to move.
+  release may break either (D8). The release notes say how to move.
 - **Before pushing:** fetch `origin/main` and rebase on it, then run the
   gate.
 

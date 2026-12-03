@@ -9,13 +9,13 @@ binary or on another node.
 
 This is the model of the package: how each part works, and why it was
 chosen over what Erlang/OTP, ergo, Proto.Actor, GoAkt, Hollywood and Akka
-do; what left the package, and for where; what was rejected; what is open.
+do; what was rejected; what is open.
 [`INVARIANTS.md`](INVARIANTS.md) lists what the package promises, a
 section each (`I01`, `I02`, ...), with where the code keeps it and the tests that
 fail when it breaks; this document cites those IDs. [`spec/`](../spec/) is
 the formal model of links and sessions. `CLAUDE.md` has the working detail
-for a change, and [`CHANGES.md`](../CHANGES.md) what changed since
-floatdrop/grpcproc v0.17.0, whose design document this one grew from.
+for a change, and [`CHANGES.md`](../CHANGES.md) what changed, release by
+release.
 
 ## Contents
 
@@ -41,7 +41,6 @@ floatdrop/grpcproc v0.17.0, whose design document this one grew from.
 - [Observability](#observability)
 - [proctest](#proctest)
 - [How correctness is checked](#how-correctness-is-checked)
-- [What was moved out of the core](#what-was-moved-out-of-the-core)
 - [What was rejected, and why](#what-was-rejected-and-why)
 - [Open work](#open-work)
 
@@ -51,7 +50,7 @@ floatdrop/grpcproc v0.17.0, whose design document this one grew from.
 |---|---|
 | **The caller owns the infrastructure** | proc opens no listener, reads no environment and sets nothing of the program's (I25). The application brings its `*grpc.Server`, credentials, discovery, `slog` logger and lifecycle; proc registers one service on that server. |
 | **Errors at construction, none in the hot path** | `NewNode` refuses a bad `Config`; a local `Send` allocates nothing and never panics (I19). |
-| **Only what must be in the core is** | A thing stays in `proc` if peers must agree on it (the wire, the handshake), or it cannot be built outside on the public API, or almost every program needs it. Anything else is an extension in a repository of its own, with a hook here if it needs one (see [What was moved out](#what-was-moved-out-of-the-core)). |
+| **Only what must be in the core is** | A thing stays in `proc` if peers must agree on it (the wire, the handshake), or it cannot be built outside on the public API, or almost every program needs it. Anything else is an extension outside this package, with a hook here if it needs one. |
 | **The standard library, gRPC and protobuf** | Nothing else is required. Whatever needs another dependency (etcd, OpenTelemetry, PostgreSQL) is an extension behind an interface this package defines. |
 | **Every promise is written down and checked** | Each is a section of `INVARIANTS.md` with a test that fails when the promise is broken on purpose; the fuzzers, two passes of mutation testing and a model checked with TLC check the rest (see [How correctness is checked](#how-correctness-is-checked)). |
 | **Introspection is part of the API** | Snapshots come in a stable order, so a test asserts on them and a tool renders them: `Processes` by PID, `NodeInfo.Links` by peer name with the outbound link first, `Members` by name. |
@@ -232,10 +231,8 @@ internals:
   whichever process it led to, since the name may have moved on since.
 
 Claims, the stores that keep names, and losing a name are not the core's:
-they are built on `Node.Wait` (release on exit) and `Exit` (end the holder
-on loss), and are for `braid.services/names`, a repository to come, with
-etcd as a backend (see
-[What was moved out](#what-was-moved-out-of-the-core)). A store that
+they are an extension's, built on `Node.Wait` (release on exit) and `Exit`
+(end the holder on loss). A store that
 `Lookup` reads lags the truth by however the store is kept, so a send just
 after a holder moved may reach the old one: `noproc` once it has exited,
 `noconnection` if its node is gone, both of which at-most-once delivery
@@ -605,9 +602,8 @@ end. It does not when it had none, or when a dial of its own was under way,
 whose `Hello` this node sent before it declared the peer down: that link
 comes up in a session this node has ended, and the peer would send a `Down`
 on it that this node never reads, or wait for one from a watch this node no
-longer holds, for good. FuzzScenario found that lost `Down` in the old
-repository, and the model finds it again without the counts (`noCounts`
-breaks `NoLostDown` in 13 steps).
+longer holds, for good. Without the counts, that `Down` is lost: the
+model's `noCounts` breaks `NoLostDown` in 13 steps.
 
 So each node counts, per peer, the sessions with it that ended (`epochs`),
 one more each time it declares the peer down, and each link says how many:
@@ -656,8 +652,7 @@ after a link numbered later from the same incarnation went in (I06):
 - The peer read the refused link's `Hello` and gave it up before dialing
   the later one, which carries what was sent after everything it carries.
   Let in, it would end the later link's session and deliver its messages
-  after newer ones: the model's `noLastIn` breaks `InOrder` in 16 steps, as
-  FuzzScenario found in the old repository.
+  after newer ones: the model's `noLastIn` breaks `InOrder` in 16 steps.
 - Refused, what it carries is never read. If the server's count has grown
   past the one the refused link's `Hello` named, that session has ended on
   both ends, and the peer failed what it sent on it. Otherwise the peer may
@@ -686,11 +681,11 @@ must neither fail nor fire it.
 
 ### The fence never lifts (S1, D12, D13)
 
-floatdrop/grpcproc v0.17.0 forgot the newest incarnation of a peer on
-`Disconnect`, and when `Membership` reported it gone, so that an older one
-could link again: an operator's way to let a node with a lower incarnation
-back in. The model of Phase 0 found that this loses a `Down` (S1), and the
-path was then confirmed in Go:
+A node that forgets the newest incarnation of a peer on `Disconnect`, or
+when `Membership` reports it gone, lets an older one link again: an
+operator's way to let a node with a lower incarnation back in. The model of
+Phase 0 found that this loses a `Down` (S1), and the path was then confirmed
+in Go:
 
 1. An inbound link from A waits in `serveLink` on B for `settling`, its
    `Hello` sent; its staleness was judged before the wait.
@@ -723,11 +718,11 @@ tried in the model show what the bug is:
   expires during a partition gives. Keeping the fence there too (D13) holds
   every property.
 
-So nothing lifts the fence (I09; the model's `Fenced`, and `forgetNewest`,
-v0.17.0's `Disconnect`, breaks `NoLostDown` in 17 steps). `Membership`
-reporting the newest incarnation gone drops its links and keeps it; an older
-incarnation reported up is ignored, and not listed in `Members`, since
-nothing could link with it.
+So nothing lifts the fence (I09; the model's `Fenced`, and `forgetNewest`, a
+`Disconnect` that forgets `newest`, breaks `NoLostDown` in 17 steps).
+`Membership` reporting the newest incarnation gone drops its links and keeps
+it; an older incarnation reported up is ignored, and not listed in
+`Members`, since nothing could link with it.
 
 What it costs:
 
@@ -869,13 +864,6 @@ share a cluster.
 `protoVersion` is 1, and stays 1 until v0.1.0, the first release to speak
 it: no node of an earlier version 1 exists, so until then a change to the
 wire replaces version 1's hash rather than bumping it (D8).
-
-The wire counts its versions from 1, and refuses floatdrop/grpcproc's nodes
-whatever their version: they serve `grpcproc.v1.Node` and this package
-serves `braid.proc.v1.Node`, so a dial either way finds no service it knows
-and fails with `Unimplemented`. Nothing is registered under a name the old
-module uses, so the two can be linked into one binary, as a bridge between
-an old cluster and a new one would be.
 
 ## Links, monitors and exits
 
@@ -1206,13 +1194,11 @@ sees it before anything it causes, a supervisor's restart say. `OnSpawn`
 runs before the process does; one that panics does not keep it from running
 (I29): the panic goes on to `Spawn`'s caller.
 
-**One tap, not two.** floatdrop/grpcproc also had `Node.Subscribe`, a lossy
-channel of events. Every event was published at a site that also called the
-matching hook with the same data, so a `Hooks` that publishes rebuilds it
-exactly; `OnSend` and `OnReceive` rewrite metadata, which an event cannot.
-`Subscribe` is to be built on `Hooks`, in inspect (see
-[What was moved out](#what-was-moved-out-of-the-core)), and a program that
-waited for a process's exit on it uses `Node.Wait`.
+**One tap, not two.** A second tap, `Subscribe`'s lossy channel of
+events, would publish each event where the matching hook is called with the
+same data, so a `Hooks` that publishes rebuilds it exactly; `OnSend` and
+`OnReceive` rewrite metadata, which an event cannot. A program that waits
+for a process's exit uses `Node.Wait`.
 
 ### Logging
 
@@ -1330,47 +1316,6 @@ it found S3. Coverage of the package and of `proctest` is 100% of
 statements, every one, not a rounded total: a new branch with no test is a
 branch nobody has read.
 
-## What was moved out of the core
-
-At the import, everything but the runtime stayed in floatdrop/grpcproc, to
-become repositories of their own under github.com/braid-services, each
-ported to `proc` once: `actor` (handler loop, supervisors, workers),
-`pubsub`, `inspect` (the Inspector service), `groups`, `cron`, `leader`,
-`saga`, `etcd`, `otel`, the CLI (`braidctl`), the protoc plugin
-(`protoc-gen-braid`, with its `options.proto`), the benchmarks and the
-documentation site. Those repositories come after v0.1.0, ported to it.
-Then each exported identifier of the runtime was judged by the rule in
-[Principles](#principles), with its users in this package and in those
-extensions:
-
-| What | Where it goes | Why |
-|---|---|---|
-| Claims of global names: `Process.Claim`, `Claim`, `ClaimOption(s)`, `WaitForName`, `KeepOnLoss`, `ClaimEvent(Kind)`, `NameClaim`, `NameLister`, `GlobalName`, `TakenError`, `ErrTaken`, `ErrNoNames`, `ReasonNameLost`, `ReasonNameConflict`, `Node.Names`, `ProcessInfo.Globals`; `proctest`'s store | `braid.services/names`: a store with watch, resolve, claim and list, the in-memory store, a claim tied to its process; etcd as a backend | Buildable on `Node.Wait` (release on exit) and `Exit` (end the holder on loss), which is what the core did; nothing claimed a name but tests, and the CLI's test cluster. The `Global` target stays, with `Config.Names` cut to `Lookup` (see [Global names](#global-names)). The release machinery left with it, and S3 with that |
-| `Node.Subscribe`, `Event`, `EventKind` and its constants | inspect, built on `Hooks` | Every event was published where the matching hook was called with the same data; one tap is enough |
-| `WithQuery`, `Node.Query`, `ErrNoQuery` | inspect: a registry by PID, filled from inside the process and emptied when `Wait` returns | Its function ran on the asker's goroutine; the core only stored it per process |
-| `Node.SetLogLevel`, `ProcessInfo.LogLevel` | inspect: an `slog.Handler` keyed by the `pid` attribute | Buildable once the logger's attributes are part of the API; the field also reported `Info` for a process whose level was never set, whatever the node's handler said |
-| `Process.SendAfter`, `Timer` | the application: `time.AfterFunc` and a send | They promised nothing beyond that; groups used them, and the `…After` methods the protoc plugin generates for a send-only rpc, which nothing called; `protoc-gen-braid` drops or rewrites those |
-| `Config.CopyLocal` | the sender: `proto.Clone` before sending | No peer agreement, no internals, and almost no program wants a copy per local send; no user outside one test |
-| `Registrar`, `Config.Registrar`, `Config.Advertise`, `Config.Metadata`, `NodeInfo.Advertise`, `NodeInfo.Metadata` | the application and the discovery extensions: publish after `Start`, withdraw after `Stop` | proc read none of it, and publishing around `Start` and `Stop` keeps the same order. `Advertise`'s documentation also said the address reached peers in the `Hello`, which has no address |
-| `Node.Member` | `Node.Members` | Only tests used it |
-| `Process.TrapExit()` | the process, which set it; `Info.TrapExit` | A getter of what the process set itself; only tests used it |
-| `Export` | an example of a `Policy` ([Admission](#admission)) | Ten lines over the public `Policy`; one user, an example |
-| `ErrNotLocal` | nowhere | Never returned |
-| `LinkConnecting` | nowhere | Never reported: a link in a snapshot is up, or down with dials backed off |
-| `ReasonKilled` | the extensions that use the word (inspect, otel) | proc never produces it |
-| `ProcessInfo.Wakeups` | `Info.Received` | It always equalled `Received` |
-| `ProcessInfo`, `ProcessState` | renamed `Info`, `State` | The package's name already says it; both names were free |
-| `STATUS_NOPROC` with reason "mailbox full"; a reply's `from_id` | `STATUS_MAILBOX_FULL`; not sent | The in-band reason was for older peers, and there are none; nothing read a reply's `from_id` |
-
-Kept, against the question whether they could leave: `WithInspect` and
-`Inspect` (they run code on the process's goroutine), `Node.Wait` (the
-extensions' "on exit", exact only in the core), call metadata (on the wire,
-and inherited by a process's sends), `Hooks` (it rewrites metadata),
-`Membership` (links are judged by it), `ErrNoProc` and `Process` (Erlang's
-word, and the package's noun), `PIDFromProto` and `PID.Proto`
-(extensions' protos embed `braid.proc.v1.PID`), and each remaining `Config`
-field.
-
 ## What was rejected, and why
 
 | Idea | Seen in | Why not |
@@ -1386,13 +1331,12 @@ field.
 | A send acknowledged once it is queued | ergo `SendImportant` | A `Call` is that round trip already: a callee that is gone or full answers `ErrNoProc` or `ErrMailboxFull`, and never saw the request; a `Monitor` reports a missing target as `Down{noproc}`. An ack confirms a mailbox, not that the message was handled |
 | Delivery beyond at-most-once in the core | Akka Reliable Delivery, GoAkt | Every send would pay for a store and acknowledgements most do not need, and both made it a layer one opts into. It belongs in an extension, which `LinkError.Unsent` tells what is safe to send again |
 | One membership across installations | Orleans multi-cluster (removed in 3.2), Akka ClusterClient (deprecated in 2.6) | Two installations are operated apart: a registry spanning both needs agreement over a network neither side controls. The boundary is `Admit`, a `Policy` and `DialOptionsFor` |
-| Lifting the incarnation fence, on `Disconnect` or when `Membership` reports the newest gone | floatdrop/grpcproc v0.17.0 | It loses a `Down` (S1): after a lift any incarnation counts as restarted and its count is taken as it comes, forgetting a session that ended. See [The fence never lifts](#the-fence-never-lifts-s1-d12-d13) |
+| Lifting the incarnation fence, on `Disconnect` or when `Membership` reports the newest gone | — | It loses a `Down` (S1): after a lift any incarnation counts as restarted and its count is taken as it comes, forgetting a session that ended. See [The fence never lifts](#the-fence-never-lifts-s1-d12-d13) |
 | Refusing a link held across the lift, instead | the first fix tried for S1 | Other traces lose a `Down`: TLC breaks `NoStaleOut` in 9 steps and `NoLostDown` in 12 |
-| Opening `Target`, so global names leave whole | the Phase 3 audit | An address of a name would resolve once or box on every send, and `Down.Name` and `Unlink` by name would be lost |
-| Two taps, `Hooks` and `Subscribe` | floatdrop/grpcproc | Every event was a hook call with the same data |
+| Opening `Target`, so global names live wholly outside the core | the Phase 3 audit | An address of a name would resolve once or box on every send, and `Down.Name` and `Unlink` by name would be lost |
+| Two taps, `Hooks` and `Subscribe` | — | Every event would be a hook call with the same data |
 | A tap attached at run time (`Node.Tap`) | the Phase 3 audit | An atomic load on every hooked path; not before a user needs it, as `JoinHooks` covers several taps fixed at `NewNode` |
 | `StaticResolver` with a `Watch` method, one value for both | the Phase 3 audit | `Config.Membership = proc.StaticResolver(peers)` reads wrong; `StaticMembership` is its own type |
-| Wire compatibility with floatdrop/grpcproc | — | A fresh start: the wire was audited with the API and changed where it needed to; nothing is kept for an older peer, since there is none |
 | Apalache, or Quint's random simulator, as the model's checker | the Phase 0 trial | Apalache took 468 s for 6 steps where TLC covered the whole three-link space in 107 s; the simulator missed a bug TLC finds in seconds |
 | One mutation tool | the Phase 0 trial | On one tree gremlins and go-mutesting left survivors on 41 and 151 lines, 13 of them shared: each reaches what the other cannot |
 

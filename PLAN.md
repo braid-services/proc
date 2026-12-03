@@ -59,14 +59,14 @@ deleted; git keeps it.
 | # | Decision | Consequence |
 |---|---|---|
 | D1 | Module `braid.services/proc`, package `proc`, test harness `braid.services/proc/proctest`; the repository is github.com/braid-services/proc, and braid.services serves the import path | Call sites read `proc.PID`, `proc.Down`, `proc.Named[M]`, `proc.WithName`; the constructor stays `proc.NewNode`, since `proc.New` reads as a new process. `https://braid.services/proc?go-get=1`, and the same for every path under it, must answer with `<meta name="go-import" content="braid.services/proc git https://github.com/braid-services/proc">` before anyone outside can fetch the module; the module proxy and pkg.go.dev read the same tag. CI does not need it: it builds the checkout |
-| D2 | The repository holds the runtime package, its wire proto and `proctest`, nothing else | actor, pubsub, inspect, groups, cron, leader, saga, etcd, otel, the CLI, the protoc plugin with `options.proto`, examples, benchmarks and the site become their own repositories later (Phase 6) |
+| D2 | The repository holds the runtime package, its wire proto and `proctest`, nothing else | actor, pubsub, inspect, groups, cron, leader, saga, etcd, otel, the CLI, the protoc plugin with `options.proto`, examples, benchmarks and the site are not imported |
 | D3 | Fresh history: one import commit naming floatdrop/grpcproc@v0.17.0 | The rationale that lived in old commit messages moves into `docs/DESIGN.md` as it is needed, or is read in the old repository |
-| D4 | Dependencies: the standard library, gRPC and protobuf | `fsm` goes with leader and saga, its only users |
-| D5 | The wire is named for the organization (Q3, settled: everything named `grpcproc` follows the rename): proto package `braid.proc.v1`, service `braid.proc.v1.Node`, file `proto/braid/proc/v1/proc.proto`, Go package `braid.services/proc/proto/braid/proc/v1` (`procv1`); the extensions' protos are `braid.<name>.v1`. The import keeps `grpcproc.v1`, and Phase 1's second commit renames it | Nothing is registered under a name floatdrop/grpcproc uses, so the two modules can be linked into one binary, as a bridge between an old cluster and a new one would be. Their types still differ, so an extension still moves whole, never half ported |
+| D4 | Dependencies: the standard library, gRPC and protobuf | `fsm` is not required: leader and saga, its only users, are not imported |
+| D5 | The wire is named for the organization (Q3, settled: everything named `grpcproc` follows the rename): proto package `braid.proc.v1`, service `braid.proc.v1.Node`, file `proto/braid/proc/v1/proc.proto`, Go package `braid.services/proc/proto/braid/proc/v1` (`procv1`). The import keeps `grpcproc.v1`, and Phase 1's second commit renames it | Nothing is registered under a name floatdrop/grpcproc uses, so the two modules can be linked into one binary, as a bridge between an old cluster and a new one would be |
 | D6 | Verification: an invariant map, mutation testing, a formal model of links and sessions, a long fuzz campaign | Phase 2 and Phase 5 |
 | D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
 | D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire is audited with the API in Phase 3 and may change in any way until v0.1.0. A v0.17 node dialling a new one finds no `grpcproc.v1.Node` served and gets `Unimplemented`, so the new protocol counts its versions from 1 again |
-| D9 | Names on the wire say `braid`, names seen from Go say `proc` | Renamed in Phase 1's second commit: the proto package and file (D5), metadata keys `grpcproc-*` to `braid-*`, the test proto `grpcproc.test.v1` to `braid.proc.test.v1`, error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name`. Reasons (`noproc`, `noconnection`, ...) are Erlang's words and stay. The tools follow in Phase 6: `protoc-gen-braid`, `braidctl` |
+| D9 | Names on the wire say `braid`, names seen from Go say `proc` | Renamed in Phase 1's second commit: the proto package and file (D5), metadata keys `grpcproc-*` to `braid-*`, the test proto `grpcproc.test.v1` to `braid.proc.test.v1`, error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name`. Reasons (`noproc`, `noconnection`, ...) are Erlang's words and stay |
 | D10 | Mutation testing in two passes (Q2, settled by the Phase 0 trial): gremlins v0.7.0 flips operators (arithmetic, comparisons, `++`/`--`, a unary minus); go-mutesting (avito-tech fork, pinned), through `scripts/mutate.sh`, turns a statement into a no-op (an assignment other than `:=`, a call or other expression statement, a `++` or `--`), empties an `if`, `else` or switch `case`, forces an operand of `&&` true or of `||` false, and mutates loops; its arithmetic, number and comparison mutators are off, since gremlins makes those. Neither enters `go.mod` | On d11cba3's root package they left survivors on 41 and 151 lines, 13 of them shared: each reaches what the other cannot. Neither removes a `defer` or `go` statement, a `:=`, a send, a `return`, or a statement directly in a `select` case, so `defer n.settle(peer)` and every deferred `Unlock` or `cancel` are guarded by tests written for them (2a), not by a mutant. gremlins marks an equivalent mutant on its line, `//nomutant:<type> <reason>`; the script reads `testdata/mutation/equivalent.txt`. See Phase 2b |
 | D11 | The formal model is written in Quint (0.35.0) and checked with its TLC backend (Q1, settled by the Phase 0 trial) | `quint test` replays counterexamples with Node alone; `quint verify --backend tlc` needs Java 17 or later. Apalache took 468 s for 6 steps where TLC covered the whole 3-link space in 107 s, and the random simulator missed a bug TLC finds in seconds, so neither is the checker. TLA+ stays reachable as `quint compile --target tlaplus` |
 | D12 | `Disconnect` keeps the fence (Q4, settled for S1): it no longer forgets the newest incarnation it has seen | The operator's way to let an older incarnation back in by `Disconnect` is gone (and with D13, every way), and the release notes say so. The model holds all four properties over the whole 3-link space with it |
@@ -498,9 +498,7 @@ With the net in place, cut. The rule for what stays in `proc`:
 2. it cannot be built outside on the public API, or
 3. almost every program needs it.
 
-Anything else leaves for an extension, which gets a hook in `proc` if it
-needs one. Each decision is a row in `docs/DESIGN.md`'s table of what was
-moved out and why.
+Anything else leaves the core, with a hook in `proc` if it needs one.
 
 | Area | Identifiers | Question |
 |---|---|---|
@@ -518,22 +516,20 @@ moved out and why.
 | Membership | `Member`, `MemberEvent`, `Membership`, `Registrar`, `Node.Member`, `Node.Members` | Stays: the core judges links by it. Add `StaticMembership` beside `StaticResolver`, so the cluster always has a member list |
 
 Decided 2026-12-03, from a read-only audit of every exported identifier,
-its users in proc and in the old repository's extensions, and the wire
-(the full audit, with the evidence per row, is the basis of
-`docs/DESIGN.md`'s "What was moved out"):
+its users in proc and in the old repository's extensions, and the wire:
 
 | Area | Decision | Why |
 |---|---|---|
-| Global names | Keep the `Global` target and its resolution (`Down.Name`, `Unlink` by name, no allocation per send); `Config.Names` becomes `interface{ Lookup(name string) (PID, bool) }`. Claims leave for `braid.services/names` (store with Watch/Resolve/Claim/List, the in-memory store from `proctest`, a claim tied to its process through `Wait` and `Exit`), etcd as its backend | The target needs `Addr`'s internals; claims can be built on `Wait` and `Exit`, and no code outside the core's tests claims a name. Takes `n.releases` (S3's machinery) with it |
-| Introspection | Keep `WithInspect`, `Node.Inspect`. `WithQuery`, `Node.Query`, `ErrNoQuery` leave for inspect (a registry by PID); `SetLogLevel`, `ProcessInfo.LogLevel` leave for inspect (an `slog.Handler` keyed by the documented `pid` attribute) | Inspect runs on the process's goroutine inside `Receive`; the others can be built outside |
-| Two taps | Keep `Hooks` (and `SendInfo`, `ReceiveInfo`, `Done`, `JoinHooks`, `NopHooks`); `Subscribe`, `Event`, `EventKind` leave for inspect, built on `Hooks` | Every event is published where the matching hook is called with the same data; `OnSend`/`OnReceive` rewrite metadata, which nothing else can |
+| Global names | Keep the `Global` target and its resolution (`Down.Name`, `Unlink` by name, no allocation per send); `Config.Names` becomes `interface{ Lookup(name string) (PID, bool) }`. Claims leave the core, with the in-memory store from `proctest` | The target needs `Addr`'s internals; claims can be built on `Wait` and `Exit`, and no code outside the core's tests claims a name. Takes `n.releases` (S3's machinery) with it |
+| Introspection | Keep `WithInspect`, `Node.Inspect`. `WithQuery`, `Node.Query`, `ErrNoQuery` leave (a registry by PID can replace them); `SetLogLevel`, `ProcessInfo.LogLevel` leave (an `slog.Handler` keyed by the documented `pid` attribute can replace them) | Inspect runs on the process's goroutine inside `Receive`; the others can be built outside |
+| Two taps | Keep `Hooks` (and `SendInfo`, `ReceiveInfo`, `Done`, `JoinHooks`, `NopHooks`); `Subscribe`, `Event`, `EventKind` leave; a stream of events can be built on `Hooks` | Every event is published where the matching hook is called with the same data; `OnSend`/`OnReceive` rewrite metadata, which nothing else can |
 | Timers | Remove `SendAfter`, `Timer` | They promise nothing beyond `time.AfterFunc` and a send |
 | `Node.Wait`, call metadata | Keep | `Wait` is the extensions' "on exit"; metadata is on the wire |
 | Knobs | Remove `CopyLocal`; keep the rest, each with its sentence | A sender can clone |
 | Registrar | `Registrar`, `Config.Advertise`, `Config.Metadata`, `NodeInfo.Advertise`/`Metadata` leave for the application and the discovery extensions | proc reads none of them; publishing after `Start` and withdrawing after `Stop` keeps the order |
 | Membership | Keep; remove `Node.Member` (only tests used it); add `StaticMembership` beside `StaticResolver` | Links are judged by it |
 | Renames | `ProcessInfo` → `Info`, `ProcessState` → `State`; keep `Process`, `ErrNoProc` (Erlang's word) | Names free in proc and proctest |
-| Small removals | `ErrNotLocal`, `LinkConnecting` (never produced), `ReasonKilled` (never produced; to inspect/otel), `Process.TrapExit()` (the getter), `Export` (becomes an example) | No user, or never produced |
+| Small removals | `ErrNotLocal`, `LinkConnecting` (never produced), `ReasonKilled` (never produced), `Process.TrapExit()` (the getter), `Export` (becomes an example) | No user, or never produced |
 | Wire | `STATUS_MAILBOX_FULL` replaces `STATUS_NOPROC` with reason "mailbox full"; a reply no longer sends `from_id`, which nothing reads; `PIDFromProto`/`PID.Proto` stay | D8: no older peer to keep them for |
 | Per-peer state | Accepted for v0.1.0; `Config.Incarnation`'s doc gets the measured cost (180 to 275 bytes a name). Forgetting a quiet name is an open question for later, checked by the model first, since it lifts part of the fence D13 keeps | |
 
@@ -575,15 +571,13 @@ coverage, invariant check and mutation run all pass.
   it on a loopback listener, as `TestDialTimeoutBoundsTheDial` listens.
   Each step waits on a call's answer, a channel or a `Down`, never on
   time, so the output is the same on every run.
-- `README.md`: what it is, `go get`, one example of under 40 lines, the
-  guarantees in a table, links to godoc, `docs/DESIGN.md` and the other
-  repositories of the organization.
+- `README.md`: what it is, `go get`, one example of under 40 lines, links
+  to godoc, `docs/DESIGN.md` and `docs/INVARIANTS.md`.
 - `docs/DESIGN.md`: the old document's core sections (Principles, Identity,
   Typed processes, Wire protocol, Links, Admission, Discovery interfaces,
   `proctest`, Process snapshot, Self-inspection, Hooks, Profiles,
   Global names if they stay), rewritten as the model of this package; what
-  was rejected; what was moved out (Phase 3); open work that belongs to the
-  core.
+  was rejected; open work that belongs to the core.
 - Code comments keep the old rule: short, stating what the code does or the
   invariant it carries, citing the invariant's ID where it helps.
 
@@ -624,35 +618,6 @@ v0.1.0 is tagged when:
   same for `braid.services/proc/proctest` resolve. Checked before the tag,
   since a tag the proxy cannot fetch is one nobody can use.
 
-## Phase 6: the rest of the organization (outline)
-
-Each repository gets its own plan when its turn comes, ported to the `proc`
-of v0.1.0 so it is ported once. Each is `github.com/braid-services/<name>`,
-imported as `braid.services/<name>`, and needs its own vanity page before
-its first tag:
-
-1. `actor`: handler loop, supervisors, `Workers`.
-2. `pubsub`.
-3. `protoc-gen-braid` (was `protoc-gen-grpcproc`): the plugin, with
-   `options.proto` under a `braid.` proto package of its own; its generated
-   code imports `proc`, and `pubsub` only for a service that marks a topic.
-4. `inspect`: the Inspector service.
-5. `braidctl` (was `grpcprocctl`): with the walk replaced by the member
-   list (the `Membership`, or `--members`/`--etcd` given to the tool), each
-   node's Inspector dialled directly, and per-extension views living in the
-   extensions' own client packages rather than as strings in the tool.
-6. `groups`, `cron`, `leader` (takes `fsm` and its diagrams), `saga` (with
-   `postgres` and `sagatest`, takes `fsm`), `etcd`, `otel` (leader's metrics
-   move to the leader repository).
-7. `benchmarks` (against ergo, GoAkt, Hollywood, Proto.Actor) and the
-   documentation site, which needs every module.
-
-For the organization: a `go.work` recipe for working across repositories, a
-script that bumps every repository to a new `proc` and opens the pull
-requests, and the vanity pages: one per module, answering for every path
-under it. Whether floatdrop/grpcproc gets a notice pointing here, and when it
-is archived, is the owner's call.
-
 ## Risks
 
 - **The model drifts from the code.** Its actions are named after the Go
@@ -663,9 +628,6 @@ is archived, is the owner's call.
   knows (D5, D8). After v0.1.0, a change to anything a peer sees bumps
   it again and the release notes say so; before it, the wire changes freely
   and the formal model is updated with it.
-- **Every API change ripples to the extensions.** Phase 6 starts after
-  v0.1.0, so they port once; later breaks before 1.0 go out with the bump
-  script.
 - **Lost rationale.** History starts fresh (D3), so a non-obvious line whose
   reason lived in an old commit gets that reason in DESIGN.md or a comment
   when it is touched; the old repository stays readable.

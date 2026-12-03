@@ -7,9 +7,9 @@
 module replayWatches {
   import sessions(COUNTS = true, DROP_ENDED = true, LAST_IN = true, SETTLE = true, FORGET = false, WATCH = true, CALL = false, MSGS = 0, MAX_LINKS = 3, MAX_INC = 2).* from "./sessions"
 
-  // d6dade0's trace: B's Hello on A's new link says the session A ended,
+  // The noCounts trace: B's Hello on A's new link says the session A ended,
   // so B ends it too, and drops the link A closed before anything goes on it.
-  run d6dade0ClosedTest =
+  run noCountsClosedTest =
     init
       .then(Dial("B")).then(ServeHello("A", 1)).then(FinishDial("B")).then(ServeInstall("A", 1))
       .then(Disconnect("A")).then(LinksLost("A"))
@@ -43,10 +43,10 @@ module replayWatches {
       .then(FinishDial("A"))
       .expect(NoStaleOut and s.out.get("B") == 0 and s.epochs.get("A") == 1 and s.epochs.get("B") == 1)
 
-  // TLC's S1 trace against v0.17.0: A's dial, reaching B's replaced
-  // incarnation and marked by Disconnect, is refused as stale, so the count
-  // stays; B, whose link A closed, learns from A's next link that the
-  // session ended.
+  // TLC's S1 trace, found with Disconnect forgetting newest: A's dial,
+  // reaching B's replaced incarnation and marked by Disconnect, is refused
+  // as stale, so the count stays; B, whose link A closed, learns from A's
+  // next link that the session ended.
   run s1DialClosedTest =
     init
       .then(Dial("A")).then(ServeHello("B", 1)).then(Restart("B"))
@@ -99,12 +99,12 @@ module replayWatches {
       .expect(s.watch.st == "fired")
 }
 
-// d6dade0: without session counts, A's Disconnect leaves B a link A closed,
+// Without session counts, A's Disconnect leaves B a link A closed,
 // and the Down for A's new monitor goes on it.
 module replayNoCounts {
   import sessions(COUNTS = false, DROP_ENDED = false, LAST_IN = true, SETTLE = true, FORGET = false, WATCH = true, CALL = false, MSGS = 0, MAX_LINKS = 3, MAX_INC = 2).* from "./sessions"
 
-  run d6dade0LostDownTest =
+  run noCountsLostDownTest =
     init
       .then(Dial("B")).then(ServeHello("A", 1)).then(FinishDial("B")).then(ServeInstall("A", 1))
       .then(Disconnect("A")).then(LinksLost("A"))
@@ -131,7 +131,7 @@ module replayNoSettling {
       .expect(s.watch.st == "dropped" and Stuck and not(NoLostDown))
 }
 
-// S1, v0.17.0: Disconnect forgets the newest incarnation, the held link of
+// S1: Disconnect forgets the newest incarnation, the held link of
 // B's replaced incarnation goes in as a restart and takes its count back,
 // and the session Disconnect ended is forgotten.
 module replayForgetNewest {
@@ -201,7 +201,7 @@ module replayCalls {
       .expect(s.call.st == "failed")
 }
 
-// 89c2f72: without lastIn, A's link held at B goes in after A's next one,
+// Without lastIn, A's link held at B goes in after A's next one,
 // and its older message is dispatched after the newer one.
 module replayNoLastIn {
   import sessions(COUNTS = true, DROP_ENDED = true, LAST_IN = false, SETTLE = true, FORGET = false, WATCH = false, CALL = false, MSGS = 2, MAX_LINKS = 3, MAX_INC = 2).* from "./sessions"
