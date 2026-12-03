@@ -138,3 +138,16 @@ func (f *fakeClientStream) CloseSend() error {
 	}
 	return nil
 }
+
+// sized is an envelope that encodes to size bytes.
+func sized(t *testing.T, size int) *procv1.Envelope {
+	t.Helper()
+	env := &procv1.Envelope{Kind: procv1.Kind_KIND_SEND}
+	for n := size - 8; n <= size; n++ {
+		if env.Body = make([]byte, n); proto.Size(env) == size {
+			return env
+		}
+	}
+	t.Fatalf("no envelope of %d bytes", size)
+	return nil
+}

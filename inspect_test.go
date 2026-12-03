@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 func TestInspectAndInfo(t *testing.T) {
@@ -169,7 +171,7 @@ func TestBusyMeasuresTheCurrentMessage(t *testing.T) {
 func TestBusyTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		a := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a").Node("a")
 		events := r.listen()
 		slow, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
@@ -425,7 +427,7 @@ func TestInspectOfAnExitingProcess(t *testing.T) {
 func TestInspectOfAProcessThatPanicsAnswering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		a := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a").Node("a")
 		events := r.listen()
 		addr, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
 			_, err := p.Receive()
@@ -486,5 +488,126 @@ func TestOrderingOfSnapshots(t *testing.T) {
 			t.Fatalf("unexpected %+v", m)
 		case <-time.After(100 * time.Millisecond):
 		}
+	})
+}
+
+// A process counts what it sends and calls, and shows a call it waits on
+// while it waits, and no more once the call has returned.
+func TestProcessCountsItsSendsAndCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		called, answer := make(chan struct{}), make(chan struct{})
+		callee, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			close(called)
+			<-answer
+			_ = m.Reply(&testpb.Pong{}, nil)
+			_, err = p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sink, _ := collector(t, n)
+		gate := make(chan struct{})
+		defer close(gate)
+		caller, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			if err := p.SendTo(sink, &testpb.Ping{}); err != nil {
+				return err
+			}
+			if _, err := callee.Call[*testpb.Pong](context.Background(), p, &testpb.Ping{}); err != nil {
+				return err
+			}
+			<-gate
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(state proc.State, inFlight uint32) {
+			t.Helper()
+			synctest.Wait()
+			info, _ := n.Process(caller.PID())
+			if info.State != state || info.CallsInFlight != inFlight || info.Sent != 2 {
+				t.Fatalf("state %v, %d calls in flight, %d sent", info.State, info.CallsInFlight, info.Sent)
+			}
+		}
+		<-called
+		check(proc.StateWaitingReply, 1)
+		close(answer)
+		check(proc.StateRunning, 0)
+	})
+}
+
+// LastMessage names the type of the last message the process took.
+func TestLastMessageIsTheLastTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		col, ch := collector(t, a)
+		for _, m := range []proto.Message{&testpb.Ping{}, &testpb.Pong{}} {
+			if err := col.Send(t.Context(), a, m); err != nil {
+				t.Fatal(err)
+			}
+			recv(t, ch)
+		}
+		info, _ := a.Process(col.PID())
+		if want := string((&testpb.Pong{}).ProtoReflect().Descriptor().FullName()); info.LastMessage != want {
+			t.Fatalf("last message %q, want %q", info.LastMessage, want)
+		}
+	})
+}
+
+// A link counts the envelopes it carries, and the bytes of their message
+// bodies, each way.
+func TestLinksCountWhatTheyCarry(t *testing.T) {
+	t.Run("a message", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c := proctest.New(t, "a", "b")
+			a, b := c.Node("a"), c.Node("b")
+			to, got := collector(t, b)
+			m := wrapperspb.Bytes(make([]byte, 100))
+			if err := to.Send(t.Context(), a, m); err != nil {
+				t.Fatal(err)
+			}
+			recv(t, got)
+			synctest.Wait()
+			out, _ := outbound(a)
+			in, _ := inboundFrom(b, "a")
+			for _, l := range []proc.LinkInfo{out, in} {
+				if l.Messages != 1 || l.Bytes != uint64(proto.Size(m)) {
+					t.Fatalf("%+v, want a message of %d bytes", l, proto.Size(m))
+				}
+			}
+		})
+	})
+	t.Run("a frame of two", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			a, cc := wired(t, proc.Config{})
+			to, got := collector(t, a)
+			l, _ := linkAs(t, cc, 2, 0)
+			var bytes int
+			var envs []*procv1.Envelope
+			for _, m := range []proto.Message{&testpb.Ping{N: 1}, wrapperspb.Bytes(make([]byte, 300))} {
+				body, err := proto.Marshal(m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bytes += len(body)
+				envs = append(envs, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, ToIncarnation: to.PID().Incarnation, ToId: to.PID().ID,
+					BodyType: string(proto.MessageName(m)), Body: body})
+			}
+			if err := l.stream.Send(&procv1.Frame{Envelopes: envs}); err != nil {
+				t.Fatal(err)
+			}
+			recv(t, got)
+			recv(t, got)
+			synctest.Wait()
+			if in, _ := inbound(a); in.Messages != 2 || in.Bytes != uint64(bytes) {
+				t.Fatalf("%+v, want 2 messages of %d bytes", in, bytes)
+			}
+		})
 	})
 }

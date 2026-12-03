@@ -1,9 +1,14 @@
 package proc_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"runtime"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -151,4 +156,204 @@ func TestNegativeMailboxLimit(t *testing.T) {
 			t.Fatal("spawned with a negative mailbox limit")
 		}
 	})
+}
+
+// A mailbox limit of one holds one message: the next is a dead letter, and
+// a call fails.
+func TestAMailboxLimitOfOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &countingHooks{}
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		release := make(chan struct{})
+		defer close(release)
+		addr, err := a.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil }, proc.WithMailboxLimit(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := addr.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r := h.lastDead.Load(); h.deadLetters.Load() != 1 || r == nil || *r != proc.ReasonMailboxFull {
+			t.Fatalf("%d dead letters", h.deadLetters.Load())
+		}
+		if _, err := addr.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrMailboxFull) {
+			t.Fatal(err)
+		}
+	})
+}
+
+// A mailbox's info says what waits in it, how long the oldest has, and the
+// most it held at once, which stays once it is taken.
+func TestMailboxInfo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		release := make(chan struct{})
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			select {
+			case <-release:
+			case <-p.Context().Done():
+				return nil
+			}
+			for {
+				if _, err := p.Receive(); err != nil {
+					return err
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if err := addr.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(time.Second)
+		info, _ := a.Process(addr.PID())
+		if m := info.Mailbox; m.Depth != 3 || m.Peak != 3 || m.OldestAge != time.Second {
+			t.Fatalf("waiting: %+v", m)
+		}
+		close(release)
+		synctest.Wait()
+		info, _ = a.Process(addr.PID())
+		if m := info.Mailbox; m.Depth != 0 || m.Peak != 3 || m.OldestAge != 0 {
+			t.Fatalf("taken: %+v", m)
+		}
+	})
+}
+
+// isExit reports whether err is the exit asked with reason.
+func isExit(err error, reason string) bool {
+	ee, ok := errors.AsType[*proc.ExitError](err)
+	return ok && ee.Reason == reason
+}
+
+// ReceiveTimeout, as Receive, hands over a message queued before the
+// process was told to exit, with no error; the next one reports the exit.
+func TestReceiveTimeoutTakesAMessageQueuedBeforeAnExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		gate, got := make(chan struct{}), make(chan error, 2)
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-gate
+			m, err := p.ReceiveTimeout(time.Minute)
+			if err == nil && m.Body.GetN() != 7 {
+				err = fmt.Errorf("got %v", m.Body)
+			}
+			got <- err
+			_, err = p.ReceiveTimeout(time.Minute)
+			got <- err
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := addr.Send(t.Context(), a, &testpb.Ping{N: 7}); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Exit(t.Context(), addr, "bye"); err != nil {
+			t.Fatal(err)
+		}
+		close(gate)
+		if err := <-got; err != nil {
+			t.Fatalf("the queued message: %v", err)
+		}
+		if err := <-got; !isExit(err, "bye") {
+			t.Fatalf("after it: %v", err)
+		}
+	})
+}
+
+// A process told to exit while ReceiveTimeout waits hears of the exit, even
+// when the deadline passed first: here an inspect function, which runs
+// inside the wait, outlasts the deadline, and the exit comes after it.
+func TestReceiveTimeoutReportsAnExitOverItsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		got := make(chan error, 1)
+		var addr proc.Addr[*testpb.Ping]
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			_, err := p.ReceiveTimeout(time.Second)
+			got <- err
+			return nil
+		}, proc.WithInspect(func() map[string]string {
+			time.Sleep(2 * time.Second)
+			_ = a.Exit(context.Background(), addr, "bye")
+			return nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // it waits in ReceiveTimeout
+		if _, err := a.Inspect(t.Context(), addr.PID()); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-got; !isExit(err, "bye") {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+// A process's local sends to itself and its receives allocate nothing,
+// and neither do sends that inherit the metadata of the message it handles:
+// counted over a round once both of its mailbox's buffers have grown.
+func TestALocalSendAndReceiveAllocateNothing(t *testing.T) {
+	const sends = 1000
+	n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = n.Stop(context.Background()) })
+	// The test's goroutine waits on allocs, unbounded, for the counts
+	// are of every goroutine: a timer of its own would show in them.
+	allocs := make(chan [2]uint64, 1)
+	if _, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		defer close(allocs) // with no counts if it fails
+		self, ping, bg := p.Addr(), &testpb.Ping{}, context.Background()
+		send := func() {
+			for range sends {
+				_ = self.Send(bg, p, ping)
+			}
+		}
+		take := func() {
+			for range sends {
+				_, _ = p.Receive()
+			}
+		}
+		count := func(f func()) uint64 {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			f()
+			runtime.ReadMemStats(&after)
+			return after.Mallocs - before.Mallocs
+		}
+		for range 2 { // the producers' buffer grows, then the other
+			send()
+			take()
+		}
+		plain := count(func() { send(); take() })
+		if err := self.Send(proc.WithMetadata(bg, proc.Metadata{"k": "v"}), p, ping); err != nil {
+			return err
+		}
+		if _, err := p.Receive(); err != nil {
+			return err
+		}
+		inherited := count(send) // each inherits k
+		take()
+		allocs <- [2]uint64{plain, inherited}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := <-allocs
+	if !ok {
+		t.Fatal("the process ended before it counted")
+	}
+	for i, what := range []string{"sends and receives", "sends inheriting metadata"} {
+		if got[i] != 0 {
+			t.Errorf("%s: %d allocations over %d", what, got[i], sends)
+		}
+	}
 }

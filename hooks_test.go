@@ -342,7 +342,7 @@ func TestAProcessRunsWhenItsSpawnHookPanics(t *testing.T) {
 func TestHooksHearWhatHappened(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		c := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a", "b")
 		a := c.Node("a")
 		events := r.listen()
 
@@ -378,7 +378,7 @@ func TestHooksHearWhatHappened(t *testing.T) {
 func TestLinkDownWithoutError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		c := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a", "b")
 		a := c.Node("a")
 		events := r.listen()
 		e, _ := c.Node("b").Spawn(echo)
@@ -435,6 +435,167 @@ func TestExitReportedBeforeItsConsequences(t *testing.T) {
 		defer h.mu.Unlock()
 		if i, j := slices.Index(h.log, "exit victim"), slices.Index(h.log, "spawn replacement"); i < 0 || j < 0 || i > j {
 			t.Fatal(h.log)
+		}
+	})
+}
+
+// doneNamer is a Hooks whose Done adds its name to ran.
+type doneNamer struct {
+	proc.NopHooks
+	name string
+	ran  *[]string
+}
+
+func (h doneNamer) OnSend(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+	return md, func(error) { *h.ran = append(*h.ran, h.name) }
+}
+
+// Every joined hook's Done runs, the last hook's first.
+func TestJoinedDonesAllRunInReverse(t *testing.T) {
+	for _, names := range [][]string{{"a"}, {"a", "b"}, {"a", "b", "c"}} {
+		var ran []string
+		hs := []proc.Hooks{proc.NopHooks{}} // joined even for one Done
+		for _, name := range names {
+			hs = append(hs, doneNamer{name: name, ran: &ran})
+		}
+		_, done := proc.JoinHooks(hs...).OnSend(proc.SendInfo{}, nil)
+		done(nil)
+		want := slices.Clone(names)
+		slices.Reverse(want)
+		if !slices.Equal(ran, want) {
+			t.Errorf("%v: ran %v", names, ran)
+		}
+	}
+}
+
+// sendHooks records whether each send was remote.
+type sendHooks struct {
+	proc.NopHooks
+	mu     sync.Mutex
+	remote []bool
+}
+
+func (h *sendHooks) OnSend(s proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.remote = append(h.remote, s.Remote)
+	return md, nil
+}
+
+func TestSendInfoSaysWhetherTheTargetIsRemote(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &sendHooks{}
+		n := lone(t, proc.Config{Hooks: h})
+		_ = n.SendTo(t.Context(), proc.PID{Node: "a", Incarnation: n.ID().Incarnation, ID: 99}, &testpb.Ping{})
+		_ = n.SendTo(t.Context(), proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{})
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !slices.Equal(h.remote, []bool{false, true}) {
+			t.Fatalf("remote %v", h.remote)
+		}
+	})
+}
+
+func TestReceiveInfoSaysHowLongAMessageWaited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newTapHooks()
+		n := lone(t, proc.Config{Hooks: h})
+		gate := make(chan struct{})
+		late, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-gate
+			_, err := p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := late.Send(t.Context(), n, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		close(gate)
+		synctest.Wait()
+		if r := h.receivesOf(late.PID()); len(r) != 1 || r[0].Waited != time.Second {
+			t.Fatalf("received %+v", r)
+		}
+	})
+}
+
+// OnReceive sees whether what the process takes is a call, and how long it
+// waited in the mailbox: a Down, which nobody queued, waited for nothing.
+func TestOnReceiveSeesTheCallAndTheWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newTapHooks()
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		target := spawnEcho(t, a)
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			p.Monitor(target)
+			time.Sleep(time.Second)
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				if m.IsCall() {
+					_ = m.Reply(&testpb.Pong{}, nil)
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := addr.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait() // it took the message, and waits
+		if _, err := addr.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Send(t.Context(), a, &testpb.Ping{N: 0}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		got := h.receivesOf(addr.PID())
+		if len(got) != 3 {
+			t.Fatalf("%d receives", len(got))
+		}
+		for i, want := range []struct {
+			call, down bool
+			waited     time.Duration
+		}{{false, false, time.Second}, {true, false, 0}, {false, true, 0}} {
+			if r := got[i]; r.Call != want.call || (r.Down != nil) != want.down || r.Waited != want.waited {
+				t.Errorf("receive %d: call %v, down %v, waited %v", i, r.Call, r.Down != nil, r.Waited)
+			}
+		}
+	})
+}
+
+// OnReceive's Done runs once for each message: when the process next calls
+// Receive, here one that times out, or exits.
+func TestOnReceiveDoneRunsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newTapHooks()
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			if _, err := p.Receive(); err != nil {
+				return err
+			}
+			_, _ = p.ReceiveTimeout(time.Second)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reason := exitOf(t, a, addr)
+		if err := addr.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		<-reason
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if n := h.dones[addr.PID()]; n != 1 {
+			t.Fatalf("Done ran %d times", n)
 		}
 	})
 }

@@ -3,10 +3,13 @@ package proc
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"braid.services/proc/internal/testpb"
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
@@ -137,6 +140,35 @@ func TestLocalCallGivesUpWithItsCtx(t *testing.T) {
 		close(late)
 		if err := <-replied; err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// So does a call to a peer that ends with its ctx just as its answer is
+// taken from pending.
+func TestACallGivenUpLeavesRoomForItsAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		queuedLink(t, n, NodeID{Name: "b", Incarnation: 1})
+		ctx, cancel := context.WithCancel(t.Context())
+		called := make(chan error, 1)
+		go func() {
+			_, err := n.CallTo[*testpb.Pong](ctx, PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{})
+			called <- err
+		}()
+		synctest.Wait()
+		n.pendingMu.Lock()
+		refs := slices.Collect(maps.Keys(n.pending))
+		n.pendingMu.Unlock()
+		pc := n.takePending(refs[0]) // as an answer does
+		cancel()
+		if err := <-called; !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+		select {
+		case pc.ch <- callResult{}:
+		default:
+			t.Fatal("no room for the answer")
 		}
 	})
 }

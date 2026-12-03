@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -548,6 +549,267 @@ func TestWatchedByRefuses(t *testing.T) {
 		_ = child.Send(ctx(t), a, &testpb.Ping{N: 0})
 		if m := recv(t, got); m.Down == nil || m.Down.Ref != ref || m.Down.PID != child.PID() {
 			t.Fatalf("%+v", m.Down)
+		}
+	})
+}
+
+// A CallMonitor of a global name whose holder places no monitor is Down at
+// once, with noproc, on the holder's node.
+func TestCallMonitorOfAGlobalIsDownOnItsHoldersNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		names := &globals{}
+		c := proctest.NewWith(t, withGlobals(names), "a", "b")
+		names.set("ledger", spawnEcho(t, c.Node("b")).PID())
+		w, got := watcher(t, c.Node("a"))
+		g := proc.AddrOf[*testpb.Ping](proc.Global{Name: "ledger"})
+		r, ref, err := g.CallMonitor[*testpb.Pong](ctx(t), w, &testpb.Ping{N: 1})
+		if err != nil || r.GetN() != 2 {
+			t.Fatalf("%v %v", r, err)
+		}
+		if m := recv(t, got); m.Down == nil || m.Down.Ref != ref || m.Down.PID.Node != "b" || m.Down.Reason != proc.ReasonNoProc {
+			t.Fatalf("%+v", m.Down)
+		}
+	})
+}
+
+// A monitor that a CallMonitor brings is a monitor even of a process its
+// caller is linked to already: only a second link is the same link. Its
+// exit is both an Exited and a Down.
+func TestCallMonitorOfALinkedProcessMonitors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		w := spawnEcho(t, a)
+		h, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			return m.Reply(&testpb.Pong{}, m.Watch(w.PID()))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs, got := make(chan proc.Ref, 1), make(chan proc.Msg[proto.Message], 4)
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			p.SetTrapExit(true)
+			p.Link(w)
+			_, ref, err := h.CallMonitor[*testpb.Pong](p.Context(), p, &testpb.Ping{})
+			if err != nil {
+				return err
+			}
+			refs <- ref
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				got <- m
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ref := within(t, refs, "the call's answer")
+		if err := w.Send(t.Context(), a, &testpb.Ping{N: 0}); err != nil {
+			t.Fatal(err)
+		}
+		var exited, down bool
+		for range 2 {
+			switch m := recv(t, got); {
+			case m.Exited != nil && m.Exited.PID == w.PID():
+				exited = true
+			case m.Down != nil && m.Down.Ref == ref:
+				down = true
+			}
+		}
+		if !exited || !down {
+			t.Fatalf("exited %v, down %v", exited, down)
+		}
+	})
+}
+
+// A call's watch that waits for its answer ends early only with the
+// callee's node: here the callee is local, and another peer's end while the
+// call waits leaves the monitor its answer brings in place.
+func TestAnotherPeersEndLeavesACallsWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "c")
+		a := c.Node("a")
+		far := spawnEcho(t, c.Node("c"))
+		if _, err := far.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		answer := make(chan struct{})
+		h, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			<-answer
+			if err := m.Reply(&testpb.Pong{}, m.Watch(p.PID())); err != nil {
+				return err
+			}
+			_, err = p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs, got := make(chan proc.Ref, 1), make(chan proc.Msg[proto.Message], 4)
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			_, ref, err := h.CallMonitor[*testpb.Pong](p.Context(), p, &testpb.Ping{})
+			if err != nil {
+				return err
+			}
+			refs <- ref
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				got <- m
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // h holds the call
+		c.Kill("c")
+		close(answer)
+		ref := within(t, refs, "the call's answer")
+		synctest.Wait()
+		if len(got) != 0 {
+			t.Fatalf("before h exits: %+v", <-got)
+		}
+		if err := h.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		if m := recv(t, got); m.Down == nil || m.Down.Ref != ref || m.Down.Reason != proc.ReasonNormal {
+			t.Fatalf("%+v", m)
+		}
+	})
+}
+
+// CallLink returns the reply, typed, and ErrType for a reply of another type.
+func TestCallLinkReturnsTheReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		w, _ := watcher(t, a)
+		w.SetTrapExit(true) // echo links to nothing: an Exited, not w's end
+		to := spawnEcho(t, a)
+		if r, err := to.CallLink[*testpb.Pong](ctx(t), w, &testpb.Ping{N: 1}); err != nil || r.GetN() != 2 {
+			t.Fatalf("%v %v", r, err)
+		}
+		if _, err := to.CallLink[*testpb.Ping](ctx(t), w, &testpb.Ping{N: 1}); !errors.Is(err, proc.ErrType) {
+			t.Fatal(err)
+		}
+	})
+}
+
+// A call made with CallTo asks for no watch: Msg.Watch does nothing for it,
+// where for a CallMonitor's it refuses a process that does not exist with
+// ErrNoProc.
+func TestCallToAsksForNoWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		h, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				_ = m.Reply(&testpb.Pong{}, m.Watch(proc.PID{}))
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := watcher(t, a)
+		if _, err := w.CallTo[*testpb.Pong](t.Context(), h.PID(), &testpb.Ping{}); err != nil {
+			t.Fatalf("CallTo: %v", err)
+		}
+		_, _, err = h.CallMonitor[*testpb.Pong](t.Context(), w, &testpb.Ping{})
+		if _, ok := errors.AsType[*proc.RemoteError](err); !ok || !errors.Is(err, proc.ErrNoProc) {
+			t.Fatalf("CallMonitor: %v, want the handler's ErrNoProc", err)
+		}
+	})
+}
+
+// A call from the node asks its callee for no watch: the callee's Watch
+// places none.
+func TestACallFromTheNodeAsksForNoWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		e, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				_ = m.Watch(p.Addr().PID())
+				_ = m.Reply(&testpb.Pong{}, nil)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.CallTo[*testpb.Pong](t.Context(), e, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if info, _ := n.Process(e.PID()); info.Watchers != 0 {
+			t.Fatalf("%d watchers", info.Watchers)
+		}
+	})
+}
+
+// Stop fails a call still open on a process that outlives it, and takes
+// back the watch its caller asked for, placed on another process that
+// outlives it too.
+func TestStopTakesBackTheWatchOfACallItFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		defer close(release)
+		watched, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			if err := m.Watch(watched.PID()); err != nil {
+				return err
+			}
+			<-release
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		caller, _ := watcher(t, n)
+		failed := make(chan error, 1)
+		go func() {
+			_, _, err := holder.CallMonitor[*testpb.Pong](context.Background(), caller, &testpb.Ping{})
+			failed <- err
+		}()
+		synctest.Wait()
+		if info, _ := n.Process(watched.PID()); info.Watchers != 1 {
+			t.Fatalf("%d watchers before Stop", info.Watchers)
+		}
+		stop, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := n.Stop(stop); err == nil {
+			t.Fatal("Stop waited for processes that do not exit")
+		}
+		if err := <-failed; !errors.Is(err, proc.ErrNodeStopped) {
+			t.Fatal(err)
+		}
+		if info, ok := n.Process(watched.PID()); !ok || info.Watchers != 0 {
+			t.Fatalf("%d watchers after Stop", info.Watchers)
 		}
 	})
 }

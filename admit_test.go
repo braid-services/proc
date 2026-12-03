@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -49,7 +50,7 @@ func TestAPolicyJudgesByName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
 		ledgerOnly := func(op proc.Op, name string) bool { return name == "ledger" && op != proc.OpExit }
-		c := admitted(t, ledgerOnly, recordOn("b", r))
+		c := admitted(t, ledgerOnly, hooksOn("b", r))
 		a, b := c.Node("a"), c.Node("b")
 		ledger := spawnEcho(t, b, proc.WithName("ledger"))
 		spawnEcho(t, b, proc.WithName("secret"))
@@ -219,4 +220,15 @@ func TestDialOptionsFor(t *testing.T) {
 			t.Fatalf("Dial to b: %v", err)
 		}
 	})
+}
+
+// The zero Op is none of the ops a Policy judges.
+func TestTheZeroOpIsNoOp(t *testing.T) {
+	ops := []proc.Op{proc.OpSend, proc.OpCall, proc.OpMonitor, proc.OpExit}
+	if slices.Contains(ops, 0) || len(slices.Compact(slices.Sorted(slices.Values(ops)))) != len(ops) {
+		t.Fatal(ops)
+	}
+	if s := proc.Op(0).String(); s != "op(0)" {
+		t.Error(s)
+	}
 }

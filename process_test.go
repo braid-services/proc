@@ -22,7 +22,7 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 		var buf bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 		r := &recorder{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log), recordOn("a", r)}, "a")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log), hooksOn("a", r)}, "a")
 		a := c.Node("a")
 		ready := make(chan *proc.Process[*testpb.Ping], 1)
 		addr, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
@@ -196,5 +196,42 @@ func TestProcessSendReplyAndMonitorVariants(t *testing.T) {
 		waitWatchers(t, b, e2.PID(), 2)
 		close(exit)
 		waitWatchers(t, b, e2.PID(), 0)
+	})
+}
+
+// A PID of another node, or of another incarnation of this one, is no
+// process of this node, whatever its ID.
+func TestAProcessIsOfThisNodeAndIncarnation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		pid := spawnEcho(t, n).PID()
+		if _, ok := n.Process(pid); !ok {
+			t.Fatal("not found")
+		}
+		for _, other := range []proc.PID{
+			{Node: "b", Incarnation: pid.Incarnation, ID: pid.ID},
+			{Node: pid.Node, Incarnation: pid.Incarnation + 1, ID: pid.ID},
+		} {
+			if _, ok := n.Process(other); ok {
+				t.Fatalf("%v found", other)
+			}
+		}
+	})
+}
+
+// A process that runs and has not called Receive yet is running.
+func TestAProcessRunsBeforeItReceives(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		release := make(chan struct{})
+		defer close(release)
+		addr, err := a.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if info, _ := a.Process(addr.PID()); info.State != proc.StateRunning {
+			t.Fatalf("state %v", info.State)
+		}
 	})
 }

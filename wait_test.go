@@ -71,3 +71,32 @@ func TestWait(t *testing.T) {
 		}
 	})
 }
+
+// Wait finds a process of this node by its global name, and a target with no
+// node is no process of this one.
+func TestWaitForAGlobalName(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		names := &globals{}
+		n := lone(t, proc.Config{Names: names})
+		e := spawnEcho(t, n)
+		names.set("svc", e.PID())
+		reason := make(chan string, 1)
+		go func() {
+			r, err := n.Wait(t.Context(), proc.Global{Name: "svc"})
+			if err != nil {
+				r = err.Error()
+			}
+			reason <- r
+		}()
+		synctest.Wait()
+		if err := n.Exit(t.Context(), e.PID(), "done"); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-reason; r != "done" {
+			t.Fatalf("got %q", r)
+		}
+		if _, err := n.Wait(t.Context(), proc.PID{}); !errors.Is(err, proc.ErrNoProc) {
+			t.Fatalf("no node: %v", err)
+		}
+	})
+}

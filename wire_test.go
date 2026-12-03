@@ -191,3 +191,11 @@ func TestMaxMessageSize(t *testing.T) {
 		}
 	})
 }
+
+func TestMetadataKeysMustBeUTF8ToTravel(t *testing.T) {
+	n := lone(t, proc.Config{})
+	ctx := proc.WithMetadata(t.Context(), proc.Metadata{"\xff": "v"})
+	if err := n.SendTo(ctx, proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
+		t.Fatalf("got %v", err)
+	}
+}

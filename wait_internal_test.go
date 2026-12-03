@@ -1,10 +1,14 @@
 package proc
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 
 	"google.golang.org/protobuf/proto"
+
+	"braid.services/proc/internal/testpb"
 )
 
 // A process that is exiting as Wait finds it, its watchers already taken,
@@ -61,4 +65,37 @@ func TestWaitIgnoresAPeersDown(t *testing.T) {
 	if reason := <-ch; reason != "exited" {
 		t.Fatalf("answered with %q", reason)
 	}
+}
+
+// A Wait that gives up just as its process exits leaves room for the exit's
+// answer, which deliverDown took from waiters before the Wait could: the
+// send must not block the exiting process.
+func TestAWaitGivenUpLeavesRoomForItsAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		a, err := n.Spawn(func(p *Process[*testpb.Ping]) error { _, err := p.Receive(); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		waited := make(chan error, 1)
+		go func() { _, err := n.Wait(ctx, a.PID()); waited <- err }()
+		synctest.Wait()
+		n.waitersMu.Lock()
+		var answer chan<- string
+		for ref, ch := range n.waiters {
+			answer = ch
+			delete(n.waiters, ref)
+		}
+		n.waitersMu.Unlock()
+		cancel()
+		if err := <-waited; !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+		select {
+		case answer <- ReasonNormal:
+		default:
+			t.Fatal("no room for the answer")
+		}
+	})
 }

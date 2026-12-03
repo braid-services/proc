@@ -1,6 +1,7 @@
 package proc_test
 
 import (
+	"maps"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -96,4 +97,13 @@ func TestCallMergesContextMetadata(t *testing.T) {
 			t.Fatalf("got %v", md)
 		}
 	})
+}
+
+// WithMetadata merges over what ctx carries, a single entry included.
+func TestWithMetadataMergesOverOneEntry(t *testing.T) {
+	ctx := proc.WithMetadata(t.Context(), proc.Metadata{"a": "1"})
+	ctx = proc.WithMetadata(ctx, proc.Metadata{"b": "2"})
+	if md := proc.MetadataFrom(ctx); !maps.Equal(md, proc.Metadata{"a": "1", "b": "2"}) {
+		t.Fatal(md)
+	}
 }

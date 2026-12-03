@@ -1,6 +1,7 @@
 package proc_test
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
@@ -152,4 +154,27 @@ func unlabelledWhere(t *testing.T, frame string) {
 	if !found {
 		t.Fatalf("no goroutine in %s", frame)
 	}
+}
+
+// An unnamed process's goroutine carries no name label; a named one's does.
+func TestOnlyANamedProcessHasANameLabel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		for name, opts := range map[string][]proc.SpawnOption{"": nil, "x": {proc.WithName("x")}} {
+			label := make(chan string, 1)
+			if _, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				v, ok := pprof.Label(p.Context(), proc.ProfileName)
+				if !ok {
+					v = "none"
+				}
+				label <- v
+				return nil
+			}, opts...); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := <-label, cmp.Or(name, "none"); got != want {
+				t.Fatalf("name label %q, want %q", got, want)
+			}
+		}
+	})
 }

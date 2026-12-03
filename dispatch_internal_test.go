@@ -1,7 +1,10 @@
 package proc
 
 import (
+	"context"
 	"errors"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -74,5 +77,72 @@ func TestDispatchMalformed(t *testing.T) {
 			t.Fatal("addWatcher on exited")
 		}
 		delete(n.procs, 5)
+	})
+}
+
+// A call delivered to a process on its way out, which is still listed but
+// takes nothing more, is a dead letter answered with ErrNoProc.
+func TestACallToAProcessOnItsWayOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		a, err := n.Spawn(func(p *Process[*testpb.Ping]) error { _, err := p.Receive(); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := n.local(a.PID())
+		p.mu.Lock()
+		p.exited = true // as terminate sets it, before it unlists the process
+		p.mu.Unlock()
+		reply := make(chan callResult, 1)
+		n.deliver(a.PID(), "", item{from: n.PID(), body: &testpb.Ping{}, ref: 1}, reply)
+		select {
+		case r := <-reply:
+			if !errors.Is(r.err, ErrNoProc) {
+				t.Fatalf("got %v", r.err)
+			}
+		default:
+			t.Fatal("not answered")
+		}
+		if d := n.deadLetters.Load(); d != 1 {
+			t.Fatalf("%d dead letters", d)
+		}
+	})
+}
+
+// A message from a peer that does not decode is a dead letter for its type,
+// whether or not its target exists.
+func TestAnUndecodableMessageToNoProcessIsATypeDeadLetter(t *testing.T) {
+	h := &hookLog{}
+	n := newTestNode(t, "a", h)
+	n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 99,
+		BodyType: "no.such.Type", Body: []byte{1}})
+	if dead := h.log(); len(dead) != 1 || !strings.HasSuffix(dead[0], " "+ReasonType) {
+		t.Fatalf("dead letters %q", dead)
+	}
+}
+
+// An answer dispatch makes once the node has stopped starts no dial for it.
+func TestAnAnswerOnceStoppedDialsNoOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dialed atomic.Bool
+		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1, Resolver: ResolverFunc(func(context.Context, string) (string, error) {
+			dialed.Store(true)
+			return "", errors.New("no address")
+		})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = n.Stop(context.Background()) }()
+		n.mu.Lock()
+		n.stopped = true // as Stop leaves it while its outbound links flush, before it closes the inbound ones
+		n.mu.Unlock()
+		down := wire(procv1.Kind_KIND_DOWN, PID{Node: "a", Incarnation: 1, ID: 1}, PID{Node: "b", Incarnation: 1, ID: 1}, "")
+		if err := n.routeOrCut("b", down, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if dialed.Load() {
+			t.Fatal("dialed b")
+		}
 	})
 }

@@ -1,0 +1,131 @@
+package proc_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"braid.services/proc"
+	"braid.services/proc/internal/testpb"
+	"braid.services/proc/proctest"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
+)
+
+// ctx bounds only the wait for a dial: a send over a live link goes whatever
+// its ctx, one with a ctx already done starts no dial, and a stopped node
+// says so.
+func TestASendsContextBoundsOnlyItsDial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var resolves atomic.Int32
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
+			if name == "a" {
+				r := cfg.Resolver
+				cfg.Resolver = proc.ResolverFunc(func(ctx context.Context, node string) (string, error) {
+					resolves.Add(1)
+					return r.Resolve(ctx, node)
+				})
+			}
+		})}, "a", "b", "c")
+		a := c.Node("a")
+		to, got := collector(t, c.Node("b"))
+		if err := to.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		done, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := to.Send(done, a, &testpb.Ping{}); err != nil {
+			t.Fatalf("a send over a live link, its ctx done: %v", err)
+		}
+		recv(t, got)
+		dials := resolves.Load()
+		if err := proc.Named[*testpb.Ping]("c", "x").Send(done, a, &testpb.Ping{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a send to c, its ctx done: %v", err)
+		}
+		synctest.Wait()
+		if resolves.Load() != dials || slices.Contains(a.Peers(), "c") {
+			t.Fatal("a send whose ctx was done dialed")
+		}
+		if err := a.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := to.Send(done, a, &testpb.Ping{}); !errors.Is(err, proc.ErrNodeStopped) {
+			t.Fatalf("a send from a stopped node, its ctx done: %v", err)
+		}
+	})
+}
+
+// A message to no node fails, and dials nothing.
+func TestAnEmptyDestinationIsNotDialed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var resolves atomic.Int32
+		a := lone(t, proc.Config{Resolver: proc.ResolverFunc(func(context.Context, string) (string, error) {
+			resolves.Add(1)
+			return "", errors.New("unreachable")
+		})})
+		if err := a.SendTo(t.Context(), proc.PID{}, &testpb.Ping{}); err == nil || errors.Is(err, proc.ErrNoConnection) {
+			t.Fatalf("got %v", err)
+		}
+		synctest.Wait()
+		if resolves.Load() != 0 || len(a.Info().Links) != 0 {
+			t.Fatalf("%d dials, links %+v", resolves.Load(), a.Info().Links)
+		}
+	})
+}
+
+// Config.DialTimeout defaults to 5s: a dial whose peer does not resolve
+// gives up then.
+func TestDialTimeoutDefault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var waited time.Duration
+		n := lone(t, proc.Config{Resolver: proc.ResolverFunc(func(ctx context.Context, _ string) (string, error) {
+			<-ctx.Done()
+			waited = time.Since(start)
+			return "", ctx.Err()
+		})})
+		if err := n.SendTo(context.Background(), proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+			t.Fatalf("send: %v", err)
+		}
+		if waited != 5*time.Second {
+			t.Fatalf("the dial gave up after %v", waited)
+		}
+	})
+}
+
+// A Resolver that runs out the dial's time says so.
+func TestNoAddressWithinDialTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := lone(t, proc.Config{DialTimeout: time.Second, Resolver: proc.ResolverFunc(func(ctx context.Context, _ string) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		})})
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "no address within DialTimeout (1s)") {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+func TestDialFailsWithTheResolversError(t *testing.T) {
+	errNoAddr := errors.New("no address")
+	n := lone(t, proc.Config{Resolver: proc.ResolverFunc(func(context.Context, string) (string, error) { return "", errNoAddr })})
+	if cc, err := n.Dial(t.Context(), "b"); !errors.Is(err, errNoAddr) || cc != nil {
+		t.Fatalf("got %v, %v", cc, err)
+	}
+}
+
+// A Hello is an envelope of kind Hello, whatever else carries one.
+func TestAHelloIsOfItsKind(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		frame := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_EXIT, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1}}}}
+		a := nodeAgainst(t, &fakePeer{hello: frame}, time.Second)
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "expected Hello") {
+			t.Fatalf("got %v", err)
+		}
+	})
+}

@@ -10,7 +10,6 @@ import (
 	"testing/synctest"
 
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -49,19 +48,6 @@ func (s *frameStream) done() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.did)
-}
-
-// sized is an envelope that encodes to size bytes.
-func sized(t *testing.T, size int) *procv1.Envelope {
-	t.Helper()
-	env := &procv1.Envelope{Kind: procv1.Kind_KIND_SEND}
-	for n := size - 8; n <= size; n++ {
-		if env.Body = make([]byte, n); proto.Size(env) == size {
-			return env
-		}
-	}
-	t.Fatalf("no envelope of %d bytes", size)
-	return nil
 }
 
 // A frame takes envelopes while they fit its budget with 32 bytes of room

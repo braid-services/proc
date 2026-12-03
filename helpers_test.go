@@ -1,22 +1,34 @@
 package proc_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // errNegativeTwo is the sentinel echo answers a call with N == -2 with.
@@ -210,12 +222,12 @@ func (r *recorder) OnLinkDown(peer proc.NodeID, err error) {
 func (r *recorder) OnMemberUp(m proc.Member)   { r.tell(heard{kind: "member-up", member: m}) }
 func (r *recorder) OnMemberDown(m proc.Member) { r.tell(heard{kind: "member-down", member: m}) }
 
-// recordOn makes r hear node's hooks, beside any it has: on each start of
-// it, Restart included.
-func recordOn(node string, r *recorder) proctest.Option {
+// hooksOn installs h on node, beside any hooks it has: on each start of it,
+// Restart included.
+func hooksOn(node string, h proc.Hooks) proctest.Option {
 	return proctest.WithConfig(func(name string, cfg *proc.Config) {
 		if name == node {
-			cfg.Hooks = proc.JoinHooks(cfg.Hooks, r)
+			cfg.Hooks = proc.JoinHooks(cfg.Hooks, h)
 		}
 	})
 }
@@ -294,3 +306,325 @@ func (h *countingHooks) OnLinkUp(proc.NodeID)          { h.linkUps.Add(1) }
 func (h *countingHooks) OnLinkDown(proc.NodeID, error) { h.linkDowns.Add(1) }
 func (h *countingHooks) OnMemberUp(proc.Member)        { h.memberUps.Add(1) }
 func (h *countingHooks) OnMemberDown(proc.Member)      { h.memberDowns.Add(1) }
+
+// lone is a node of cfg, with AdmitAll and a resolver that knows no one
+// unless cfg has its own, stopped when the test ends.
+func lone(t testing.TB, cfg proc.Config) *proc.Node {
+	t.Helper()
+	n := unstopped(t, cfg)
+	t.Cleanup(func() { _ = n.Stop(context.Background()) })
+	return n
+}
+
+// unstopped is lone, left running: node a, unless cfg names another.
+func unstopped(t testing.TB, cfg proc.Config) *proc.Node {
+	t.Helper()
+	cfg.Admit = proc.AdmitAll
+	cfg.Name = cmp.Or(cfg.Name, "a")
+	if cfg.Resolver == nil {
+		cfg.Resolver = proc.StaticResolver{}
+	}
+	n, err := proc.NewNode(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// inMemory serves what register registers on an in-memory listener, with
+// opts, and returns the dial options that reach it.
+func inMemory(t *testing.T, register func(grpc.ServiceRegistrar), opts ...grpc.ServerOption) []grpc.DialOption {
+	t.Helper()
+	ln := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer(opts...)
+	register(srv)
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(srv.Stop)
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return ln.DialContext(ctx) }),
+	}
+}
+
+// wired is node a behind a server with opts, and a connection to that
+// server, on which a test opens links as b would.
+func wired(t *testing.T, cfg proc.Config, opts ...grpc.ServerOption) (*proc.Node, *grpc.ClientConn) {
+	t.Helper()
+	n := unstopped(t, cfg)
+	dial := inMemory(t, n.Register, opts...)
+	t.Cleanup(func() { _ = n.Stop(context.Background()) })
+	cc, err := grpc.NewClient("passthrough:///a", dial...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cc.Close() })
+	return n, cc
+}
+
+// peerLink is a link to a opened by hand, as b would open it.
+type peerLink struct {
+	stream grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]
+	end    context.CancelFunc // ends it from b's side
+}
+
+// linkAs opens a link over cc as b's incarnation inc, which counts session
+// ended sessions, and returns it with a's Hello.
+func linkAs(t *testing.T, cc *grpc.ClientConn, inc, session uint64) (peerLink, *procv1.Hello) {
+	t.Helper()
+	l, hello, err := openLink(t, cc, inc, session)
+	if err != nil {
+		t.Fatalf("no Hello: %v", err)
+	}
+	return l, hello
+}
+
+// openLink is linkAs, which returns why a refused the link.
+func openLink(t *testing.T, cc *grpc.ClientConn, inc, session uint64) (peerLink, *procv1.Hello, error) {
+	ctx, cancel := context.WithCancel(t.Context())
+	ctx = metadata.AppendToOutgoingContext(ctx, "braid-node", "b", "braid-incarnation", strconv.FormatUint(inc, 10),
+		"braid-version", "1", "braid-session", strconv.FormatUint(session, 10))
+	stream, err := procv1.NewNodeClient(cc).Link(ctx)
+	if err == nil {
+		var f *procv1.Frame
+		if f, err = stream.Recv(); err == nil && len(f.GetEnvelopes()) == 1 {
+			return peerLink{stream, cancel}, f.GetEnvelopes()[0].GetHello(), nil
+		}
+	}
+	cancel()
+	return peerLink{}, nil, cmp.Or(err, errors.New("not a Hello"))
+}
+
+// code waits for a to end the link and returns its status.
+func (l peerLink) code() codes.Code {
+	for {
+		if _, err := l.stream.Recv(); err != nil {
+			return status.Code(err)
+		}
+	}
+}
+
+// inbound is n's link from b.
+func inbound(n *proc.Node) (proc.LinkInfo, bool) { return inboundFrom(n, "b") }
+
+// inboundFrom is n's link from peer.
+func inboundFrom(n *proc.Node, peer string) (proc.LinkInfo, bool) {
+	for _, l := range n.Info().Links {
+		if l.Peer.Name == peer && !l.Outbound {
+			return l, true
+		}
+	}
+	return proc.LinkInfo{}, false
+}
+
+// outbound is n's link to b, up.
+func outbound(n *proc.Node) (proc.LinkInfo, bool) {
+	for _, l := range n.Info().Links {
+		if l.Peer.Name == "b" && l.Outbound && l.State == proc.LinkUp {
+			return l, true
+		}
+	}
+	return proc.LinkInfo{}, false
+}
+
+// peerServer is b's side of a's links, by hand: each Hello is hello, and the
+// count of ended sessions each of a's dials carried goes to counts, if set.
+// A link ends once a ends it, or drop is closed.
+type peerServer struct {
+	procv1.UnimplementedNodeServer
+	hello  *procv1.Hello
+	counts chan string
+	drop   chan struct{}
+}
+
+func (p *peerServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
+	if p.counts != nil {
+		md, _ := metadata.FromIncomingContext(stream.Context())
+		p.counts <- strings.Join(md.Get("braid-session"), ",")
+	}
+	if err := stream.Send(&procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: p.hello}}}); err != nil {
+		return err
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			if _, err := stream.Recv(); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-ended:
+	case <-p.drop:
+	}
+	return nil
+}
+
+// toPeer is a Config whose dials to b reach p.
+func toPeer(t *testing.T, p *peerServer) proc.Config {
+	return proc.Config{
+		Resolver:    proc.StaticResolver{"b": "passthrough:///b"},
+		DialOptions: inMemory(t, func(s grpc.ServiceRegistrar) { procv1.RegisterNodeServer(s, p) }),
+	}
+}
+
+// gate holds the first goroutine through it until it is opened.
+type gate struct {
+	once          sync.Once
+	entered, gone chan struct{}
+	open          func()
+}
+
+func newGate(t *testing.T) *gate {
+	g := &gate{entered: make(chan struct{}), gone: make(chan struct{})}
+	g.open = sync.OnceFunc(func() { close(g.gone) })
+	t.Cleanup(g.open)
+	return g
+}
+
+func (g *gate) pass() {
+	if g != nil {
+		g.once.Do(func() { close(g.entered); <-g.gone })
+	}
+}
+
+// linkHooks counts a's link-ups with b and keeps why its sessions with b
+// ended; up and down, if set, hold the first of each.
+type linkHooks struct {
+	proc.NopHooks
+	up, down *gate
+	ups      atomic.Int32
+	mu       sync.Mutex
+	downs    []error
+}
+
+func (h *linkHooks) OnLinkUp(peer proc.NodeID) {
+	if peer.Name == "b" {
+		h.ups.Add(1)
+		h.up.pass()
+	}
+}
+
+func (h *linkHooks) OnLinkDown(peer proc.NodeID, err error) {
+	if peer.Name == "b" {
+		h.mu.Lock()
+		h.downs = append(h.downs, err)
+		h.mu.Unlock()
+		h.down.pass()
+	}
+}
+
+func (h *linkHooks) ended() []error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.downs)
+}
+
+// tapHooks records what OnReceive and OnExit are told, and how often each
+// message's Done runs.
+type tapHooks struct {
+	proc.NopHooks
+	mu       sync.Mutex
+	receives []proc.ReceiveInfo
+	dones    map[proc.PID]int
+	exits    map[proc.PID]tapExit
+}
+
+type tapExit struct {
+	info   proc.Info
+	reason string
+}
+
+func newTapHooks() *tapHooks {
+	return &tapHooks{dones: map[proc.PID]int{}, exits: map[proc.PID]tapExit{}}
+}
+
+func (h *tapHooks) OnReceive(r proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.receives = append(h.receives, r)
+	return md, func(error) {
+		h.mu.Lock()
+		h.dones[r.PID]++
+		h.mu.Unlock()
+	}
+}
+
+func (h *tapHooks) OnExit(info proc.Info, reason string) {
+	h.mu.Lock()
+	h.exits[info.PID] = tapExit{info, reason}
+	h.mu.Unlock()
+}
+
+// receivesOf is what OnReceive was told for pid.
+func (h *tapHooks) receivesOf(pid proc.PID) []proc.ReceiveInfo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []proc.ReceiveInfo
+	for _, r := range h.receives {
+		if r.PID == pid {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// exitOf waits for to's exit on n, which must not have come yet, and
+// returns where its reason comes.
+func exitOf(t *testing.T, n *proc.Node, to proc.Target) <-chan string {
+	t.Helper()
+	ch := make(chan string, 1)
+	go func() {
+		reason, err := n.Wait(context.Background(), to)
+		if err != nil {
+			reason = err.Error()
+		}
+		ch <- reason
+	}()
+	synctest.Wait()
+	return ch
+}
+
+// logRecords is a slog.Handler that keeps each record logged, at any level.
+type logRecords struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (l *logRecords) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logRecords) WithAttrs([]slog.Attr) slog.Handler       { return l }
+func (l *logRecords) WithGroup(string) slog.Handler            { return l }
+func (l *logRecords) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.records = append(l.records, r.Clone())
+	return nil
+}
+
+// messages is each record's message.
+func (l *logRecords) messages() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	msgs := make([]string, len(l.records))
+	for i, r := range l.records {
+		msgs[i] = r.Message
+	}
+	return msgs
+}
+
+// attrs is each record's attributes, their values as text, by key.
+func (l *logRecords) attrs() []map[string]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	all := make([]map[string]string, len(l.records))
+	for i, r := range l.records {
+		all[i] = map[string]string{}
+		r.Attrs(func(a slog.Attr) bool {
+			all[i][a.Key] = a.Value.String()
+			return true
+		})
+	}
+	return all
+}
+
+var toB = proc.Named[*testpb.Ping]("b", "x")

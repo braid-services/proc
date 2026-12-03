@@ -254,3 +254,176 @@ func TestStopFailsLocalCallsStillWaiting(t *testing.T) {
 		}
 	})
 }
+
+// A node made while the clock stands still gets one more than the
+// incarnation picked last.
+func TestIncarnationIsOneMoreWhileTheClockStandsStill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		first, second := lone(t, proc.Config{}), lone(t, proc.Config{})
+		if second.ID().Incarnation != first.ID().Incarnation+1 {
+			t.Fatalf("incarnation %d after %d", second.ID().Incarnation, first.ID().Incarnation)
+		}
+	})
+}
+
+func TestNewNodeRefusesAnEmptyName(t *testing.T) {
+	if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Resolver: proc.StaticResolver{}}); err == nil {
+		t.Fatal("a node with no name")
+	}
+}
+
+// MaxMessageSize is at least 64 KiB.
+func TestMaxMessageSizeIsAtLeast64KiB(t *testing.T) {
+	for size, ok := range map[int]bool{64<<10 - 1: false, 64 << 10: true} {
+		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, MaxMessageSize: size})
+		if (err == nil) != ok {
+			t.Fatalf("MaxMessageSize %d: %v", size, err)
+		}
+		if n != nil {
+			_ = n.Stop(context.Background())
+		}
+	}
+}
+
+func TestStartedAtIsWhenStartRan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		time.Sleep(time.Hour)
+		start := time.Now()
+		if err := n.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		if got := n.Info().StartedAt; !got.Equal(start) {
+			t.Fatalf("started at %v, not %v", got, start)
+		}
+	})
+}
+
+// A second Stop returns at once, though a process outlived the first.
+func TestASecondStopReturnsAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		block := make(chan struct{})
+		defer close(block)
+		if _, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { <-block; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := n.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("first: %v", err)
+		}
+		again, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		start := time.Now()
+		if err := n.Stop(again); err != nil || time.Since(start) != 0 {
+			t.Fatalf("second: %v after %v", err, time.Since(start))
+		}
+	})
+}
+
+// Stop waits for a link a peer opened to be announced: no hook runs once it
+// has returned.
+func TestStopWaitsForAnInboundLinkUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &linkHooks{up: newGate(t)}
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		a := c.Node("a")
+		sink, _ := collector(t, a)
+		if err := sink.Send(t.Context(), c.Node("b"), &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // a's OnLinkUp for b waits on the gate
+		stopped := make(chan error, 1)
+		go func() { stopped <- a.Stop(context.Background()) }()
+		synctest.Wait()
+		select {
+		case err := <-stopped:
+			t.Fatalf("Stop returned while OnLinkUp ran: %v", err)
+		default:
+		}
+		h.up.open()
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// Stop ends the links its peers opened, and a peer that only had one sees
+// this node gone.
+func TestStopEndsTheLinksPeersOpened(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		sink, got := collector(t, a)
+		if err := sink.Send(t.Context(), b, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		if err := a.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitNoPeer(t, b, "a")
+	})
+}
+
+// A dial that waits for the end of the peer's last session to be carried out
+// gives up when the node stops.
+func TestStopEndsADialWaitingForTheLastSessionsEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &linkHooks{down: newGate(t)}
+		defer h.down.open()
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		a := c.Node("a")
+		sink, got := collector(t, c.Node("b"))
+		if err := sink.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		go a.Disconnect("b") // its OnLinkDown waits on the gate
+		synctest.Wait()
+		sent := make(chan error, 1)
+		go func() { sent <- sink.Send(context.Background(), a, &testpb.Ping{}) }()
+		synctest.Wait() // the dial waits for the session's end
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := a.Stop(ctx); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if err := <-sent; !errors.Is(err, proc.ErrNodeStopped) {
+			t.Fatalf("send: %v", err)
+		}
+	})
+}
+
+// Stop does not wait on a dial that waits for a teardown of the peer's
+// links: the dial gives up, as the node has stopped. The teardown's
+// OnLinkDown runs on, and holds, the test's own Disconnect goroutine, which
+// Stop does not wait for: its promise is that no hook runs on the node's
+// goroutines once it returns.
+func TestStopEndsADialWaitingOnATeardown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &linkHooks{down: newGate(t)}
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		go a.Disconnect("b")
+		<-h.down.entered
+		synctest.Wait()
+		sent := make(chan error, 1)
+		go func() { sent <- a.SendTo(t.Context(), toB, &testpb.Ping{}) }()
+		synctest.Wait()
+		stop, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if err := a.Stop(stop); err != nil {
+			t.Fatalf("Stop waited for the dial: %v", err)
+		}
+		if err := <-sent; !errors.Is(err, proc.ErrNodeStopped) {
+			t.Fatalf("the dial's send: %v", err)
+		}
+	})
+}

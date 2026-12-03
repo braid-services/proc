@@ -322,3 +322,26 @@ func TestSpawnMonitorRacesParentExit(t *testing.T) {
 		}
 	}()
 }
+
+// A process that has exited places no watch, and so dials no peer for one.
+func TestAnExitedProcessDialsNoPeerToWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		target := spawnEcho(t, c.Node("b"))
+		ready := make(chan *proc.Process[*testpb.Ping], 1)
+		if _, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			ready <- p
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p := <-ready
+		synctest.Wait() // it has exited
+		p.Monitor(target)
+		p.Link(target)
+		if peers := a.Peers(); len(peers) != 0 {
+			t.Fatalf("a dialed %v", peers)
+		}
+	})
+}

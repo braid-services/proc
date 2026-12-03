@@ -3,10 +3,17 @@ package proc
 import (
 	"context"
 	"errors"
+	"io"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
+
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // stoppingMembership stops its node as its Watch is called, as a Stop that
@@ -65,6 +72,54 @@ func TestStartFindsStopBeganWhileWatching(t *testing.T) {
 		synctest.Wait()
 		if h.ups.Load() != 0 || len(n.Members()) != 0 {
 			t.Fatalf("after Stop: %d member hooks, members %v", h.ups.Load(), n.Members())
+		}
+	})
+}
+
+// A peer that claims incarnation 0, which no node NewNode makes has, still
+// loses its session when Membership reports it gone, as whichever
+// incarnation it was.
+func TestAPeerOfIncarnationZeroReportedGoneLosesItsSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "z", mdIncarnation, "0", mdVersion, strconv.Itoa(protoVersion)))
+		fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}
+		defer fs.end()
+		served := make(chan error, 1)
+		go func() { served <- n.serveLink(fs) }()
+		synctest.Wait()
+		queuedLink(t, n, NodeID{Name: "z"})
+		downs := make(chan *Down, 1)
+		if _, err := n.Spawn(func(p *Process[proto.Message]) error {
+			p.Monitor(PID{Node: "z", ID: 1})
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			downs <- m.Down
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		n.memberEvent(MemberEvent{Member: Member{Name: "z"}})
+		synctest.Wait()
+		select {
+		case d := <-downs:
+			if d == nil || d.Reason != ReasonNoConnection {
+				t.Fatalf("got %+v", d)
+			}
+		default:
+			t.Fatal("the monitor did not fire")
+		}
+		n.mu.RLock()
+		out, in := n.out["z"], n.in["z"]
+		n.mu.RUnlock()
+		if out != nil || in != nil {
+			t.Fatal("links left")
+		}
+		if err := <-served; err != nil {
+			t.Fatalf("the inbound link: %v", err)
 		}
 	})
 }

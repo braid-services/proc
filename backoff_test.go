@@ -3,6 +3,7 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -378,6 +379,212 @@ func TestDialBackoffInAOneWayPartition(t *testing.T) {
 		// A 32nd of an hour, less up to a fifth; then twice that.
 		if waits[0] > 113*time.Second || waits[1] < 150*time.Second {
 			t.Fatalf("waits %v", waits)
+		}
+	})
+}
+
+// Config.DialBackoff defaults to 5s: the first wait after a failed dial is a
+// 32nd of it, up to a fifth less, and it starts over for a peer left alone
+// for longer than that.
+func TestDialBackoffDefault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		first := 5 * time.Second / 32
+		retry := func() time.Duration {
+			t.Helper()
+			if err := n.SendTo(t.Context(), proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+				t.Fatalf("send: %v", err)
+			}
+			links := n.Info().Links
+			i := slices.IndexFunc(links, func(l proc.LinkInfo) bool { return l.Peer.Name == "b" })
+			if i < 0 {
+				t.Fatal("no wait")
+			}
+			wait := time.Until(links[i].RetryAt)
+			if wait < first*4/5 || wait > first {
+				t.Fatalf("waits %v", wait)
+			}
+			return wait
+		}
+		time.Sleep(retry() + 5*time.Second + time.Millisecond)
+		retry()
+	})
+}
+
+var unreachableB = proc.ResolverFunc(func(context.Context, string) (string, error) {
+	return "", errors.New("unreachable")
+})
+
+// Each failed dial doubles the wait, from a 32nd of DialBackoff up to it,
+// each less up to a fifth; a backoff left alone for DialBackoff is kept, and
+// forgotten once left longer.
+func TestDialBackoffDoublesUpToItsLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const limit = 40 * time.Nanosecond
+		a := lone(t, proc.Config{DialBackoff: limit, Resolver: unreachableB})
+		for _, wait := range []time.Duration{1, 2, 4, 8, 16, 32, 40, 40} {
+			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || backedOff(err) {
+				t.Fatalf("the send after the wait must dial, and fail: %v", err)
+			}
+			retry := downLink(t, a).RetryAt
+			if got := time.Until(retry); got > wait || 5*got <= 4*wait {
+				t.Fatalf("a waits %v, want %v less up to a fifth", got, wait)
+			}
+			time.Sleep(time.Until(retry))
+		}
+		time.Sleep(limit)
+		downLink(t, a)
+		time.Sleep(time.Nanosecond)
+		if links := a.Info().Links; len(links) != 0 {
+			t.Fatalf("a backoff left alone for longer than DialBackoff: %+v", links)
+		}
+	})
+}
+
+// The first wait is jittered down by up to a fifth.
+func TestDialBackoffJitter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := lone(t, proc.Config{DialBackoff: 32 * time.Second, Resolver: unreachableB}) // waits a second
+		var most time.Duration
+		for range 200 {
+			_ = a.SendTo(t.Context(), toB, &testpb.Ping{})
+			jitter := time.Second - time.Until(downLink(t, a).RetryAt)
+			if jitter < 0 || jitter >= time.Second/5 {
+				t.Fatalf("jittered by %v", jitter)
+			}
+			most = max(most, jitter)
+			a.Disconnect("b") // forgets the backoff
+		}
+		// Uniform jitter stays under a sixth in 200 waits with odds of (5/6)^200,
+		// under 1e-15.
+		if most <= time.Second/6 {
+			t.Fatalf("the most jitter in 200 waits is %v", most)
+		}
+	})
+}
+
+// A link that ends DialTimeout after it came up, not within it, is not
+// young: the next send dials at once.
+func TestALinkThatLastedDialTimeoutIsNotYoung(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, withBackoff(time.Hour, func(_ string, cfg *proc.Config) { cfg.DialTimeout = time.Second }), "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		l, _ := outbound(a)
+		time.Sleep(time.Until(l.EstablishedAt.Add(time.Second)))
+		b.Disconnect("a")
+		synctest.Wait()
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			t.Fatalf("after a link that lasted DialTimeout: %v", err)
+		}
+	})
+}
+
+// A link that ends young doubles the wait its dial came after, and says why.
+func TestAYoungLinkDoublesTheWaitBeforeIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, withBackoff(32*time.Second), "a", "b") // the first wait is a second
+		a, b := c.Node("a"), c.Node("b")
+		c.Partition("a", "b")
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Until(downLink(t, a).RetryAt))
+		c.Heal("a", "b")
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		b.Disconnect("a")
+		synctest.Wait()
+		l := downLink(t, a)
+		if wait := time.Until(l.RetryAt); wait > 2*time.Second || 5*wait <= 8*time.Second {
+			t.Fatalf("after a wait of a second, a waits %v", wait)
+		}
+		if !strings.Contains(l.LastError, "its link ended") {
+			t.Fatalf("LastError %q", l.LastError)
+		}
+	})
+}
+
+// With DialBackoff negative, a link that ends young backs nothing off, and
+// the log does not say it does.
+func TestNoBackoffIsLoggedWithoutOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := &logRecords{}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(slog.New(logs)), proctest.WithConfig(func(_ string, cfg *proc.Config) {
+			cfg.DialBackoff = -1
+		})}, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		b.Disconnect("a")
+		synctest.Wait()
+		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range logs.messages() {
+			if strings.Contains(m, "backing off") {
+				t.Fatalf("logged %q", m)
+			}
+		}
+	})
+}
+
+// A dial that fails once its node has stopped leaves no backoff behind.
+func TestAStoppedNodeListsNoLinks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		a := lone(t, proc.Config{Resolver: proc.ResolverFunc(func(context.Context, string) (string, error) {
+			<-release
+			return "", errors.New("unreachable")
+		})})
+		go func() { _ = a.SendTo(t.Context(), toB, &testpb.Ping{}) }()
+		synctest.Wait()
+		stopped := make(chan error, 1)
+		go func() { stopped <- a.Stop(context.Background()) }()
+		synctest.Wait()
+		close(release)
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+		if links := a.Info().Links; len(links) != 0 {
+			t.Fatalf("links %+v", links)
+		}
+	})
+}
+
+// An older incarnation reported up does not end the wait for dials to the
+// newest.
+func TestAnOldIncarnationReportedUpLeavesTheBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newTwins(t)
+		m := &fakeMembership{events: make(chan proc.MemberEvent)}
+		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Membership, cfg.DialBackoff = m, time.Hour })
+		sink, got := collector(t, a)
+		if err := w.start("b", 2).SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		a.Disconnect("b")
+		w.mu.Lock()
+		w.routes["b"] = "nowhere"
+		w.mu.Unlock()
+		if err := a.SendTo(t.Context(), proc.PID{Node: "b", Incarnation: 2, ID: 1}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+			t.Fatalf("send: %v", err)
+		}
+		backedOff := func() bool {
+			return slices.ContainsFunc(a.Info().Links, func(l proc.LinkInfo) bool { return l.Peer.Name == "b" && !l.RetryAt.IsZero() })
+		}
+		if !backedOff() {
+			t.Fatal("no backoff")
+		}
+		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "b", Incarnation: 1}}
+		flush(m)
+		if !backedOff() {
+			t.Fatal("b#1 reported up ended the backoff from b#2")
 		}
 	})
 }

@@ -1,0 +1,154 @@
+package proc_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	"braid.services/proc"
+	"braid.services/proc/internal/testpb"
+	"braid.services/proc/proctest"
+)
+
+// A process asked to exit ends with the reason asked, whatever its function
+// returns.
+func TestAnExitsReasonIsTheOneAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			_, _ = p.Receive()
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reason := exitOf(t, a, addr)
+		if err := a.Exit(t.Context(), addr, "bye"); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-reason; r != "bye" {
+			t.Fatalf("reason %q", r)
+		}
+	})
+}
+
+// A process told to exit ends with the reason it was told, whatever its
+// function returns then.
+func TestExitReasonOutlastsWhatTheProcessReturns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := proctest.New(t, "a").Node("a")
+		w, downs := watcher(t, n)
+		for _, ret := range []error{nil, errors.New("own")} {
+			addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				_, _ = p.Receive()
+				return ret
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := w.Monitor(addr)
+			if err := n.Exit(ctx(t), addr, "told"); err != nil {
+				t.Fatal(err)
+			}
+			if m := recv(t, downs); m.Down == nil || m.Down.Ref != ref || m.Down.Reason != "told" {
+				t.Fatalf("returning %v: %+v", ret, m.Down)
+			}
+		}
+	})
+}
+
+// context.Canceled ends a process with reason shutdown only when its node
+// stops: before, it is that error's text, and during a stop another error
+// is its own text. OnExit sees each process exiting.
+func TestShutdownIsForAStoppingNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newTapHooks()
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a")
+		a := c.Node("a")
+		canceled, err := a.Spawn(func(*proc.Process[*testpb.Ping]) error { return context.Canceled })
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		flushed, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			if _, err := p.Receive(); err != nil {
+				return errors.New("flushed")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopped := spawnEcho(t, a)
+		c.Stop("a")
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for pid, want := range map[proc.PID]string{
+			canceled.PID(): context.Canceled.Error(),
+			flushed.PID():  "flushed",
+			stopped.PID():  proc.ReasonShutdown,
+		} {
+			if e := h.exits[pid]; e.reason != want || e.info.State != proc.StateExiting {
+				t.Errorf("%v: reason %q, state %v; want %q", pid, e.reason, e.info.State, want)
+			}
+		}
+	})
+}
+
+// A panic in a process is logged, with its value and its stack.
+func TestAPanicIsLoggedWithItsStack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := &logRecords{}
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(slog.New(logs))}, "a").Node("a")
+		e := spawnEcho(t, a)
+		reason := exitOf(t, a, e)
+		if err := e.Send(t.Context(), a, &testpb.Ping{N: -200}); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-reason; r != "panic: kaboom" {
+			t.Fatalf("reason %q", r)
+		}
+		records := logs.attrs()
+		for _, attrs := range records {
+			if attrs["panic"] == "kaboom" && strings.Contains(attrs["stack"], "proc_test.echo") {
+				return
+			}
+		}
+		t.Fatalf("no record of the panic among %d", len(records))
+	})
+}
+
+// A process's Context ends once it has exited, however it exits.
+func TestAProcessContextEndsWhenItExits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		ctxs := make(chan context.Context, 1)
+		if _, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			ctxs <- p.Context()
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		within(t, (<-ctxs).Done(), "the end of its context")
+	})
+}
+
+// The node counts the processes that exited.
+func TestNodeCountsExits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		before := a.Info().Exited
+		for range 3 {
+			if err := spawnEcho(t, a).Send(t.Context(), a, &testpb.Ping{N: 0}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		synctest.Wait()
+		if got := a.Info().Exited - before; got != 3 {
+			t.Fatalf("%d exits counted", got)
+		}
+	})
+}

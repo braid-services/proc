@@ -404,3 +404,69 @@ func TestOnReceiveSeesExited(t *testing.T) {
 		}
 	})
 }
+
+// A process named x that links to x on another node links to that
+// process: only x on its own node is itself.
+func TestLinkToItsNameOnAnotherNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		other := spawnEcho(t, c.Node("b"), proc.WithName("x"))
+		linked, got := make(chan struct{}), make(chan proc.Msg[proto.Message], 1)
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			p.SetTrapExit(true)
+			p.Link(proc.Name{Node: "b", Name: "x"})
+			close(linked)
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			got <- m
+			return nil
+		}, proc.WithName("x")); err != nil {
+			t.Fatal(err)
+		}
+		<-linked
+		if err := other.Send(t.Context(), a, &testpb.Ping{N: 0}); err != nil { // b's x exits
+			t.Fatal(err)
+		}
+		if m := recv(t, got); m.Exited == nil || m.Exited.Reason != proc.ReasonNormal {
+			t.Fatalf("%+v", m)
+		}
+	})
+}
+
+// Unlink takes the link to its target and leaves the others.
+func TestUnlinkTakesOnlyItsTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		x, y := spawnEcho(t, a), spawnEcho(t, a)
+		ready, got := make(chan struct{}), make(chan proc.Msg[proto.Message], 4)
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			p.SetTrapExit(true)
+			p.Link(x)
+			p.Link(y)
+			p.Unlink(x)
+			close(ready)
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				got <- m
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		<-ready
+		for _, to := range []proc.Addr[*testpb.Ping]{x, y} {
+			if err := to.Send(t.Context(), a, &testpb.Ping{N: 0}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		if m := recv(t, got); m.Exited == nil || m.Exited.PID != y.PID() {
+			t.Fatalf("%+v", m)
+		}
+	})
+}

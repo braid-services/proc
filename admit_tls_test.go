@@ -179,3 +179,33 @@ func TestAdmitTLSWithoutAVerifiedCertificate(t *testing.T) {
 		t.Fatalf("AdmitAll: %v %v", pol, err)
 	}
 }
+
+// A node name that is not an IP address is matched against DNS names only,
+// even by a certificate whose IP address is empty, which crypto/x509 never
+// parses but a caller building its own TLSInfo can pass.
+func TestAdmitTLSMatchesNoIPForAName(t *testing.T) {
+	admit := proc.AdmitTLS(nil)
+	for _, c := range []struct {
+		dns   []string
+		admit bool
+	}{{nil, false}, {[]string{"a"}, true}} {
+		cert := &x509.Certificate{DNSNames: c.dns, IPAddresses: []net.IP{{}}}
+		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
+			State: tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{cert}}},
+		}})
+		if _, err := admit(ctx, proc.NodeID{Name: "a"}); (err == nil) != c.admit {
+			t.Errorf("DNS names %v: %v", c.dns, err)
+		}
+	}
+}
+
+// A verified chain with no certificate in it is no certificate: refused,
+// never a panic.
+func TestAdmitTLSRefusesAnEmptyChain(t *testing.T) {
+	ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
+		State: tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{}}},
+	}})
+	if _, err := proc.AdmitTLS(nil)(ctx, proc.NodeID{Name: "a"}); err == nil {
+		t.Fatal("admitted")
+	}
+}

@@ -3,6 +3,7 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -310,6 +311,102 @@ func TestReplyToAnEarlierIncarnationIsDropped(t *testing.T) {
 		cancel()
 		if err := <-pending; !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
+		}
+	})
+}
+
+// deadlineEcho answers a call with its deadline in Unix nanoseconds, 0 for
+// none.
+func deadlineEcho(p *proc.Process[*testpb.Ping]) error {
+	for {
+		m, err := p.Receive()
+		if err != nil {
+			return err
+		}
+		var at int64
+		if d, ok := m.Deadline(); ok {
+			at = d.UnixNano()
+		}
+		_ = m.Reply(&testpb.Pong{N: at}, nil)
+	}
+}
+
+// pastDeadline is a context whose deadline has passed and that is not done
+// yet: its timer has still to fire.
+type pastDeadline struct{ context.Context }
+
+func (pastDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Second), true }
+
+// A remote call whose deadline has just passed still has one at its callee.
+func TestACallWhoseDeadlineJustPassedStillHasOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		callee, err := c.Node("b").Spawn(deadlineEcho)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := callee.Call[*testpb.Pong](pastDeadline{t.Context()}, c.Node("a"), &testpb.Ping{})
+		if err != nil || r.N == 0 {
+			t.Fatalf("got %v, %v", r, err)
+		}
+	})
+}
+
+// A deadline past what Unix nanoseconds can say is the latest they can; one
+// short of it is itself.
+func TestDeadlinesNearTheLatest(t *testing.T) {
+	n := lone(t, proc.Config{})
+	callee, err := n.Spawn(deadlineEcho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := time.Unix(0, math.MaxInt64)
+	for _, tc := range []struct {
+		deadline time.Time
+		want     int64
+	}{
+		{latest.Add(-time.Second / 2), math.MaxInt64 - int64(time.Second/2)},
+		{latest.Add(time.Second / 2), math.MaxInt64},
+	} {
+		ctx, cancel := context.WithDeadline(t.Context(), tc.deadline)
+		r, err := callee.Call[*testpb.Pong](ctx, n, &testpb.Ping{})
+		cancel()
+		if err != nil || r.N != tc.want {
+			t.Fatalf("deadline %v: got %v, %v", tc.deadline, r, err)
+		}
+	}
+}
+
+// A call pending on a peer whose link ended with no error fails with
+// ErrNoConnection as its LinkError's cause.
+func TestACallOnALinkThatEndedCleanlyFailsWithNoConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		called := make(chan struct{})
+		silent, err := b.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			if _, err := p.Receive(); err != nil {
+				return err
+			}
+			close(called)
+			_, err := p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := make(chan error, 1)
+		go func() {
+			_, err := silent.Call[*testpb.Pong](context.Background(), a, &testpb.Ping{})
+			failed <- err
+		}()
+		<-called
+		if !b.Disconnect("a") {
+			t.Fatal("no link from a")
+		}
+		err = <-failed
+		if le, ok := errors.AsType[*proc.LinkError](err); !ok || le.Err != proc.ErrNoConnection {
+			t.Fatalf("got %v", err)
 		}
 	})
 }
