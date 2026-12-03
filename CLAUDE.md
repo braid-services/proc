@@ -72,6 +72,8 @@ test -z "$(gofmt -l .)"                              # formatting gate
 buf lint && buf generate                             # after editing a .proto
 go test -run '^$' -fuzz '^FuzzScenario$' -fuzztime 5m .        # FuzzDispatch, FuzzServeLink too
 go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...  # the nightly stress, for a concurrency change
+go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 .  # mutation: operators flipped
+ALLOW=testdata/mutation/equivalent.txt scripts/mutate.sh . /tmp/mutation  # mutation: statements and branches removed (go-mutesting, see the script)
 ```
 
 `buf generate` needs `protoc-gen-go` v1.36.12 and `protoc-gen-go-grpc` v1.6.2,
@@ -306,6 +308,27 @@ it; until then, this list.
   locking.
 - **Coverage is at 100% and CI fails below it** for `.` and `./proctest`. A
   new branch with no test is a branch nobody has read.
+- **Mutation testing checks that a test fails when the code changes**, which
+  coverage cannot: a line that runs but whose effect nothing checks, such as
+  a dropped `n.mu.Unlock()`, `close(ch)` or `n.settling[peer]++`. Weekly
+  (`mutation.yml`), over the package: gremlins flips arithmetic (`+` and
+  `-`, `*` and `/`, `%` to `*`), comparisons (`<` to `<=` or `>=`, `==` to
+  `!=`, ...) and `++`/`--`, and drops a unary minus; `scripts/mutate.sh` runs
+  go-mutesting's mutants that turn into a no-op an assignment (not a `:=`), a
+  call or other expression statement, or a `++` or `--`, empty the body of an
+  `if`, `else` or switch `case`, replace an operand of `&&` with `true` or of
+  `||` with `false`, falsify a `for` loop's comparison, swap `break` and
+  `continue`, or put a `break` first in a range loop. Neither pass removes a
+  `defer` or `go` statement (so not `defer n.settle(peer)`, nor a deferred
+  `Unlock` or `cancel`), a `:=`, a send or a `return`, or a statement directly
+  in a `select` case: what they do needs a test written on purpose. Each job
+  fails on a mutant that lives unmarked. A
+  survivor gets a test that kills it, or its code is deleted, or, when
+  nothing observable changes, it is marked equivalent: for gremlins
+  `//nomutant:<type> <reason>` on its line (`<type>` as gremlins' flag names
+  it, `conditionals-boundary`), for the script its key and why in
+  `testdata/mutation/equivalent.txt`. The tests run without `-race`, so a
+  mutant whose only effect is a data race lives and is judged by hand.
 
 ## Conventions
 
