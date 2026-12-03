@@ -222,8 +222,7 @@ node stops, may have been handled. Replies and `Down`s are never refused by
 `MaxQueued`, and one that cannot be routed cuts the peer's link, or its
 monitor would never fire. A mailbox bounded by `WithMailboxLimit` refuses a
 message as a dead letter and a call with `ErrMailboxFull` (sent as
-`STATUS_NOPROC` with reason `mailbox full`, which no handler can send, so no
-protocol change), never a `Down` or an `Exited`.
+`STATUS_MAILBOX_FULL`), never a `Down` or an `Exited`.
 
 **Admission is one decision per link.** `Config.Admit` is required, since a
 peer is whoever its metadata says: `AdmitTLS` checks that the peer's
@@ -246,7 +245,8 @@ most easily broken:
 - A change to the wire, the handshake's metadata or what a peer may send
   bumps `protoVersion` in `link.go` and records the new wire's hash in
   `wireHashes` (I27), and the release notes say whether nodes of the last
-  release and this one can share a cluster.
+  release and this one can share a cluster. Until v0.1.0 no release speaks
+  version 1, so a change replaces its hash instead (D8).
 - No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`
   (I23); every `settling[peer]++` has its `settle(peer)` (I05).
 - A peer is declared down from its inbound link, never from an outbound

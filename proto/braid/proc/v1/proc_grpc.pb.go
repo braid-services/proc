@@ -33,7 +33,8 @@ const (
 // Node is registered by a node on the application's gRPC server.
 type NodeClient interface {
 	// Link is opened by the sending node. The client sends its identity in the
-	// request metadata (braid-node, braid-incarnation, braid-version); the
+	// request metadata (braid-node, braid-incarnation, braid-version) with its
+	// count of the sessions with the server that ended (braid-session); the
 	// server answers with one Frame holding a Hello and then only reads.
 	// Application envelopes flow client -> server only.
 	Link(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Frame, Frame], error)
@@ -67,7 +68,8 @@ type Node_LinkClient = grpc.BidiStreamingClient[Frame, Frame]
 // Node is registered by a node on the application's gRPC server.
 type NodeServer interface {
 	// Link is opened by the sending node. The client sends its identity in the
-	// request metadata (braid-node, braid-incarnation, braid-version); the
+	// request metadata (braid-node, braid-incarnation, braid-version) with its
+	// count of the sessions with the server that ended (braid-session); the
 	// server answers with one Frame holding a Hello and then only reads.
 	// Application envelopes flow client -> server only.
 	Link(grpc.BidiStreamingServer[Frame, Frame]) error

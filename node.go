@@ -287,20 +287,17 @@ type callResult struct {
 	err  error
 }
 
-// outcome is what a caller gets for an answer with status. A full mailbox
-// is answered STATUS_NOPROC with ReasonMailboxFull, which no handler can
-// send, and which nodes that know no limit read as ErrNoProc.
+// outcome is what a caller gets for an answer with status.
 func outcome(body proto.Message, status procv1.Status, errText string) callResult {
 	switch status {
 	case procv1.Status_STATUS_OK:
 		return callResult{body: body}
 	case procv1.Status_STATUS_NOPROC:
-		if errText == ReasonMailboxFull {
-			return callResult{err: ErrMailboxFull}
-		}
 		return callResult{err: ErrNoProc}
 	case procv1.Status_STATUS_TYPE:
 		return callResult{err: ErrType}
+	case procv1.Status_STATUS_MAILBOX_FULL:
+		return callResult{err: ErrMailboxFull}
 	default:
 		return callResult{body: body, err: &RemoteError{Msg: errText}}
 	}
@@ -1092,10 +1089,15 @@ func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, s
 }
 
 // replyEnv is the envelope of a reply to a caller of a peer, with no body if
-// body is nil, and why it cannot be sent as it is, if it cannot.
+// body is nil, and why it cannot be sent as it is, if it cannot. It carries
+// from's incarnation alone, which the peer puts in the watched PID.
 func (n *Node) replyEnv(from, to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*procv1.Envelope, error) {
-	env := wire(procv1.Kind_KIND_REPLY, from, to, "")
-	env.Ref, env.Status, env.Reason = ref, status, wireText(errText)
+	env := &procv1.Envelope{
+		Kind:            procv1.Kind_KIND_REPLY,
+		FromIncarnation: from.Incarnation,
+		ToIncarnation:   to.Incarnation, ToId: to.ID,
+		Ref: ref, Status: status, Reason: wireText(errText),
+	}
 	return env, n.encode(env, body)
 }
 
@@ -1259,7 +1261,7 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	case full:
 		n.deadLetter(it.from, p.pid, it.body, ReasonMailboxFull)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, ReasonMailboxFull, true)
+			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_MAILBOX_FULL, "", true)
 		}
 	default:
 		n.deadLetter(it.from, p.pid, it.body, ReasonNoProc)

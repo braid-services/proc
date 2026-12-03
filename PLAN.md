@@ -589,7 +589,9 @@ v0.1.0 is tagged when:
 - Phases 0 to 4 are done and no question is left open;
 - the campaign ran clean after the last change to link or session code;
 - the model checks, and the mutation run has no unexplained survivor;
-- every row of `docs/INVARIANTS.md` has a guard;
+- every row of `docs/INVARIANTS.md` has a guard, and I27, `CLAUDE.md`'s
+  rule for the wire and `wireHashes`' doc no longer say that a change before
+  v0.1.0 replaces version 1's hash;
 - braid.services serves the import path (D1): from a clean module outside the
   repository, `GOPROXY=direct go list -m braid.services/proc@main` and the
   same for `braid.services/proc/proctest` resolve. Checked before the tag,

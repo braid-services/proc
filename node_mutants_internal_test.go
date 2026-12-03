@@ -234,6 +234,20 @@ func TestAPeerOfIncarnationZeroReportedGoneLosesItsSession(t *testing.T) {
 	})
 }
 
+// A reply names its caller, and of the replier only the incarnation, which
+// the PID of the process its call's watch was placed on takes.
+func TestAReplyCarriesTheRepliersIncarnationAlone(t *testing.T) {
+	n := newTestNode(t, "a")
+	env, err := n.replyEnv(PID{Node: "a", Incarnation: 1, ID: 5}, PID{Node: "b", Incarnation: 2, ID: 6}, 7, nil, procv1.Status_STATUS_OK, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, FromIncarnation: 1, ToIncarnation: 2, ToId: 6, Ref: 7, Status: procv1.Status_STATUS_OK}
+	if !proto.Equal(env, want) {
+		t.Fatalf("reply %v, want %v", env, want)
+	}
+}
+
 // A reply with no body fits the least MaxMessageSize, whatever its reason:
 // reply falls back on one for an answer that cannot be carried.
 func TestABodylessReplyFitsTheLeastMessageSize(t *testing.T) {

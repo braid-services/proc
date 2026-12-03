@@ -105,11 +105,12 @@ const (
 	Status_STATUS_OK          Status = 1
 	// The handler returned an error; reason carries its text.
 	Status_STATUS_ERROR Status = 2
-	// No such process, or it exited before answering; or, with reason
-	// "mailbox full", its mailbox had no room, and the call was never handled.
+	// No such process, or it exited before answering.
 	Status_STATUS_NOPROC Status = 3
 	// The process exists but does not accept this message type.
 	Status_STATUS_TYPE Status = 4
+	// The process's mailbox had no room: the call was never handled.
+	Status_STATUS_MAILBOX_FULL Status = 5
 )
 
 // Enum value maps for Status.
@@ -120,13 +121,15 @@ var (
 		2: "STATUS_ERROR",
 		3: "STATUS_NOPROC",
 		4: "STATUS_TYPE",
+		5: "STATUS_MAILBOX_FULL",
 	}
 	Status_value = map[string]int32{
-		"STATUS_UNSPECIFIED": 0,
-		"STATUS_OK":          1,
-		"STATUS_ERROR":       2,
-		"STATUS_NOPROC":      3,
-		"STATUS_TYPE":        4,
+		"STATUS_UNSPECIFIED":  0,
+		"STATUS_OK":           1,
+		"STATUS_ERROR":        2,
+		"STATUS_NOPROC":       3,
+		"STATUS_TYPE":         4,
+		"STATUS_MAILBOX_FULL": 5,
 	}
 )
 
@@ -274,7 +277,8 @@ func (x *PID) GetId() uint64 {
 type Envelope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=braid.proc.v1.Kind" json:"kind,omitempty"`
-	// The process on the sending node; id 0 is the node itself.
+	// The process on the sending node; id 0 is the node itself. A reply
+	// leaves from_id 0: only its from_incarnation is read, with watched_id.
 	FromIncarnation uint64 `protobuf:"varint,2,opt,name=from_incarnation,json=fromIncarnation,proto3" json:"from_incarnation,omitempty"`
 	FromId          uint64 `protobuf:"varint,3,opt,name=from_id,json=fromId,proto3" json:"from_id,omitempty"`
 	// The process on the receiving node, unless to_name addresses it by name.
@@ -302,7 +306,7 @@ type Envelope struct {
 	// A call's: its caller watches, monitors or is linked to, the process the
 	// callee places the watch on, under the call's ref. The callee places it
 	// before it answers: on a process it spawns, before that process runs, or
-	// on one that runs. A peer that does not know it places none.
+	// on one that runs.
 	Watch bool `protobuf:"varint,16,opt,name=watch,proto3" json:"watch,omitempty"`
 	// A reply's: the process of the replying node the call's watch was placed
 	// on. 0 when none was.
@@ -576,13 +580,14 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\fKIND_MONITOR\x10\x05\x12\x12\n" +
 	"\x0eKIND_DEMONITOR\x10\x06\x12\r\n" +
 	"\tKIND_DOWN\x10\a\x12\r\n" +
-	"\tKIND_EXIT\x10\b*e\n" +
+	"\tKIND_EXIT\x10\b*~\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSTATUS_OK\x10\x01\x12\x10\n" +
 	"\fSTATUS_ERROR\x10\x02\x12\x11\n" +
 	"\rSTATUS_NOPROC\x10\x03\x12\x0f\n" +
-	"\vSTATUS_TYPE\x10\x042>\n" +
+	"\vSTATUS_TYPE\x10\x04\x12\x17\n" +
+	"\x13STATUS_MAILBOX_FULL\x10\x052>\n" +
 	"\x04Node\x126\n" +
 	"\x04Link\x12\x14.braid.proc.v1.Frame\x1a\x14.braid.proc.v1.Frame(\x010\x01B0Z.braid.services/proc/proto/braid/proc/v1;procv1b\x06proto3"
 

@@ -10,7 +10,8 @@ option go_package = "braid.services/proc/proto/braid/proc/v1;procv1";
 // Node is registered by a node on the application's gRPC server.
 service Node {
   // Link is opened by the sending node. The client sends its identity in the
-  // request metadata (braid-node, braid-incarnation, braid-version); the
+  // request metadata (braid-node, braid-incarnation, braid-version) with its
+  // count of the sessions with the server that ended (braid-session); the
   // server answers with one Frame holding a Hello and then only reads.
   // Application envelopes flow client -> server only.
   rpc Link(stream Frame) returns (stream Frame);
@@ -38,7 +39,8 @@ message PID {
 // allocates little.
 message Envelope {
   Kind kind = 1;
-  // The process on the sending node; id 0 is the node itself.
+  // The process on the sending node; id 0 is the node itself. A reply
+  // leaves from_id 0: only its from_incarnation is read, with watched_id.
   uint64 from_incarnation = 2;
   uint64 from_id = 3;
   // The process on the receiving node, unless to_name addresses it by name.
@@ -66,7 +68,7 @@ message Envelope {
   // A call's: its caller watches, monitors or is linked to, the process the
   // callee places the watch on, under the call's ref. The callee places it
   // before it answers: on a process it spawns, before that process runs, or
-  // on one that runs. A peer that does not know it places none.
+  // on one that runs.
   bool watch = 16;
   // A reply's: the process of the replying node the call's watch was placed
   // on. 0 when none was.
@@ -109,10 +111,11 @@ enum Status {
   STATUS_OK = 1;
   // The handler returned an error; reason carries its text.
   STATUS_ERROR = 2;
-  // No such process, or it exited before answering; or, with reason
-  // "mailbox full", its mailbox had no room, and the call was never handled.
+  // No such process, or it exited before answering.
   STATUS_NOPROC = 3;
   // The process exists but does not accept this message type.
   STATUS_TYPE = 4;
+  // The process's mailbox had no room: the call was never handled.
+  STATUS_MAILBOX_FULL = 5;
 }
 

@@ -158,9 +158,10 @@ func TestStopWaitsForAnInboundLinkAnnouncing(t *testing.T) {
 // wireHashes are, for each protocol version, the hashes (wireHash) of the
 // wires it was spoken on. A change to proc.proto that leaves what peers
 // send each other as it was, a comment or a rename, adds its hash under the
-// same version.
+// same version. Until v0.1.0 no release speaks version 1, so a change to
+// its wire replaces its hash (D8).
 var wireHashes = map[int][]string{
-	1: {"cdec5a4203b2b9f0"},
+	1: {"03ad55f2d24d2f6a"},
 }
 
 // wireHash hashes what peers must agree on: the node protocol's descriptor
