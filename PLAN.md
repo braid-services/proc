@@ -19,7 +19,7 @@ deleted; git keeps it.
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
   at 100% (2d); the invariant map is in place, every row guarded (2a).
 - Phase 3: under way. The removals decided 2026-12-03 are made, a commit
-  each, `c446f1b` to `a3003e1`: the claims of global names, with S3's
+  each, `ce588b6` to `ddfc4c6`: the claims of global names, with S3's
   `n.releases` and its tests (the `Global` target stays, over a one-method
   `Names`); `Subscribe` and `Event`, for `Hooks`; `WithQuery`, `Node.Query`
   and `SetLogLevel`; `SendAfter` and `Timer`; the `Registrar`, with
@@ -28,10 +28,16 @@ deleted; git keeps it.
   `ReasonKilled`, `Export` and `ProcessInfo.Wakeups`. Fixed on the way:
   `Start` read a Membership watch that `Stop`, begun meanwhile, did not wait
   for, so member hooks could run after `Stop` returned (I11), and never
-  read one whose `Watch` outlived its ctx. Open:
-  `TestASessionEndedCleanlyEndsWithNoError/dropped` fails in about one run
-  in fifteen, at `eba267c` too (the session ends with `EOF`). Next: the
-  wire, the renames, `StaticMembership`, the code steps.
+  read one whose `Watch` outlived its ctx. Then, a commit each from
+  `7421220`: the flake of `TestASessionEndedCleanlyEndsWithNoError/dropped`
+  (one run in fifteen), a link's writer that declared its link lost with
+  the `io.EOF` gRPC's `Send` gives on a stream that has ended, before the
+  reader's `Recv` said how it ended; the wire (`STATUS_MAILBOX_FULL`, no
+  `from_id` on a reply, `protoVersion` still 1); `StaticMembership`; the
+  renames to `Info` and `State`; stale docs; and the audit's dead code and
+  the branches only a helper test reached. Next: the code steps below (the
+  split of the large files, the comment on `Node`, the tests), the API
+  diff reviewed as a whole, and the mutation run.
 
 ## Decisions
 

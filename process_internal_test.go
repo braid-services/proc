@@ -1,8 +1,6 @@
 package proc
 
 import (
-	"context"
-	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -121,17 +119,6 @@ func TestDemonitorSendsOneEnvelope(t *testing.T) {
 				d.GetToName() != m.GetToName() || d.GetRef() != m.GetRef() {
 				t.Errorf("%v: monitor %v, demonitor %v", target, m, d)
 			}
-		}
-	})
-}
-
-func TestInspectNowOnExited(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancelCause(t.Context())
-		cancel(nil)
-		p := &proc{ctx: ctx, sys: make(chan inspectReq), started: time.Now()}
-		if _, err := p.inspectNow(t.Context()); !errors.Is(err, ErrNoProc) {
-			t.Fatal(err)
 		}
 	})
 }

@@ -716,7 +716,7 @@ func (n *Node) Process(pid PID) (Info, bool) {
 // between two messages. A process busy in a handler answers when it next
 // calls Receive; ctx bounds the wait, and the error then wraps ctx.Err(). A
 // process that is gone, or exits before answering (its inspect function
-// panicked), is ErrNoProc.
+// panicked), is ErrNoProc, and one asked to exit may be at once.
 func (n *Node) Inspect(ctx context.Context, pid PID) (map[string]string, error) {
 	p := n.local(pid)
 	if p == nil {
@@ -1474,8 +1474,6 @@ func (n *Node) nodeDown(peer string, err error) {
 
 // ---------- wire helpers ----------
 
-// wire starts an envelope from a process of this node to one of the node it
-// is sent to; the node names are the link's, not the envelope's.
 // unixNanos is a deadline in unix nanoseconds, held to what an int64 can
 // say: one past the year 2262 becomes the latest, which is as good as none
 // and, unlike an overflow, still in the future.
@@ -1488,6 +1486,8 @@ func unixNanos(t time.Time) int64 {
 
 var latest = time.Unix(0, math.MaxInt64)
 
+// wire starts an envelope from a process of this node to one of the node it
+// is sent to; the node names are the link's, not the envelope's.
 func wire(kind procv1.Kind, from, to PID, name string) *procv1.Envelope {
 	return &procv1.Envelope{
 		Kind:            kind,

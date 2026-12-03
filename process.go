@@ -641,7 +641,7 @@ func (p *proc) Link(target Target) {
 	// On the wire a link is a monitor: only this node tells its Down from a
 	// monitor's, so peers need nothing new.
 	p.placeWatch(target, ref, func() bool {
-		if _, linked := p.linkTo(t); linked {
+		if p.hasLink(t) {
 			return false
 		}
 		if p.links == nil {
@@ -678,16 +678,6 @@ func (p *proc) Unlink(target Target) {
 	for ref, l := range unlinked {
 		_ = p.n.demonitor(p.pid, l, ref.ID)
 	}
-}
-
-// linkTo finds p's link to t. Called with p.mu held.
-func (p *proc) linkTo(t monitorTarget) (Ref, bool) {
-	for ref, l := range p.links {
-		if l == t {
-			return ref, true
-		}
-	}
-	return Ref{}, false
 }
 
 // SetTrapExit sets whether p traps exits: whether the exit of a process it
@@ -775,9 +765,8 @@ func (p *proc) Demonitor(ref Ref) {
 
 // ---------- internals ----------
 
-func (p *proc) push(it item) bool {
-	return p.mbox.push(it)
-}
+// push queues it past the mailbox's limit, unless the process has exited.
+func (p *proc) push(it item) { p.mbox.push(it) }
 
 // offer queues a message within the mailbox's limit: full is set when the
 // limit refused it, ok is unset when either the limit or the exit did.
@@ -933,8 +922,12 @@ func (p *proc) settleWatch(ref Ref, ok bool) {
 
 // hasLink reports whether p is linked to t. Called with p.mu held.
 func (p *proc) hasLink(t monitorTarget) bool {
-	_, linked := p.linkTo(t)
-	return linked
+	for _, l := range p.links {
+		if l == t {
+			return true
+		}
+	}
+	return false
 }
 
 // outgoing is the metadata a send from this process carries: md over what

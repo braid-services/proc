@@ -393,6 +393,32 @@ func busyFor(t *testing.T, err error) time.Duration {
 	return d
 }
 
+// A process asked to exit, on its way out rather than in Receive, is
+// ErrNoProc to Inspect at once: no wait for an answer it will not give.
+func TestInspectOfAnExitingProcess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		exiting, release := make(chan struct{}), make(chan struct{})
+		defer close(release) // even if the test fails: Stop waits for the process
+		addr, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			<-p.Context().Done()
+			close(exiting)
+			<-release
+			return nil
+		}, proc.WithInspect(func() map[string]string { return nil }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Exit(t.Context(), addr, "stop"); err != nil {
+			t.Fatal(err)
+		}
+		<-exiting
+		if _, err := a.Inspect(ctx(t), addr.PID()); !errors.Is(err, proc.ErrNoProc) {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
 // An inspect function that panics ends its process, as any panic in it
 // does, and Inspect says so at once rather than wait on an answer that will
 // not come.

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc/internal/testpb"
@@ -33,6 +32,14 @@ func TestDispatchMalformed(t *testing.T) {
 		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_REPLY, 7))
 		if r := <-pc.ch; !errors.Is(r.err, ErrType) {
 			t.Fatalf("%v", r.err)
+		}
+		// So does one whose bytes are not the type it names.
+		garbled := unknown(procv1.Kind_KIND_REPLY, 7)
+		garbled.BodyType, garbled.Body = string(proto.MessageName(&testpb.Ping{})), []byte{0xff}
+		n.pending[7] = pc
+		n.dispatch(nil, "b", nil, garbled)
+		if r := <-pc.ch; !errors.Is(r.err, ErrType) {
+			t.Fatalf("a garbled reply: %v", r.err)
 		}
 		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 8, Status: procv1.Status_STATUS_OK})
 		// A reply to an earlier incarnation of this node leaves a call of this
@@ -67,23 +74,5 @@ func TestDispatchMalformed(t *testing.T) {
 			t.Fatal("addWatcher on exited")
 		}
 		delete(n.procs, 5)
-	})
-}
-
-func TestProtoHelpers(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		if typeName(nil) != "" {
-			t.Fatal("nil helpers")
-		}
-		if _, err := decodeBody(&procv1.Envelope{}); err == nil {
-			t.Fatal("decode without a body")
-		}
-		// A body whose type is known but whose bytes are not that type.
-		if _, err := decodeBody(&procv1.Envelope{BodyType: "braid.proc.test.v1.Ping", Body: []byte{0xff}}); err == nil {
-			t.Fatal("decoded garbage")
-		}
-		if first(metadata.MD{}, "k") != "" {
-			t.Fatal("first")
-		}
 	})
 }

@@ -71,7 +71,6 @@ type Cluster struct {
 }
 
 type member struct {
-	name   string
 	ln     *bufconn.Listener
 	srv    *grpc.Server
 	node   *proc.Node
@@ -327,7 +326,7 @@ func (c *Cluster) start(name string) *proc.Node {
 	srv := grpc.NewServer()
 	// The member exists before its node, so the node's dialer is bound to
 	// this start of it, not to whatever runs under its name later.
-	m := &member{name: name, ln: ln, srv: srv, downs: map[string][]chan struct{}{}}
+	m := &member{ln: ln, srv: srv, downs: map[string][]chan struct{}{}}
 	cfg := proc.Config{
 		Admit:       proc.AdmitAll,
 		Name:        name,

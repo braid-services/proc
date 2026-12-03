@@ -17,8 +17,8 @@ func TestDialOfAKilledNode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ln := bufconn.Listen(1 << 10)
 		defer func() { _ = ln.Close() }()
-		c := &Cluster{t: t, nodes: map[string]*member{"b": {name: "b", ln: ln}}, cut: map[[2]string]bool{}}
-		a := &member{name: "a", killed: true}
+		c := &Cluster{t: t, nodes: map[string]*member{"b": {ln: ln}}, cut: map[[2]string]bool{}}
+		a := &member{killed: true}
 		if conn, err := c.dialer("a", a)(t.Context(), "b"); conn != nil || err == nil {
 			t.Fatalf("dial of a killed node: conn %v, err %v", conn, err)
 		}
@@ -32,8 +32,8 @@ func TestDialConnectedAsItsNodeIsKilled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ln := bufconn.Listen(1 << 10) // b, which accepts when the test does
 		defer func() { _ = ln.Close() }()
-		c := &Cluster{t: t, nodes: map[string]*member{"b": {name: "b", ln: ln}}, cut: map[[2]string]bool{}}
-		a := &member{name: "a"}
+		c := &Cluster{t: t, nodes: map[string]*member{"b": {ln: ln}}, cut: map[[2]string]bool{}}
+		a := &member{}
 		type dialed struct {
 			conn net.Conn
 			err  error

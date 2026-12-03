@@ -126,6 +126,7 @@ func fuzzSeeds() []*procv1.Frame {
 		frame(with(env(procv1.Kind_KIND_CALL, 0, "echo", 11), pingType, ping)),
 		frame(with(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}, pingType, ping)),
 		frame(with(env(procv1.Kind_KIND_CALL, 9, "", 13), "no.such.Type", []byte{1})),
+		frame(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, []byte{0xff})),
 		frame(with(env(procv1.Kind_KIND_REPLY, 0, "", 1), pongType, pong)),
 		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 2, Status: procv1.Status_STATUS_ERROR, Reason: "boom"}),
 		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 3, Status: procv1.Status_STATUS_TYPE}),
