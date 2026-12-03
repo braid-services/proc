@@ -200,9 +200,9 @@ func TestDialReachingAnOldIncarnationFails(t *testing.T) {
 	})
 }
 
-// The fence lifts once Membership reports the newest incarnation gone: an
-// older one is then the only one running, and links.
-func TestFenceLiftsWhenTheNewestIsGone(t *testing.T) {
+// The fence holds after Membership reports the newest incarnation gone: an
+// older one stays refused, since the report may be wrong.
+func TestFenceHoldsWhenTheNewestIsGone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
@@ -226,18 +226,20 @@ func TestFenceLiftsWhenTheNewestIsGone(t *testing.T) {
 		}
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 2}}
 		flush(m)
-		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
-			t.Fatal(err)
+		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+			t.Fatalf("after b#2 left: %v", err)
 		}
-		if msg := recv(t, got); msg.From.Incarnation != 1 {
-			t.Fatalf("from %v", msg.From)
+		// Reported up again, b#1 is not listed: nothing could reach it.
+		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 1}, Up: true}
+		flush(m)
+		if mb, ok := a.Member("b"); ok {
+			t.Fatalf("listed %v", mb)
 		}
 	})
 }
 
 // Disconnect drops the links with the newest incarnation and keeps the
-// fence: an older one stays refused, since nothing said the newer one is
-// gone.
+// fence: an older one stays refused, as nothing lifts it.
 func TestDisconnectKeepsTheFence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)

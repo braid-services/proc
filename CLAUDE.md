@@ -130,13 +130,11 @@ a link that broke would, or the peer's calls on it might wait for good.
 
 **Incarnations fence links.** A node remembers per peer name the newest
 incarnation it has seen (`newest`, `meet`) and refuses an older one; a newer
-one's links replace the older one's. Only `Membership` reporting the newest
-gone lifts the fence (`memberEvent`); `Disconnect` keeps it, and a node
-with no `Membership` keeps it while it runs. A lift is not yet safe: an
-incarnation linking after it counts as restarted, and its session count is
-taken as it comes, which can take the count back (PLAN.md's S1). The
-default incarnation is the start time, made strictly increasing, which also
-keeps it fresh inside a `synctest` bubble whose clock stands still.
+one's links replace the older one's. Nothing lifts the fence: not
+`Disconnect`, not `Membership` reporting the newest gone, so a node refuses
+an older incarnation for as long as it runs. The default incarnation is the
+start time, made strictly increasing, which also keeps it fresh inside a
+`synctest` bubble whose clock stands still.
 
 **`settling` orders a peer's sessions.** A change to a peer's links decided
 under `n.mu` is counted in `settling` until it is carried out: a teardown
@@ -243,8 +241,10 @@ it; until then, this list.
 - `epochs` is taken, not incremented, on a larger count, and a restarted
   peer's count is taken as it comes, not reset; either change makes the two
   ends' counts disagree and drops sessions for nothing.
-- `Disconnect` does not forget `newest`: a restart judged after it would
-  take a replaced incarnation's count and forget the session it ended.
+- Nothing forgets `newest` (`Disconnect`, `memberEvent`): an incarnation
+  linking after a lift counts as restarted, its session count is taken as
+  it comes, and a replaced incarnation's count would forget the session
+  that ended.
 - No user code, hook or `Hooks` method runs under `n.mu` or a process's
   `mu`; no panic is reachable from a peer's bytes (`FuzzDispatch`,
   `FuzzServeLink`).

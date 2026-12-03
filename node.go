@@ -110,10 +110,12 @@ type Config struct {
 	// and must grow with each start: a peer that has seen an incarnation of
 	// the node refuses links from older ones, so that an instance that was
 	// replaced, and still runs, cannot take the links of its replacement.
-	// The peer refuses them until its Membership reports the newer one gone,
-	// or, if it has no Membership, for as long as it runs: a random or hashed
-	// Incarnation would be refused whenever it came out lower than the last
-	// one. Zero picks the current
+	// The peer refuses them for as long as it runs, whatever its Membership
+	// reports: a random or hashed Incarnation would be refused whenever it
+	// came out lower than the last one. So a node keeps, for each peer name
+	// it meets, the newest incarnation and a count of ended sessions while
+	// it runs: a few dozen bytes a name, which add up over a long run where
+	// node names change with each start. Zero picks the current
 	// Unix time in nanoseconds, which grows as long as the clocks of the
 	// hosts the node starts on agree to within the time between two starts,
 	// or one more than the last incarnation picked in this program, if the
@@ -530,8 +532,9 @@ func (n *Node) watchMembers(events <-chan MemberEvent) {
 }
 
 // recordMember keeps Members up to date: a member reported up replaces one
-// of the same name, unless it is an older incarnation, and one reported down
-// goes, if it is the incarnation kept or the event says whichever. A member
+// of the same name, unless it is an older incarnation than the one kept or
+// than the newest this node has seen (fenced, see stale), and one reported
+// down goes, if it is the incarnation kept or the event says whichever. A member
 // whose name, address or metadata could not be a node's own (NewNode) is
 // left out, so that whatever lists Members can send them. It returns the
 // member listed or unlisted, if the event changed Members.
@@ -543,6 +546,9 @@ func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if ev.Up && m.Incarnation != 0 && m.Incarnation < n.newest[m.Name] {
+		return Member{}, false, false // no link with it would go in
+	}
 	kept, ok := n.members[m.Name]
 	switch {
 	case ev.Up && !listable:
@@ -601,8 +607,8 @@ func (n *Node) Member(name string) (Member, bool) {
 
 // memberEvent drops the links to a peer that left, or that came back as a
 // newer incarnation: either way, whatever crossed those links is gone. An
-// older incarnation reported up is ignored, as a link from it is refused.
-// Once the newest incarnation has left, no incarnation is refused.
+// older incarnation reported up is ignored, as a link from it is refused,
+// even once the newest has left: Membership may be wrong that it did.
 func (n *Node) memberEvent(ev MemberEvent) {
 	peer := NodeID{Name: ev.Member.Name, Incarnation: ev.Member.Incarnation}
 	n.mu.Lock()
@@ -612,7 +618,6 @@ func (n *Node) memberEvent(ev MemberEvent) {
 	case !ev.Up:
 		// The links with a peer are with its newest incarnation.
 		if newest != 0 && (peer.Incarnation == newest || peer.Incarnation == 0) {
-			delete(n.newest, peer.Name)
 			cause = errors.New("left the cluster")
 		}
 	case peer.Incarnation == 0: // up, as whichever incarnation it is
@@ -921,11 +926,10 @@ var (
 // Disconnect drops every link with peer, and a dial to it under way, as if
 // the network had, and forgets that dials to it failed (Config.DialBackoff).
 // It keeps the newest incarnation of peer this node has seen, so an older
-// one stays refused until Membership reports the newer one gone, or, with
-// no Membership, while this node runs (see Config.Incarnation). Monitors
-// across it fire Down{noconnection} and pending calls fail, as do sends
-// waiting for the dial; the next send dials again. It reports whether there
-// was a link to drop.
+// one stays refused (see Config.Incarnation). Monitors across it fire
+// Down{noconnection} and pending calls fail, as do sends waiting for the
+// dial; the next send dials again. It reports whether there was a link to
+// drop.
 func (n *Node) Disconnect(peer string) bool {
 	n.mu.Lock()
 	n.forget(peer)

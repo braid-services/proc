@@ -810,8 +810,9 @@ func (n *Node) refuse(peer NodeID, err error) error {
 // still runs, a partition healed after failover or two processes given one
 // name, would otherwise take the links of the instance that replaced it, and
 // the two would knock each other off them for as long as both ran. The
-// newest is forgotten when Membership reports it gone; Disconnect keeps it.
-// Called with n.mu held, shared or not.
+// newest is never forgotten, by Disconnect or by Membership reporting it
+// gone: an incarnation linking after that would count as restarted, and
+// take back the session count. Called with n.mu held, shared or not.
 func (n *Node) stale(peer NodeID) error {
 	if newest := n.newest[peer.Name]; peer.Incarnation < newest {
 		return fmt.Errorf("proc: %v is an old incarnation: %s has seen %v", peer, n.id.Name, NodeID{Name: peer.Name, Incarnation: newest})

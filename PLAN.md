@@ -16,7 +16,7 @@ deleted; git keeps it.
   stress run (25 times on each of 1, 2, 4 and 8 CPUs, `-race`) passed in
   142 s on 14 cores.
 - Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
-  fixed for `Disconnect` (D12) and open for Membership (Q5).
+  fixed: nothing lifts the incarnation fence (D12, D13).
 
 ## Decisions
 
@@ -33,16 +33,13 @@ deleted; git keeps it.
 | D9 | Names on the wire say `braid`, names seen from Go say `proc` | Renamed in Phase 1's second commit: the proto package and file (D5), metadata keys `grpcproc-*` to `braid-*`, the test proto `grpcproc.test.v1` to `braid.proc.test.v1`, error prefixes `grpcproc: ` to `proc: `, pprof label keys `grpcproc.label`, `.pid`, `.name` to `proc.label`, `.pid`, `.name`. Reasons (`noproc`, `noconnection`, ...) are Erlang's words and stay. The tools follow in Phase 6: `protoc-gen-braid`, `braidctl` |
 | D10 | Mutation testing in two passes (Q2, settled by the Phase 0 trial): gremlins v0.7.0 flips operators; go-mutesting (avito-tech fork, pinned) removes statements and forces conditions, through `scripts/mutate.sh`. Neither enters `go.mod` | Over v0.17.0's root package they left survivors on 41 and 222 lines, 31 of them shared: each reaches what the other cannot, and the removals (a `settle`, an `Unlock`, a `cancel`, a `close`) are what the session and lock invariants fear most. gremlins marks an equivalent mutant on its line, `//nomutant:<type> <reason>`; the runner reads `testdata/mutation/equivalent.txt`. See Phase 2b |
 | D11 | The formal model is written in Quint (0.35.0) and checked with its TLC backend (Q1, settled by the Phase 0 trial) | `quint test` replays counterexamples with Node alone; `quint verify --backend tlc` needs Java 17 or later. Apalache took 468 s for 6 steps where TLC covered the whole 3-link space in 107 s, and the random simulator missed a bug TLC finds in seconds, so neither is the checker. TLA+ stays reachable as `quint compile --target tlaplus` |
-| D12 | `Disconnect` keeps the fence (Q4, settled for S1): it no longer forgets the newest incarnation it has seen | An older incarnation stays refused until Membership reports the newer one gone, or, on a node with no Membership, while that node runs: the operator's way to let it back in by `Disconnect` is gone, and the release notes say so. The model holds all four properties over the whole 3-link space with it |
+| D12 | `Disconnect` keeps the fence (Q4, settled for S1): it no longer forgets the newest incarnation it has seen | The operator's way to let an older incarnation back in by `Disconnect` is gone (and with D13, every way), and the release notes say so. The model holds all four properties over the whole 3-link space with it |
+| D13 | Membership reporting the newest incarnation gone no longer lifts the fence either (Q5, settled for S1): nothing does | A node refuses an older incarnation of a peer for as long as it runs, whatever Membership reports, so a node that restarts with a lower incarnation (a clock stepped back, an instance brought back that started earlier) is refused by every peer that saw the newer one until those restart; `Config.Incarnation` must grow, as its doc always said, and the release notes say so. In the model, the two ways of keeping the lift lose a `Down` (12 and 16 steps) through a report that a live incarnation is gone; keeping the fence holds every property over the whole 3-link space |
 
 ## Open questions
 
 A question goes here with its default until decided and the phase that
-settles it, and moves to the decisions once settled.
-
-| # | Question | Default until decided | Settle in |
-|---|---|---|---|
-| Q5 | S1 through Membership: when it reports the newest incarnation gone, the fence still lifts, and a dial under way, or a link judged after the lift, can take a replaced incarnation's count. Keep the lift and drop a dial under way as `Disconnect` does, or stop lifting there too | The lift stays as it is | 2e, with the model, before the rest of Phase 2 |
+settles it, and moves to the decisions once settled. None is open.
 
 ## Phase 0: bootstrap
 
@@ -326,8 +323,8 @@ The path, checked against v0.17.0's code:
 
 The two counts agree throughout, on a count that forgot a session. With
 `Disconnect` keeping `newest`, every property of the model holds over the
-whole state space. But forgetting `newest` on `Disconnect` is deliberate
-(`stale`'s doc), so the fix is a decision, not a revert.
+whole state space. But in v0.17.0 forgetting `newest` on `Disconnect` was
+deliberate (`stale`'s doc said so), so the fix was a decision, not a revert.
 
 Where it stands (2026-12-02):
 
@@ -349,10 +346,14 @@ Where it stands (2026-12-02):
   "restarted", and its count is taken as it comes, so the count goes back
   and forgets a session that ended.
 - Fixed for `Disconnect` (D12): it keeps the fence. In Go,
-  `TestALinkHeldAcrossDisconnectStaysFenced` holds the link from the
+  `TestAHeldLinkOfAReplacedIncarnationStaysFenced` holds the link from the
   replaced incarnation refused, and `TestDisconnectKeepsTheFence` an older
   incarnation refused after `Disconnect`; both fail on v0.17.0's
-  `Disconnect`. The lift through Membership is still open (Q5).
+  `Disconnect`.
+- Fixed for Membership (D13): reporting the newest gone drops its links and
+  keeps the fence. The same test's member case, and
+  `TestFenceHoldsWhenTheNewestIsGone`, fail on v0.17.0's `memberEvent`. S1
+  is closed; the model's runs are on `spike/q1-quint`, `spike/q1/s1`.
 
 **S2: the session code has untested branches.** The survivors in 2b that
 touch sessions (from gremlins: `epochs` and `settling` incremented the other
@@ -386,6 +387,7 @@ moved out and why.
 | The wire | every message and field of `proc.proto`, the `braid-*` metadata keys, the `Hello` | Audited like the API (D8): each field says who reads it, or goes, and an API change above that removes a feature removes its fields. Nothing is kept for an older peer; there is none |
 | Knobs | `Config.CopyLocal`, `MaxQueued`, `MaxQueuedBytes`, `MaxMessageSize`, `DialTimeout`, `DialBackoff`, `DialOptionsFor`, `Advertise`, `Incarnation`, `Metadata` | Each keeps a sentence saying who needs it, or goes |
 | Names that repeat the package | `ProcessInfo` → `Info`, `ProcessState` → `State`; `ErrNoProc` | Rename while nobody depends on `proc` |
+| Per-peer state | `newest`, `epochs` | Kept for every peer name a node meets, for as long as it runs (D13): pruning `newest` would lift the fence. Is the growth acceptable where names change with each start, or does an entry go some other way? |
 | Proto in the API | `PIDFromProto` | Stays: extensions' protos embed `braid.proc.v1.PID` |
 | Membership | `Member`, `MemberEvent`, `Membership`, `Registrar`, `Node.Member`, `Node.Members` | Stays: the core judges links by it. Add `StaticMembership` beside `StaticResolver`, so the cluster always has a member list |
 
