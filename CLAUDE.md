@@ -40,9 +40,9 @@ the snapshots that fill them, the pprof label keys). Tests are grouped by
 behaviour, in files named for it (`invariants_test.go` by invariant), with
 the helpers most tests share in `helpers_test.go` and
 `helpers_internal_test.go`, and a helper of one behaviour beside its tests.
-`proctest` runs clusters
-over bufconn; `internal/testpb` holds the tests' messages;
-`proto/braid/proc/v1` is the wire.
+`example_test.go` holds the godoc examples. `proctest` runs clusters over
+bufconn; `internal/testpb` holds the tests' messages; `proto/braid/proc/v1`
+is the wire.
 
 ## Working rules
 
@@ -285,6 +285,12 @@ most easily broken:
   `Heal`, `Kill`, `Restart`: a node dying is a plain `go test`. Its nodes
   redial at once (`DialBackoff` negative), so a send right after `Heal`
   reaches the peer.
+- **Examples run outside a bubble.** An example has no `testing.T`, which
+  `synctest.Test` and `proctest.New` take, so `example_test.go` runs real
+  nodes linked over bufconn (`startNodes`), and each step waits on a call's
+  answer, a channel or a `Down`, never on time. `go test -count` runs an
+  example once: to repeat them, run the test binary in a loop
+  (`go test -c`, then `-test.run '^Example'`).
 - **Black-box first.** Most tests are `package proc_test` against the public
   API; `*_internal_test.go` files reach internals only for what the API
   cannot set up (sessions, dispatch, backoff).

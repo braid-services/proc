@@ -44,6 +44,15 @@ deleted; git keeps it.
   their duplicate helpers merged; and `CLAUDE.md`'s file map. The stress
   run passed after them, in 156 s on 14 cores. Next: the API diff reviewed
   as a whole, and the mutation run.
+- Phase 4: under way. Its code half is made, a commit each from
+  `845596c`: `doc.go`, the package overview (nodes, processes, addresses,
+  `Send` and `Call`, monitors, links and exits, global names, I01, I02,
+  I15 and I21, what is not guaranteed, which errors are safe to retry);
+  the godoc of every exported identifier of `.` and `./proctest` as a
+  contract, each claim checked against the code by a review; and
+  `example_test.go`'s eight examples, which passed 200 runs of the test
+  binary, and 20 under `-race` (`go test -count` runs an example once).
+  Left: `README.md` and `docs/DESIGN.md`.
 
 ## Decisions
 
@@ -555,11 +564,17 @@ coverage, invariant check and mutation run all pass.
 - Every exported identifier's godoc states its contract: what it does, when
   it fails and with which error, whether it blocks, whether it is safe from
   any goroutine.
-- `example_test.go`: runnable examples whose output `go test` checks,
-  inside a `synctest` bubble over `proctest`: `ExampleNewNode`,
-  `ExampleNode_Spawn`, `ExampleAddr_Send`, `ExampleAddr_Call`,
-  `ExampleProcess_Monitor`, `ExampleProcess_Link`, `Example_twoNodes`,
-  `Example_nodeDown`. They replace the README's embedded examples.
+- `example_test.go`: runnable examples whose output `go test` checks:
+  `ExampleNewNode`, `ExampleNode_Spawn`, `ExampleAddr_Send`,
+  `ExampleAddr_Call`, `ExampleProcess_Monitor`, `ExampleProcess_Link`,
+  `Example_twoNodes`, `Example_nodeDown`. They replace the README's
+  embedded examples. An example has no `testing.T`, which `synctest.Test`
+  and `proctest.New` take, so they run real nodes, each behind a gRPC
+  server of its own, linked over in-memory connections (bufconn) by a
+  helper in the file; `ExampleNewNode` builds its node inline, and serves
+  it on a loopback listener, as `TestDialTimeoutBoundsTheDial` listens.
+  Each step waits on a call's answer, a channel or a `Down`, never on
+  time, so the output is the same on every run.
 - `README.md`: what it is, `go get`, one example of under 40 lines, the
   guarantees in a table, links to godoc, `docs/DESIGN.md` and the other
   repositories of the organization.
