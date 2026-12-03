@@ -111,7 +111,8 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 			// whose refs this one reuses: its caller is gone.
 			return
 		}
-		// Noted even if the caller gave up, so that it takes the watch back.
+		// Noted before the call is taken, so that a caller giving up
+		// meanwhile still knows the watch to take back.
 		if id := env.GetWatchedId(); id != 0 {
 			n.noteWatched(to, ref, PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: id})
 		}

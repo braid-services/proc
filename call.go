@@ -83,19 +83,19 @@ type answerTo struct {
 // handed to another goroutine or process, and answered from there. It
 // returns once the answer is queued, which, for a caller on a node with no
 // link from this one yet, waits for the dial, up to Config.DialTimeout,
-// unless dials to it are failing (Config.DialBackoff). A
-// call is answered once, by the Reply that takes it: a second Reply is
-// dropped, and returns nil, and so is one after the process that received m
-// exited (which answers ErrNoProc) or its node's Stop gave up on it
-// (ErrNodeStopped). An error answer takes back the watch the caller asked
-// for, if it was placed (see WatchedBy).
+// unless dials to it are failing (Config.DialBackoff). A call is answered
+// once, by the Reply that takes it. A Reply that finds it answered already,
+// by an earlier Reply, by the exit of the process that received m
+// (ErrNoProc), or, for a caller of this node, by Stop (ErrNodeStopped),
+// is dropped and returns nil. An error answer takes back the watch the
+// caller asked for, if it was placed (see WatchedBy).
 //
 // The error of the Reply that takes the call says what became of its
-// answer, which is given either way: a
-// reply to a peer's caller that does not encode, or is larger than
-// Config.MaxMessageSize (ErrTooLarge), reaches the caller as that error
-// instead, and a reply that cannot be routed cuts the link the call came by,
-// failing the caller with ErrNoConnection.
+// answer, which is given either way: a reply to a peer's caller that does
+// not encode, or is larger than Config.MaxMessageSize (ErrTooLarge),
+// reaches the caller as that error instead, and a reply that cannot be
+// routed cuts the link the call came by, failing the caller with
+// ErrNoConnection.
 func (m Msg[M]) Reply(resp proto.Message, err error) error {
 	if m.ref == 0 {
 		return ErrNotCall

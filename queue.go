@@ -201,12 +201,13 @@ func (q *queue[T]) oldestStamp() int64 {
 // mix with tryPop.
 func (q *queue[T]) drain() []T {
 	q.mu.Lock()
-	batch := q.in
-	if len(batch) > 0 {
-		q.in = make([]T, 0, len(batch))
+	defer q.mu.Unlock()
+	if len(q.in) == 0 {
+		return nil // never the producers' buffer
 	}
+	batch := q.in
+	q.in = make([]T, 0, len(batch))
 	q.popped.Store(q.popped.Load() + int64(len(batch)))
-	q.mu.Unlock()
 	return batch
 }
 

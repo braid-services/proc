@@ -202,7 +202,12 @@ func (l *outLink) finish(ctx context.Context) (cut bool) {
 		cut = true
 	}
 	l.close(ErrNodeStopped)
-	if l.written != nil {
+	if l.written == nil {
+		return cut
+	}
+	select {
+	case <-l.written: // done already: not cut, whatever ctx says
+	default:
 		select {
 		case <-l.written:
 		case <-ctx.Done():
@@ -318,11 +323,9 @@ func (l *inLink) deliver(n *Node, f *procv1.Frame) bool {
 	if l.stopped {
 		return false
 	}
-	for _, env := range f.GetEnvelopes() {
-		n.dispatch(l, l.peer.Name, l.policy, env)
-	}
 	body := 0
 	for _, env := range f.GetEnvelopes() {
+		n.dispatch(l, l.peer.Name, l.policy, env)
 		body += bodySize(env)
 	}
 	l.messages.Add(uint64(len(f.GetEnvelopes())))

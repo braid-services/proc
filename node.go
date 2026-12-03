@@ -44,20 +44,12 @@ type Config struct {
 	Name string
 	// Incarnation distinguishes this start of the node from earlier ones,
 	// and must grow with each start: a peer that has seen an incarnation of
-	// the node refuses links from older ones, so that an instance that was
-	// replaced, and still runs, cannot take the links of its replacement.
-	// The peer refuses them for as long as it runs, whatever its Membership
-	// reports: a random or hashed Incarnation would be refused whenever it
-	// came out lower than the last one. So a node keeps, for each peer name
-	// it meets, the newest incarnation, a count of ended sessions and a few
-	// more numbers while it runs: 180 to 275 bytes a name, which add up over
-	// a long run where node names change with each start (a thousand new
-	// names a day is about 90 MB a year). Zero picks the current Unix time
-	// in nanoseconds, which grows as long as the clocks of the hosts the
-	// node starts on agree to within the time between two starts, or one
-	// more than the last incarnation picked in this program, if the clock
-	// has not moved since: a coarse clock, or a testing/synctest bubble,
-	// whose clock stands still until every goroutine in it waits.
+	// the node refuses links from older ones for as long as it runs, so a
+	// random or hashed one is refused whenever it comes out lower. Zero
+	// picks the start time in Unix nanoseconds, made to grow within this
+	// program; it grows across hosts as long as their clocks agree to within
+	// the time between two starts. A node keeps a few hundred bytes for each
+	// peer name it meets, for as long as it runs (see docs/DESIGN.md).
 	Incarnation uint64
 	// Resolver maps peer names to addresses. Required.
 	Resolver Resolver
@@ -105,21 +97,13 @@ type Config struct {
 	// ctx. Default 5s; NewNode refuses a negative one.
 	DialTimeout time.Duration
 	// DialBackoff is the longest a node waits before dialing a peer again
-	// once dials to it have failed. Meanwhile everything routed to the peer
-	// fails at once with ErrNoConnection rather than wait for a dial that
-	// would likely fail too: sends, calls, exits, replies, Downs; a Monitor
-	// gets Down{noconnection} at once. The first send after the wait dials
-	// again, and the others keep failing while it does. The first wait is a
-	// 32nd of DialBackoff, up to a fifth less for jitter. Each further failure
-	// doubles it, unless the peer was left alone for longer than DialBackoff,
-	// and a dial that succeeds starts over. A link that ends within
-	// DialTimeout of coming up counts as a dial that failed, after the wait
-	// its dial came after: a path that keeps breaking backs off as one that
-	// cannot be dialed does. A link the peer opens lets the
-	// next send dial at once, without starting over, since it shows the peer
-	// is up but not that this node can reach it. Membership reporting the peer
-	// up (not as an older incarnation than this node has seen), or
-	// Disconnect, ends the wait. Default 5s; negative dials again at once.
+	// once dials to it have failed, or a link to it ended within
+	// DialTimeout of coming up. Meanwhile everything routed to the peer
+	// fails at once with ErrNoConnection, and a Monitor gets
+	// Down{noconnection}; one send dials again after each wait, which starts
+	// at a 32nd of DialBackoff and doubles. Membership reporting the peer
+	// up, Disconnect, or a link the peer opens ends the wait (see
+	// docs/DESIGN.md). Default 5s; negative dials again at once.
 	DialBackoff time.Duration
 	// MaxQueued bounds the link to each peer: while it holds this many
 	// envelopes not yet written (LinkInfo.Queued), a message or a call to
