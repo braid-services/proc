@@ -263,46 +263,82 @@ the script 1.
 `spec/` holds the model, in Quint (D11), and a README that maps each action
 to the Go function it stands for (`dial`, `admit`, `finishDial`,
 `serveLink`, `supersede`, `outLost`, `inLost`, `takeLinks`, `peerDown`,
-`settle`, `callRemote`, `placeWatch`, `deliverDown`). It starts from the
+`settle`, `callRemote`, `placeWatch`, `deliverDown`). It grew from the
 Phase 0 trial's `sessions.qnt` (branch `spike/q1-quint`): two nodes, one link
 each way with ends that close apart, `epochs`, `newest`, the dial in flight,
-`Disconnect`, restarts and one monitor's `Down`, with `supersede` as one
-atomic step. What it leaves out comes next: `settling`, `lastIn`, calls.
+`Disconnect`, Membership reporting the newest gone, restarts and one
+monitor's `Down`. To that it adds `settling` (a teardown takes two steps, and
+no link goes in either way while one is under way, so `supersede` is no
+longer one atomic step), `lastIn` with the session end of a link it refuses
+(`errUnread`), `Disconnect` marking a dial under way, calls, and messages.
 
-The state space is the work: three links finish in 2 to 4 minutes on 14
-cores, four did not finish in minutes past 10 million states. Symmetry or a
-`VIEW` comes before `settling` and `lastIn` go in. Each property gets a
-witness, a state it must be able to reach, so that none holds vacuously; the
-trial's first drafts of two properties were wrong in ways only witnesses
-showed.
+The state space was the work. Quint's TLC backend takes no `VIEW` or
+`SYMMETRY`, so the reduction is in the model: a normal form that forgets what
+nothing reads again (links with both ends closed, spent fields, `lastIn` once
+nothing is held), the roles fixed by symmetry (only A monitors, calls and
+sends), and the monitor, the call and the messages each in an instance of its
+own. At two incarnations each and three links, each instance checks
+exhaustively in 6 to 10 minutes at 4 workers, 3.2 to 5.3 million distinct
+states (the trial's one monitor, without `settling` or `lastIn`, took 4.2
+million), and `spec/run.sh` runs every check in 44 minutes. Four links
+were not tried. Each property has a witness, a state it must be able to
+reach, so that none holds vacuously; the trial's first drafts of two
+properties were wrong in ways only witnesses showed.
 
-State: two or three nodes, each with an incarnation and per peer an outbound
-and an inbound link, `epochs`, `newest`, `lastIn`, `settling`, pending calls
-and watches; messages, calls, replies and `Down`s in flight on each link.
-Faults: a link breaks, a dial fails or lands late, a node restarts with a new
-incarnation, a partition and its heal.
+State: two nodes, each with an incarnation and per peer an outbound and an
+inbound link, a dial, `epochs`, `newest`, `lastIn`, `settling`; one pending
+call, one watch or two messages; and what is in flight on each link. Faults:
+a link breaks, before its `Hello` or after (a partition under it; the next
+dial heals it), a dial fails or lands late, a node restarts with a new incarnation, `Disconnect`,
+Membership reporting the newest gone, rightly or not.
 
-Properties: safety I01 to I10, I13, I15, I21, I22; liveness under fairness: a
-monitor of an ended target fires, a call returns, `settling` returns to zero,
-the two ends' session counts become equal once the network is quiet.
+Properties, invariants of every state: I01 (`InOrder`), I08 (`Agreement`,
+`NoStaleOut`), I09 (`Fenced`), I10 (`NoLostCall`), I21 (`NoLostDown`), and
+`Consistent`. A lost `Down` or call is a safety property: a state where the
+answer can no longer come and nothing is left to end the session.
 
-Done when the model checks at two nodes and two incarnations each within the
-bounds the README states, and finds again both session bugs FuzzScenario
-found in the old repository once their fix is taken out of the model:
+Done (2026-12-03): every property holds and every witness is reached within
+the bounds the README states, and the model finds again both session bugs
+FuzzScenario found in the old repository once their fix is taken out, and
+S1:
 
 - old d6dade0: without session counts on both ends, a `Down` goes out over a
-  link the peer already ended, and a monitor never fires (the trial's model
-  finds it, its trace step for step the commit message's);
+  link the peer already ended, and a monitor never fires (`noCounts` breaks
+  `NoLostDown` in 13 steps);
 - old 89c2f72: without `lastIn`, a held inbound link goes in after a newer
   one and dispatches older messages after newer ones (`p0 got n=1 from
-  <a.1.0> after n=3`).
+  <a.1.0> after n=3`; `noLastIn` breaks `InOrder` in 16 steps, the replay's
+  trace);
+- S1: `Disconnect` forgetting `newest`, as v0.17.0 did (`forgetNewest`
+  breaks `NoLostDown` in 17 steps).
+
+And without the wait for `settling` (`noSettling`), a link goes in while the
+old session's teardown is under way, and that teardown's `nodeDown`, which
+matches by peer name, drops the watcher a new monitor put there:
+`NoLostDown` breaks in 12 steps.
 
 A model that cannot find a bug already known is not checking enough.
 
-CI: on every push, `quint typecheck` and `quint test` (Node alone); weekly,
-`quint verify --backend tlc` for each property, where the variants with a
-known bug and the witnesses must report a violation, so their exit codes are
-inverted. The runner needs Java 17 or later and a cache of `~/.quint`.
+Not done:
+
+- I02 to I07 as properties of their own. `settling` and `lastIn` are
+  modelled, and `NoLostDown` fails without the one, `InOrder` without the
+  other, but what `settling` orders within a mailbox, a session's
+  `Down{noconnection}` before what the next session carries, needs mailboxes
+  in the model.
+- I13 (`routeOrCut`, and the answers `dispatch` queues on a dial), I15, I22;
+  Membership reporting a newer incarnation up; a third node; refs reused
+  across incarnations.
+- Liveness under fairness: a monitor of an ended target fires, a call
+  returns, `settling` returns to zero, the two ends' counts become equal
+  once the network is quiet.
+
+CI (`.github/workflows/model.yml`): on every push, `spec/run.sh quick`
+(`quint typecheck`, and `quint test` over the replays, Node alone); weekly
+and on demand, `spec/run.sh`, which also runs TLC on each instance. A witness
+is searched for with `--observation`, which succeeds once it is reached; a
+variant with a known bug must report a violation, which the script inverts.
+The runner needs Java 17 or later and a cache of `~/.quint`.
 
 Stretch, after v0.1.0 if not before: the model's simulator writes ITF traces
 and an internal test replays them against two real nodes, so the model and
