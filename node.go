@@ -174,25 +174,31 @@ type Node struct {
 	waitersMu sync.Mutex
 	waiters   map[uint64]chan<- string
 
-	// mu guards the fields below, through stopped. A process's lock may be
-	// taken inside it (spawn does), never the reverse. Deliveries, and sends
-	// over a live link, only read, so they take it shared.
+	// mu guards the fields below, through announcing, but hellos, which is
+	// atomic. Locks are taken in one order: an inbound link's mu, held while
+	// it dispatches a frame and while it closes; mu, which Start takes under
+	// startMu; a process's mu. Two processes' locks are held at once only
+	// under mu held exclusively (spawn, Msg.Watch). pendingMu, waitersMu and
+	// a queue's mu are leaves: nothing is locked while one is held. No hook
+	// or user code runs under mu or a process's mu (I23), so mu is let go
+	// before a link closes or a peer is declared down. Deliveries, and sends
+	// over a live link, only read, so they take mu shared.
 	mu       sync.RWMutex
-	procs    map[uint64]*proc
-	names    map[string]*proc
-	out      map[string]*outLink
-	in       map[string]*inLink
-	dialing  map[string]*dialOp
-	backoff  map[string]*redial // peers whose last dial failed
-	dials    map[string]uint64  // per peer, for LinkInfo.Reconnects
-	newest   map[string]uint64  // per peer, the newest incarnation seen (see meet)
-	epochs   map[string]uint64  // per peer, the sessions with it that ended (see supersede)
-	lastIn   map[string]helloNo // per peer, the inbound link that went in last (see serveLink)
-	hellos   atomic.Uint64      // numbers the Hellos of inbound links
-	members  map[string]Member  // what Membership reports up, by name (see Members)
-	watched  chan struct{}      // closed once the Membership's watch ends; nil before Start
-	stopping bool               // Stop began: no new processes
-	stopped  bool               // links closed: no new links
+	procs    map[uint64]*proc    // this node's processes, by ID
+	names    map[string]*proc    // this node's processes, by name (WithName)
+	out      map[string]*outLink // per peer, the link this node sends on
+	in       map[string]*inLink  // per peer, the link it sends this node on (see serveLink)
+	dialing  map[string]*dialOp  // per peer, the dial under way, which its senders share
+	backoff  map[string]*redial  // per peer whose last dial failed or link ended young
+	dials    map[string]uint64   // per peer, the dialed links that went in (LinkInfo.Reconnects)
+	newest   map[string]uint64   // per peer, the newest incarnation seen, never forgotten (see stale)
+	epochs   map[string]uint64   // per peer, the sessions with it that ended (see supersede)
+	lastIn   map[string]helloNo  // per peer, the inbound link that went in last (see serveLink)
+	hellos   atomic.Uint64       // numbers the Hellos of inbound links
+	members  map[string]Member   // what Membership reports up, by name (see Members)
+	watched  chan struct{}       // closed once the Membership's watch ends; nil before Start
+	stopping bool                // Stop began: no new processes
+	stopped  bool                // links closed: no new links
 	// settling counts, per peer, the changes to its links that were decided
 	// under mu and are still being carried out: a teardown until the peer is
 	// declared down, a new inbound link until it is announced. A new link
@@ -205,7 +211,7 @@ type Node struct {
 	// linkUp) and are still being announced: the end of one is announced
 	// only after it, so a peer's link events come up, down, in that order.
 	announcing map[string]int
-	settled    *sync.Cond
+	settled    *sync.Cond     // on mu: broadcast as settling or announcing falls, and by Stop
 	wg         sync.WaitGroup // processes
 
 	spawned, exited, deadLetters atomic.Uint64
