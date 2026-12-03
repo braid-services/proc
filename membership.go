@@ -152,7 +152,9 @@ func (n *Node) memberChanged(m Member, up bool) {
 
 // Members lists the nodes Config.Membership reports up, this one among them
 // once it reports it,
-// ordered by name, each as the newest incarnation reported, with the
+// ordered by name, each as the last incarnation reported up that is neither
+// older than the one listed nor fenced (older than the newest this node has
+// seen; an up with incarnation 0 replaces any), with the
 // Metadata reported: what placement chooses among, by version or zone
 // say. It is this node's view, as current as the Membership's events, and
 // empty without a Membership. The Metadata maps are shared: do not modify

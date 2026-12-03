@@ -328,7 +328,7 @@ dial heals it), a dial fails or lands late, a node restarts with a new incarnati
 Membership reporting the newest gone, rightly or not.
 
 Properties, invariants of every state: I01 (`InOrder`), I08 (`Agreement`,
-`NoStaleOut`), I09 (`Fenced`), I10 (`NoLostCall`), I21 (`NoLostDown`), and
+`NoStaleOut`), I09 (`Fenced`), I30 (`NoLostCall`), I21 (`NoLostDown`), and
 `Consistent`. A lost `Down` or call is a safety property: a state where the
 answer can no longer come and nothing is left to end the session.
 
@@ -580,7 +580,7 @@ coverage, invariant check and mutation run all pass.
   repositories of the organization.
 - `docs/DESIGN.md`: the old document's core sections (Principles, Identity,
   Typed processes, Wire protocol, Links, Admission, Discovery interfaces,
-  `proctest`, Process snapshot, Self-inspection, Hooks, Events, Profiles,
+  `proctest`, Process snapshot, Self-inspection, Hooks, Profiles,
   Global names if they stay), rewritten as the model of this package; what
   was rejected; what was moved out (Phase 3); open work that belongs to the
   core.

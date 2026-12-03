@@ -103,7 +103,7 @@ Each is an invariant of every reachable state; `Safety` is all of them.
 | `NoStaleOut` | I08 | no node keeps an outbound link whose server end the peer closed while it reads a live inbound link from the peer |
 | `Fenced` | I09 | a node's links are with the newest incarnation of the peer it has seen |
 | `NoLostDown` | I21 | a monitor whose request or `Down` is on a link never read again, or whose watcher B dropped, is never left with A's session `Stuck`: it fires when the session ends |
-| `NoLostCall` | I10 | a pending call whose request or reply is on a link never read again, or whose callee restarted holding it, is never left with A's session `Stuck`: it fails when the session ends |
+| `NoLostCall` | I30 | a pending call whose request or reply is on a link never read again, or whose callee restarted holding it, is never left with A's session `Stuck`: it fails when the session ends |
 | `InOrder` | I01 | B's process gets the messages of a process of A in the order sent |
 
 `Stuck` says A's session with B will not end by itself: no teardown of it

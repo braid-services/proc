@@ -25,6 +25,9 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Name: "a", Resolver: proc.StaticResolver{}}); err == nil {
 			t.Fatal("admit required")
 		}
+		if _, err := proc.NewNode(proc.Config{Name: "a", Admit: proc.AdmitAll, Resolver: proc.StaticResolver{}, DialTimeout: -time.Second}); err == nil {
+			t.Fatal("a negative DialTimeout taken")
+		}
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "\xff", Resolver: proc.StaticResolver{}}); err == nil {
 			t.Fatal("a name that is not UTF-8")
 		}

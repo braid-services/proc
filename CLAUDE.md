@@ -188,7 +188,8 @@ caller's goroutine). `Stop` announces no session's end. Member hooks
 `recordMember` changed `Members` and the member's links were judged
 (`memberEvent`); an event that changed nothing announces nothing. `Stop`
 waits for that goroutine to end (`watched`), which the `Membership` does
-once its ctx is, so no member hook runs after `Stop` returns either; a
+once its ctx is, so no member hook runs after a `Stop` that returned nil
+either; one that ctx cut short promises no such thing, for any hook. A
 watch `Start` gave up, which `Stop` does not wait for, is drained with no
 hook run.
 

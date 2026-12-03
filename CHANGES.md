@@ -176,3 +176,5 @@ start, a long-lived node keeps more each day its peers are replaced.
 - Every `proctest` node runs with hooks: the cluster joins one of its own,
   which `Kill` waits on, after the node's `Hooks`, whatever `WithHooks` or
   `WithConfig` set.
+- `NewNode` refuses a negative `Config.DialTimeout`, which made every dial
+  fail at once; a configuration error is `NewNode`'s (I19).

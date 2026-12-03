@@ -101,7 +101,7 @@ type Config struct {
 	// DialTimeout bounds a dial: resolving the peer, connecting, and the
 	// handshake. A send that waits for a dial waits at most this long, as
 	// long as the Resolver and any interceptors in DialOptions honour their
-	// ctx. Default 5s.
+	// ctx. Default 5s; NewNode refuses a negative one.
 	DialTimeout time.Duration
 	// DialBackoff is the longest a node waits before dialing a peer again
 	// once dials to it have failed. Meanwhile everything routed to the peer
@@ -226,8 +226,8 @@ type Node struct {
 
 // NewNode validates cfg and returns a node that is not yet started. It
 // fails, with an error that names the field, when Name, Resolver or Admit is
-// missing, Name is not valid UTF-8 or is over 16 KiB, or MaxMessageSize is
-// set below 64 KiB.
+// missing, Name is not valid UTF-8 or is over 16 KiB, MaxMessageSize is
+// set below 64 KiB, or DialTimeout is negative.
 func NewNode(cfg Config) (*Node, error) {
 	if cfg.Name == "" || !validName(cfg.Name) {
 		return nil, errors.New("proc: Config.Name is required, valid UTF-8 and at most 16 KiB")
@@ -240,6 +240,9 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	if cfg.MaxMessageSize != 0 && cfg.MaxMessageSize < minMessageSize {
 		return nil, fmt.Errorf("proc: Config.MaxMessageSize is %d, less than %d", cfg.MaxMessageSize, minMessageSize)
+	}
+	if cfg.DialTimeout < 0 {
+		return nil, fmt.Errorf("proc: Config.DialTimeout is %v, negative", cfg.DialTimeout)
 	}
 	if cfg.Incarnation == 0 {
 		cfg.Incarnation = nextIncarnation()
@@ -375,8 +378,9 @@ func (n *Node) Start(ctx context.Context) error {
 // then fail with ErrNodeStopped; no Hooks.OnLinkDown runs for the links Stop
 // closes. A dial in flight completes within Config.DialTimeout and its link
 // is discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
-// these waits short, Stop returns its error. A second call returns nil at
-// once.
+// these waits short, Stop returns its error, and any hook may still run
+// after it returns: no hook runs after a Stop that returned nil. A second
+// call returns nil at once.
 func (n *Node) Stop(ctx context.Context) error {
 	n.mu.Lock()
 	if n.stopping {
@@ -404,7 +408,7 @@ func (n *Node) Stop(ctx context.Context) error {
 	n.cancel()
 	wait(returned(n.wg.Wait))
 	// The Membership closes its channel once its ctx is done: no member
-	// hook runs once Stop has returned.
+	// hook runs once a Stop that returns nil has returned.
 	n.mu.Lock()
 	watched := n.watched
 	n.mu.Unlock()

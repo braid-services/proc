@@ -57,8 +57,9 @@ type Target interface {
 	target() (pid PID, name string)
 }
 
-// Ref identifies a monitor or a link: Monitor returns it, and its Down
-// carries it. The refs one Node makes are unique to it.
+// Ref identifies a monitor, a link or the watch a call asks for. Monitor
+// returns a monitor's, and its Down carries it; a link's and a call's
+// watch's stay inside the node. The refs one Node makes are unique to it.
 type Ref struct {
 	Node string // the watching node
 	ID   uint64

@@ -633,9 +633,9 @@ what the dialer sent, so a dialer that finds it smaller than its own count
 backing off, since the dial did not fail, and a send that joined that dial
 dials once more. A server takes its own count as 0 for an incarnation
 newer than any it has met, so a new incarnation's first `Hello` carries the
-dialer's count; a restarted peer's count is taken as it comes, never reset,
-and only `Membership` reporting the new incarnation up sets this node's
-count to 0. `LinkInfo.Sessions` shows the
+dialer's count; a restarted peer's count is taken as it comes (0 from one
+that has met this node in no session), never reset, and `Membership`
+reporting the new incarnation up sets this node's count to 0 too. `LinkInfo.Sessions` shows the
 count: one that keeps growing is a peer whose links keep breaking.
 
 **The counts are bounded.** A count taken from a peer is counted on from,
@@ -1065,8 +1065,9 @@ incarnation not known, drops nothing. Every `up` but an older one's ends the
 backoff. None of these lifts the fence (I09).
 
 **`Members`** lists what the `Membership` reports up, ordered by name, each
-as the last record reported for it that is not older than the one listed
-(an `up` with incarnation 0 replaces any), this node among them once it is
+as the last record reported for it that is neither older than the one
+listed nor older than the newest incarnation seen (an `up` with incarnation
+0 replaces any), this node among them once it is
 reported: the input for placement by a member's metadata. A member whose
 name is empty, or whose name, address or metadata is not valid UTF-8 or is
 over 16 KiB, is left out with a warning, never listed with its text changed

@@ -113,7 +113,9 @@ type LinkInfo struct {
 	// Sessions counts the sessions with the peer that have ended: each time
 	// this node declared it down, or learned that the peer had declared this
 	// node down. One that keeps growing is a peer whose links keep breaking.
-	// It counts from 0 for each incarnation of the peer.
+	// It is the count the handshake agreed on, so it may go back to 0: a
+	// restarted peer that dials first sends 0, and a Membership's event for
+	// a new incarnation of the peer sets it to 0.
 	Sessions uint64
 	// RetryAt is set on an outbound link that is down because dials to the
 	// peer failed, or its last link ended within DialTimeout of coming up:
