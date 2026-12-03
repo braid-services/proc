@@ -634,8 +634,8 @@ func TestStopFlushesEveryLinkAtOnce(t *testing.T) {
 	})
 }
 
-// A peer name that cannot travel enters no link, and a dial error's text
-// is kept as text that can.
+// A peer name that cannot travel, not printable ASCII, enters no link, and
+// a dial error's text is kept as text that can.
 // Guards I20.
 func TestPeerTextThatCannotTravel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -649,9 +649,11 @@ func TestPeerTextThatCannotTravel(t *testing.T) {
 		if _, err := n.getOut(t.Context(), "\xff"); err == nil {
 			t.Fatal("dialed a name that is not UTF-8")
 		}
-		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "\xff", mdIncarnation, "2", mdVersion, strconv.Itoa(protoVersion)))
-		if err := n.serveLink(&fakeStream{ctx: ctx, recv: make(chan *procv1.Frame)}); status.Code(err) != codes.InvalidArgument {
-			t.Fatalf("link from a name that is not UTF-8: %v", err)
+		for _, name := range []string{"\xff", "café"} {
+			ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, name, mdIncarnation, "2", mdVersion, strconv.Itoa(protoVersion)))
+			if err := n.serveLink(&fakeStream{ctx: ctx, recv: make(chan *procv1.Frame)}); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("link from %q: %v", name, err)
+			}
 		}
 		if _, err := n.getOut(t.Context(), "b"); err == nil {
 			t.Fatal("dialed what the resolver does not know")

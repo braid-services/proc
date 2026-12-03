@@ -13,6 +13,40 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// A node name travels in the handshake's gRPC metadata, which carries
+// printable ASCII only: NewNode refuses another, which a node could never
+// dial out with, a send to a node so named dials nothing, and a member so
+// named is not listed.
+// Guards I19, I20.
+func TestANodeNameIsPrintableASCII(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, name := range []string{"café", "a\tb", "a\x7f", " a", "a ", strings.Repeat("a", 16<<10+1)} {
+			if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: name, Resolver: proc.StaticResolver{}}); err == nil {
+				t.Fatalf("NewNode took the name %.10q", name)
+			}
+		}
+		resolved := 0
+		n := lone(t, proc.Config{
+			Name: "a b~", // printable ASCII, space and all
+			Resolver: proc.ResolverFunc(func(context.Context, string) (string, error) {
+				resolved++
+				return "", errors.New("no address")
+			}),
+			Membership: proc.StaticMembership{"café": "passthrough:///café", "b": "passthrough:///b"},
+		})
+		if err := n.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := n.SendTo(t.Context(), proc.Named[*testpb.Ping]("café", "x"), &testpb.Ping{}); err == nil || resolved != 0 {
+			t.Fatalf("a send to café: %v, %d resolved", err, resolved)
+		}
+		eventually(t, "b listed", func() bool { return len(n.Members()) > 0 })
+		if got := n.Members(); len(got) != 1 || got[0].Name != "b" {
+			t.Fatalf("members %+v", got)
+		}
+	})
+}
+
 // Guards I19, I28.
 func TestNewNodeValidation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

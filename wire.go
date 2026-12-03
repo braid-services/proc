@@ -49,6 +49,15 @@ func wire(kind procv1.Kind, from, to PID, name string) *procv1.Envelope {
 // WithName refuses any other.
 func validName(name string) bool { return len(name) <= maxText && utf8.ValidString(name) }
 
+// validNode reports whether a node name can travel in the handshake's
+// metadata: printable ASCII, which is all gRPC takes there, with no space
+// at either end, which HTTP/2 forbids, and at most maxText bytes. NewNode
+// refuses any other, so no node holds it.
+func validNode(name string) bool {
+	return len(name) <= maxText && strings.TrimSpace(name) == name &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r > '~' })
+}
+
 // validMetadata reports whether each key and value of md is a valid name.
 func validMetadata(md map[string]string) bool {
 	for k, v := range md {

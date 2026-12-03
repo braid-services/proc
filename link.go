@@ -332,7 +332,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	switch {
 	case version != protoVersion:
 		return status.Errorf(codes.FailedPrecondition, "proc: protocol version %d, this node speaks %d", version, protoVersion)
-	case peer.Name == "" || peer.Name == n.id.Name || !validName(peer.Name):
+	case peer.Name == "" || peer.Name == n.id.Name || !validNode(peer.Name):
 		return status.Errorf(codes.InvalidArgument, "proc: bad node name %q", wireText(peer.Name))
 	case session > maxSessions:
 		return status.Errorf(codes.InvalidArgument, "proc: peer counts %d ended sessions, more than a node can", session)

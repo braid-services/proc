@@ -50,8 +50,8 @@ func (n *Node) getOut(ctx context.Context, peer string) (*outLink, error) {
 	if peer == "" {
 		return nil, errors.New("proc: empty destination node")
 	}
-	if !validName(peer) {
-		return nil, errors.New("proc: the destination node is not valid UTF-8, or is over 16 KiB")
+	if !validNode(peer) {
+		return nil, errors.New("proc: the destination node's name cannot be a node's (see Config.Name)")
 	}
 	l, err := n.getOutOnce(ctx, peer)
 	if errors.Is(err, errSessionEnded) {

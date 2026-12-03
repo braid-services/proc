@@ -19,6 +19,11 @@ say how to move. Nodes speak protocol version 1, the service
 go get braid.services/proc@v0.1.0
 ```
 
+A node's name is printable ASCII with no space at either end, at most 16
+KiB: the handshake carries it as gRPC metadata, which takes nothing else,
+so `NewNode` refuses another name, rather than start a node that cannot
+dial.
+
 [pkg.go.dev/braid.services/proc](https://pkg.go.dev/braid.services/proc)
 has the API, [docs/DESIGN.md](docs/DESIGN.md) why each part is as it is,
 and [docs/INVARIANTS.md](docs/INVARIANTS.md) what the package promises.

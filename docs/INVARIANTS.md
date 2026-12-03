@@ -388,26 +388,31 @@ A local `Send` allocates nothing and never panics; a configuration error is
 
 - **Enforced by:** the send path passes `dest` and `item` by value, and the
   mailbox reuses its buffers (`queue`); `NewNode` validates
-- **Guards:** TestNewNodeValidation, TestALocalSendAllocatesNothing
+- **Guards:** TestNewNodeValidation, TestALocalSendAllocatesNothing,
+  TestANodeNameIsPrintableASCII
 - **Broken on purpose:** a debug log of the target on every send, which
   allocates: nothing failed; TestALocalSendAllocatesNothing was written,
   which counts every allocation of the program over a round of sends.
-  `NewNode` took a MaxMessageSize under 64 KiB: TestNewNodeValidation.
+  `NewNode` took a MaxMessageSize under 64 KiB: TestNewNodeValidation. It
+  took a name gRPC metadata cannot carry, which failed only at the first
+  dial: TestANodeNameIsPrintableASCII was written.
 
 ## I20 Nothing is queued that the peer would refuse
 
 Nothing is queued on a link that its peer would refuse: a send or call that
 cannot travel fails (`ErrTooLarge`, invalid UTF-8), an answer is made to
-fit, a name that cannot travel travels as none, never as another; a peer
-whose name cannot travel gets no link, and a member whose text cannot is not
-listed. A new string or unbounded field on an envelope goes through one of
-these.
+fit, a name that cannot travel travels as none, never as another; a node
+name is printable ASCII with no space at either end, as gRPC metadata
+carries it: `NewNode` refuses
+another, a peer whose name is not gets no link, and a member whose name is
+not, or whose text cannot travel, is not listed. A new string or unbounded
+field on an envelope goes through one of these.
 
 - **Enforced by:** `encode`, `fits`, `replyEnv`, `wireText`, `wireName`,
-  `getOut`, `serveLink`, `recordMember`
+  `validNode` (`NewNode`, `getOut`, `serveLink`, `recordMember`)
 - **Guards:** TestMaxMessageSize, TestUnsendableIsRefusedAndTheLinkStays,
   TestUnsendableReplyIsAnError, TestNamesAndReasonsTravelAsText,
-  TestPeerTextThatCannotTravel, TestMembers
+  TestPeerTextThatCannotTravel, TestMembers, TestANodeNameIsPrintableASCII
 - **Broken on purpose:** `fits` let anything through: TestMaxMessageSize,
   TestUnsendableIsRefusedAndTheLinkStays, TestUnsendableReplyIsAnError.
   `wireText` cut nothing: TestNamesAndReasonsTravelAsText. `wireName` sent a
@@ -415,7 +420,10 @@ these.
   a name that cannot travel: TestPeerTextThatCannotTravel; `serveLink` took
   one: TestPeerTextThatCannotTravel. `recordMember` listed any member:
   TestMembers, TestMemberHooks. `encode` took metadata that is not UTF-8:
-  TestUnsendableIsRefusedAndTheLinkStays.
+  TestUnsendableIsRefusedAndTheLinkStays. Node names were held to valid
+  UTF-8 only: a node named `café` started, and every dial it made failed
+  on gRPC's check of its metadata; TestANodeNameIsPrintableASCII was
+  written.
 
 ## I21 A monitor fires once, when it is due
 

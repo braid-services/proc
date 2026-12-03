@@ -39,7 +39,8 @@ func nextIncarnation() uint64 {
 // holds from several goroutines at once.
 type Config struct {
 	// Name is the node's logical name; peers address it by this. It must be
-	// valid UTF-8 and at most 16 KiB.
+	// printable ASCII, which the handshake's gRPC metadata carries, with no
+	// space at either end, and at most 16 KiB.
 	Name string
 	// Incarnation distinguishes this start of the node from earlier ones,
 	// and must grow with each start: a peer that has seen an incarnation of
@@ -226,11 +227,11 @@ type Node struct {
 
 // NewNode validates cfg and returns a node that is not yet started. It
 // fails, with an error that names the field, when Name, Resolver or Admit is
-// missing, Name is not valid UTF-8 or is over 16 KiB, MaxMessageSize is
+// missing, Name is not as Config.Name says, MaxMessageSize is
 // set below 64 KiB, or DialTimeout is negative.
 func NewNode(cfg Config) (*Node, error) {
-	if cfg.Name == "" || !validName(cfg.Name) {
-		return nil, errors.New("proc: Config.Name is required, valid UTF-8 and at most 16 KiB")
+	if cfg.Name == "" || !validNode(cfg.Name) {
+		return nil, errors.New("proc: Config.Name is required, printable ASCII with no space at either end, and at most 16 KiB")
 	}
 	if cfg.Resolver == nil {
 		return nil, errors.New("proc: Config.Resolver is required")

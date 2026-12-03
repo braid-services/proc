@@ -483,7 +483,7 @@ it answers, in this order:
 | Check | Refused with |
 |---|---|
 | the protocol version is this node's | `FailedPrecondition` |
-| the name is not empty, not the server's own, valid UTF-8 and at most 16 KiB | `InvalidArgument` |
+| the name is not empty, not the server's own, printable ASCII with no space at either end, and at most 16 KiB | `InvalidArgument` |
 | the session count is at most `MaxUint64/2`, which no node reaches (S5) | `InvalidArgument` |
 | `Config.Admit` admits it, and gives the `Policy` for the link | `PermissionDenied` |
 | it is not an incarnation older than the newest the server has seen (I09) | `FailedPrecondition` |
@@ -509,7 +509,7 @@ checked before it is queued, where its sender can be told (I20):
 | a reply | cannot be refused, or a caller would wait for ever: one that does not encode or fit reaches the caller as that error (`ErrTooLarge`, which `Reply` returns too) |
 | an exit reason, a handler's error | travels cut to 16 KiB, its invalid UTF-8 replaced |
 | a process name | one that could not travel is refused by `WithName`, so no process holds it; addressed anyway, it travels as no name, and the peer answers as for a process that does not exist, never as for another one |
-| a node name, a member's text | a peer whose name cannot travel gets no link; a member whose name, address or metadata cannot is not listed in `Members` |
+| a node name, a member's text | a node name is printable ASCII, the only text gRPC metadata carries, with no space at either end, which HTTP/2 forbids, and at most 16 KiB: `NewNode` refuses another, a peer whose name is not gets no link, and a member whose name is not, or whose address or metadata cannot travel, is not listed in `Members` |
 
 The limit is what this node sends, which every peer's server must take;
 nothing tells a node its peers' limits, so a larger one is raised on every
@@ -1057,8 +1057,8 @@ as the last record reported for it that is neither older than the one
 listed nor older than the newest incarnation seen (an `up` with incarnation
 0 replaces any), this node among them once it is
 reported: the input for placement by a member's metadata. A member whose
-name is empty, or whose name, address or metadata is not valid UTF-8 or is
-over 16 KiB, is left out with a warning, never listed with its text changed
+name is empty or cannot be a node's (see the handshake), whose address or metadata is not
+valid UTF-8, or whose text is over 16 KiB, is left out with a warning, never listed with its text changed
 (I20). `Hooks.OnMemberUp` and `OnMemberDown` run on the goroutine reading
 the `Membership`, once `Members` shows the change, once per change; an
 event that changes nothing runs neither (I32).
