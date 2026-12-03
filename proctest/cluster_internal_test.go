@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc/test/bufconn"
+
+	"braid.services/proc"
+	"braid.services/proc/internal/testpb"
 )
 
 // A killed node's dial is refused before it connects: a crashed node opens no
@@ -71,6 +74,29 @@ func TestAwaitGivesUp(t *testing.T) {
 		await([]<-chan struct{}{closed, make(chan struct{}), make(chan struct{})})
 		if d := time.Since(start); d != 5*time.Second {
 			t.Fatalf("gave up after %v", d)
+		}
+	})
+}
+
+// A member keeps only the connections it dialed that are still open: each
+// one a partition closes leaves its list, whatever number of cycles of dial,
+// Partition and Heal it goes through.
+func TestAMemberKeepsOnlyItsOpenConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New(t, "a", "b")
+		to := proc.Named[*testpb.Ping]("b", "x")
+		for range 4 {
+			c.Heal("a", "b")
+			_ = c.Node("a").SendTo(t.Context(), to, &testpb.Ping{}) // dials b
+			synctest.Wait()
+			c.Partition("a", "b")
+			synctest.Wait()
+		}
+		c.mu.Lock()
+		kept := len(c.nodes["a"].conns)
+		c.mu.Unlock()
+		if kept != 0 {
+			t.Fatalf("a keeps %d connections, with no link", kept)
 		}
 	})
 }

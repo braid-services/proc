@@ -78,8 +78,8 @@ type member struct {
 	srv    *grpc.Server
 	node   *proc.Node
 	dead   bool
-	killed bool       // it dials no one: a crashed node sends nothing
-	conns  []net.Conn // what it dialed, for Kill to close; guarded by Cluster.mu
+	killed bool                  // it dials no one: a crashed node sends nothing
+	conns  map[net.Conn]struct{} // what it dialed and has not closed, for Kill to close; guarded by Cluster.mu
 	// downs, by peer name, are closed when its session with the peer ends
 	// (linkDowns); guarded by Cluster.mu.
 	downs map[string][]chan struct{}
@@ -250,8 +250,7 @@ func (c *Cluster) Kill(name string) {
 		c.t.Fatalf("proctest: no running node %q", name)
 	}
 	m.dead, m.killed = true, true
-	conns := m.conns
-	m.conns = nil
+	conns := slices.Collect(maps.Keys(m.conns))
 	var peers []*member
 	for _, other := range c.nodes {
 		if !other.dead {
@@ -420,7 +419,28 @@ func (c *Cluster) dialer(from string, src *member) func(context.Context, string)
 			_ = conn.Close()
 			return nil, fmt.Errorf("proctest: %s was killed", from)
 		}
-		src.conns = append(src.conns, conn)
-		return conn, nil
+		if src.conns == nil {
+			src.conns = map[net.Conn]struct{}{}
+		}
+		tc := &trackedConn{Conn: conn}
+		tc.untrack = sync.OnceFunc(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			delete(src.conns, tc)
+		})
+		src.conns[tc] = struct{}{}
+		return tc, nil
 	}
+}
+
+// trackedConn is a connection a member dialed, which leaves the member's
+// list when it closes.
+type trackedConn struct {
+	net.Conn
+	untrack func()
+}
+
+func (c *trackedConn) Close() error {
+	c.untrack()
+	return c.Conn.Close()
 }
