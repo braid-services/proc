@@ -15,8 +15,9 @@ import (
 //
 // Producers append to in under the mutex. The consumer owns out: when it
 // runs dry, it swaps in for it, so the consumer takes the lock once per batch
-// rather than once per item, and the two buffers are reused, so a queue that
-// is kept up with allocates nothing.
+// rather than once per item, and the two buffers are reused, so a mailbox
+// that is kept up with allocates nothing. A link's writer takes batches with
+// drain instead, which hands each away and gives producers a new buffer.
 //
 // A stamped queue also knows how long its oldest item has waited, reading
 // the clock once per batch rather than per item: when in goes from empty to
@@ -195,15 +196,16 @@ func (q *queue[T]) oldestStamp() int64 {
 }
 
 // drain takes everything queued, for a consumer that handles batches. The
-// slice belongs to the queue: use it before the next drain. Consumer only;
-// do not mix with tryPop.
+// slice is the consumer's, never reused by the queue: a link's writer hands
+// it to gRPC, which may read it after Send returns. Consumer only; do not
+// mix with tryPop.
 func (q *queue[T]) drain() []T {
-	clear(q.out)
 	q.mu.Lock()
-	q.out, q.in = q.in, q.out[:0]
-	q.popped.Store(q.popped.Load() + int64(len(q.out)))
+	batch := q.in
+	q.in = make([]T, 0, len(batch))
+	q.popped.Store(q.popped.Load() + int64(len(batch)))
 	q.mu.Unlock()
-	return q.out
+	return batch
 }
 
 // putBack returns items the consumer took but did not use to the front of
@@ -215,7 +217,7 @@ func (q *queue[T]) putBack(items []T) bool {
 	if q.closed {
 		return false
 	}
-	q.in = append(slices.Clone(items), q.in...) // items may share the consumer's buffer
+	q.in = append(slices.Clone(items), q.in...) // items may share a frame's backing array
 	q.pushed += int64(len(items))
 	return true
 }
