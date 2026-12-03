@@ -81,7 +81,8 @@ func New(t testing.TB, names ...string) *Cluster {
 	return NewWith(t, nil, names...)
 }
 
-// NewWith is New with options.
+// NewWith is New with options. Cleanups that WithConfig and WithServices
+// callbacks register run before the nodes stop.
 func NewWith(t testing.TB, opts []Option, names ...string) *Cluster {
 	t.Helper()
 	c := &Cluster{
@@ -95,9 +96,7 @@ func NewWith(t testing.TB, opts []Option, names ...string) *Cluster {
 	for _, o := range opts {
 		o(c)
 	}
-	for _, name := range names {
-		c.start(name)
-	}
+	// Before any start, so the nodes started before one that fails stop too.
 	t.Cleanup(func() {
 		c.mu.Lock()
 		members := make([]*member, 0, len(c.nodes))
@@ -113,6 +112,9 @@ func NewWith(t testing.TB, opts []Option, names ...string) *Cluster {
 			stopMember(m, 2*time.Second)
 		}
 	})
+	for _, name := range names {
+		c.start(name)
+	}
 	return c
 }
 
@@ -210,7 +212,8 @@ func (c *Cluster) Heal(a, b string) {
 // anyone; peers see their links break. They have by the time Kill returns,
 // monitors fired and calls failed, so the next send to name fails, and after
 // Restart reaches the new node (dials are not backed off; see the package
-// doc).
+// doc). Its processes' global names are freed, as their lease would end, and
+// RestoreNames makes none of their claims again.
 func (c *Cluster) Kill(name string) {
 	c.t.Helper()
 	c.mu.Lock()

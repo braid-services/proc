@@ -84,13 +84,16 @@ test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... \
   && go test -race -count=1 ./...
 ```
 
-Then coverage, which must stay at 100% for `.` (`./proctest` is measured
-until Phase 2d holds it to 100% too). It lists the statements no test runs,
-and prints nothing when there are none: `go tool cover`'s total is rounded,
-and prints 100.0% with one statement in two thousand missed.
+Then coverage, which must stay at 100% for `.` and for `./proctest`, whose
+count includes the package's tests as well as its own. Each check lists the
+statements no test runs, and prints nothing when there are none:
+`go tool cover`'s total is rounded, and prints 100.0% with one statement in
+two thousand missed.
 
 ```sh
 go test -count=1 -coverprofile=coverage.out -coverpkg=. . >/dev/null \
+  && awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' coverage.out
+go test -count=1 -coverprofile=coverage.out -coverpkg=./proctest ./proctest . >/dev/null \
   && awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' coverage.out
 ```
 
@@ -297,8 +300,8 @@ it; until then, this list.
   times on 1, 2, 4 and 8 CPUs under `-race`: flakes have shown up in about 2%
   of race runs. Run that locally for any change to links, sessions or
   locking.
-- **Coverage is at 100% and CI fails below it** for `.`. A new branch with
-  no test is a branch nobody has read.
+- **Coverage is at 100% and CI fails below it** for `.` and `./proctest`. A
+  new branch with no test is a branch nobody has read.
 
 ## Conventions
 

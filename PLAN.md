@@ -16,7 +16,8 @@ deleted; git keeps it.
   stress run (25 times on each of 1, 2, 4 and 8 CPUs, `-race`) passed in
   142 s on 14 cores.
 - Phase 2: under way. Coverage now counts every statement (`2d3b10c`); S1 is
-  fixed: nothing lifts the incarnation fence (D12, D13).
+  fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
+  at 100% (2d).
 
 ## Decisions
 
@@ -299,6 +300,11 @@ coverage, each uncovered function given a test or deleted. At v0.17.0 it was
 at 88.1%. `Cluster.DialOptions` and `Cluster.Conn` had no caller in the root
 package, but inspect's and grpcprocctl's tests dial a cluster's node through
 them, so they stay and get tests of their own.
+
+Done 2026-12-03: every statement of `proctest` runs, counting its own tests
+and the package's, and CI fails on one that does not. Its tests found that
+`NewWith` left the nodes started before one that failed running; it now
+registers its cleanup before the first start.
 
 ### 2e. Suspects
 

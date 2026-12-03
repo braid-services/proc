@@ -2,13 +2,21 @@ package proctest_test
 
 import (
 	"context"
+	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc"
@@ -84,6 +92,217 @@ type failTB struct {
 func (f *failTB) Helper()               {}
 func (f *failTB) Fatal(...any)          { f.failed.Store(true); runtime.Goexit() }
 func (f *failTB) Fatalf(string, ...any) { f.failed.Store(true); runtime.Goexit() }
+
+// fails runs fn on a goroutine of its own, which a Fatal ends, and reports
+// whether fn called Fatal.
+func (f *failTB) fails(fn func()) bool {
+	f.failed.Store(false)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	<-done
+	return f.failed.Swap(false)
+}
+
+// Asking for a node that is not running, stopping or killing one, or
+// restarting one that is, fails the test and changes nothing; so does a Conn
+// to a name that is no gRPC target.
+func TestMisuseFailsTheTest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ft := &failTB{TB: t}
+		c := proctest.NewWith(ft, nil, "a", "b")
+		a := c.Node("a")
+		c.Stop("b")
+		for _, tc := range []struct {
+			name string
+			call func()
+		}{
+			{"Node of a stopped node", func() { c.Node("b") }},
+			{"Node of an unknown node", func() { c.Node("x") }},
+			{"Stop of a stopped node", func() { c.Stop("b") }},
+			{"Stop of an unknown node", func() { c.Stop("x") }},
+			{"Kill of a stopped node", func() { c.Kill("b") }},
+			{"Kill of an unknown node", func() { c.Kill("x") }},
+			{"Restart of a running node", func() { c.Restart("a") }},
+			{"Conn to no gRPC target", func() { c.Conn("%") }},
+		} {
+			if !ft.fails(tc.call) {
+				t.Errorf("%s: the test did not fail", tc.name)
+			}
+		}
+		if c.Node("a") != a {
+			t.Fatal("a is another node")
+		}
+		if b := c.Restart("b"); c.Node("b") != b {
+			t.Fatal("b did not restart")
+		}
+	})
+}
+
+// stopped reports whether n is stopped: it spawns nothing.
+func stopped(n *proc.Node) bool {
+	_, err := n.Spawn(func(*proc.Process[proto.Message]) error { return nil })
+	return errors.Is(err, proc.ErrNodeStopped)
+}
+
+// A node NewNode refuses fails the test, and those started before it are
+// stopped when the test ends, as always.
+func TestNewNodeRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ft := &failTB{TB: t}
+		var started []*proc.Node
+		// Registered before NewWith's, so it runs after the nodes stop.
+		t.Cleanup(func() {
+			if len(started) != 1 || !stopped(started[0]) {
+				t.Errorf("%d nodes started; the first stopped: %v", len(started), len(started) > 0 && stopped(started[0]))
+			}
+		})
+		refused := ft.fails(func() {
+			proctest.NewWith(ft, []proctest.Option{
+				proctest.WithConfig(func(name string, cfg *proc.Config) {
+					if name == "b" {
+						cfg.Admit = nil
+					}
+				}),
+				proctest.WithServices(func(n *proc.Node, _ *grpc.Server) { started = append(started, n) }),
+			}, "a", "b")
+		})
+		if !refused {
+			t.Fatal("a Config NewNode refuses did not fail the test")
+		}
+	})
+}
+
+// refusing is a Registrar that cannot publish a node.
+type refusing struct{}
+
+func (refusing) Register(context.Context, proc.Member) (func(context.Context) error, error) {
+	return nil, errors.New("registry out of reach")
+}
+
+// A node whose Start fails fails the test, and is stopped with its server:
+// nothing of it runs on, and the name is free for a Restart.
+func TestStartFailed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ft := &failTB{TB: t}
+		var refuse bool
+		var ( // the node and server of the last start
+			last    *proc.Node
+			lastSrv *grpc.Server
+		)
+		c := proctest.NewWith(ft, []proctest.Option{
+			proctest.WithConfig(func(_ string, cfg *proc.Config) {
+				if refuse {
+					cfg.Registrar = refusing{}
+				}
+			}),
+			proctest.WithServices(func(n *proc.Node, s *grpc.Server) { last, lastSrv = n, s }),
+		}, "a")
+		first := c.Node("a")
+		c.Stop("a")
+		refuse = true
+		if !ft.fails(func() { c.Restart("a") }) {
+			t.Fatal("a Restart whose Start failed did not fail the test")
+		}
+		failed := last
+		if failed == first {
+			t.Fatal("the Restart made no node")
+		}
+		if !stopped(failed) {
+			t.Fatal("the node that failed to start was not stopped")
+		}
+		// A server still running would serve this listener, not refuse it.
+		if err := lastSrv.Serve(bufconn.Listen(1 << 10)); !errors.Is(err, grpc.ErrServerStopped) {
+			t.Fatalf("the server of the node that failed to start: %v", err)
+		}
+		refuse = false
+		if n := c.Restart("a"); n == failed || c.Node("a") != n {
+			t.Fatal("a did not restart")
+		}
+	})
+}
+
+// healthy registers a health service on every node's server.
+var healthy = proctest.WithServices(func(_ *proc.Node, s *grpc.Server) {
+	grpc_health_v1.RegisterHealthServer(s, health.NewServer())
+})
+
+// check asks the server cc reaches for its health.
+func check(ctx context.Context, cc *grpc.ClientConn, opts ...grpc.CallOption) error {
+	_, err := grpc_health_v1.NewHealthClient(cc).Check(ctx, &grpc_health_v1.HealthCheckRequest{}, opts...)
+	return err
+}
+
+// Conn reaches a node's other services from outside the cluster, across a
+// partition, and follows the node across Restart: one connection per node,
+// closed when the test ends.
+func TestConn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{healthy}, "a", "b")
+		c.Partition("a", "b")
+		cc := c.Conn("a")
+		if err := check(t.Context(), cc); err != nil {
+			t.Fatalf("across a partition: %v", err)
+		}
+		if c.Conn("a") != cc {
+			t.Fatal("a second Conn to a is another connection")
+		}
+		c.Stop("a")
+		if err := check(t.Context(), cc); status.Code(err) != codes.Unavailable {
+			t.Fatalf("with a stopped: %v", err)
+		}
+		c.Restart("a")
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if err := check(ctx, cc, grpc.WaitForReady(true)); err != nil {
+			t.Fatalf("after Restart: %v", err)
+		}
+	})
+}
+
+// A killed node dials no one, as a crashed node sends nothing: a dial it
+// makes after Kill is refused, its peer running and reachable.
+func TestKilledNodeDialsNoOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{healthy}, "a", "b")
+		a := c.Node("a")
+		c.Kill("a")
+		cc, err := a.Dial(t.Context(), "b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = cc.Close() }()
+		if err := check(t.Context(), cc); status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "proctest: a was killed") {
+			t.Fatalf("a dial of the killed node: %v", err)
+		}
+		if err := check(t.Context(), c.Conn("b")); err != nil {
+			t.Fatalf("b from outside: %v", err)
+		}
+	})
+}
+
+// DialOptions, with the address the Resolver gives, reach a node's server
+// from a connection made outside any node, across a partition.
+func TestDialOptions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{healthy}, "a", "b")
+		c.Partition("a", "b")
+		addr, err := c.Resolver().Resolve(t.Context(), "b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cc, err := grpc.NewClient(addr, c.DialOptions()...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = cc.Close() }()
+		if err := check(t.Context(), cc); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
 
 // Two Restarts of one node at once: one starts it, the other fails, and no
 // node is left running that the cluster does not know of.

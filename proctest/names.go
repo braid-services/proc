@@ -42,7 +42,6 @@ type claim struct {
 	keep   bool
 	notify func(proc.ClaimEvent)
 	rev    int64 // guarded by s.mu
-	over   bool  // guarded by s.mu
 }
 
 func (c *claim) Revision() int64 {
@@ -55,7 +54,6 @@ func (c *claim) Release(context.Context) error {
 	s := c.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c.over = true
 	delete(s.pending, c)
 	if s.held[c.name] == c {
 		s.free(c.name)
@@ -109,8 +107,6 @@ func (s *Names) cutOff(node string) {
 			lost = append(lost, c)
 			if c.keep {
 				s.pending[c] = struct{}{}
-			} else {
-				c.over = true
 			}
 		}
 	}
@@ -137,7 +133,6 @@ func (s *Names) restore(node string) {
 		}
 		delete(s.pending, c)
 		if s.held[c.name] != nil {
-			c.over = true
 			told = append(told, outcome{c, proc.ClaimEvent{Kind: proc.ClaimConflict}})
 			continue
 		}
@@ -159,7 +154,6 @@ func (s *Names) drop(node string) {
 	defer s.mu.Unlock()
 	for name, c := range s.held {
 		if c.holder.Node == node {
-			c.over = true
 			s.free(name)
 		}
 	}
