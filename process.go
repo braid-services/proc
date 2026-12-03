@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"runtime/debug"
 	"runtime/pprof"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -96,7 +95,6 @@ type proc struct {
 	awaiting map[Ref]*awaited      // watches my calls asked for, until they are answered
 	open     map[openCall]answerTo // calls queued or taken, not yet answered
 	timers   map[*Timer]struct{}   // SendAfter timers not yet fired
-	claims   map[*Claim]struct{}   // global names held, released when it exits
 }
 
 type openCall struct {
@@ -545,7 +543,6 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	}
 	n.procs[id] = p
 	n.wg.Add(1)
-	n.releases.Add(1) // let go of by terminate, once its releases have joined
 	n.mu.Unlock()
 	n.spawned.Add(1)
 	// It runs once the hooks have heard of it, even if one panics: it is
@@ -1194,15 +1191,12 @@ func typeString[M proto.Message]() string {
 func (p *proc) info() ProcessInfo {
 	p.mu.Lock()
 	monitors, links, watchers := len(p.monitors), len(p.links), len(p.watchers)
-	globals := p.claimNames()
 	p.mu.Unlock()
-	slices.Sort(globals)
 	info := ProcessInfo{
 		PID:           p.pid,
 		Name:          p.name,
 		Label:         p.label,
 		Type:          p.typ,
-		Globals:       globals,
 		Parent:        p.parent,
 		State:         ProcessState(p.state.Load()),
 		StartedAt:     p.started,
@@ -1370,7 +1364,6 @@ func (p *proc) exitReason(err error) string {
 }
 
 func (p *proc) terminate(reason string) {
-	defer p.n.releases.Done()
 	var err error
 	if reason != ReasonNormal {
 		err = errors.New(reason)
@@ -1379,20 +1372,13 @@ func (p *proc) terminate(reason string) {
 	p.setState(StateExiting)
 	p.mu.Lock()
 	p.exited = true
-	watchers, monitors, links, open, timers, claims := p.watchers, p.monitors, p.links, p.open, p.timers, p.claims
-	p.watchers, p.monitors, p.links, p.awaiting, p.open, p.timers, p.claims = nil, nil, nil, nil, nil, nil, nil
+	watchers, monitors, links, open, timers := p.watchers, p.monitors, p.links, p.open, p.timers
+	p.watchers, p.monitors, p.links, p.awaiting, p.open, p.timers = nil, nil, nil, nil, nil, nil
 	p.mu.Unlock()
 	for tm := range timers {
 		tm.t.Stop()
 	}
 	p.cancel(nil)
-	// Its global names go before its watchers hear of the exit, though in
-	// the background: a store out of reach must not hold up its Downs.
-	for c := range claims {
-		if c.end() {
-			p.n.release(c.nc)
-		}
-	}
 
 	n := p.n
 	n.mu.Lock()

@@ -252,9 +252,9 @@ most easily broken:
   nothing forgets `newest` (I08, I09).
 - A goroutine the package starts is `unlabelled`, unless it is a process or
   a `SendAfter` timer sending for one (I24). A goroutine that `Stop` counts
-  (a process, a dial, a release of a global name) joins its WaitGroup only
-  before `Stop` waits on it or while it counts above zero (I28); a link's
-  goroutines are not counted, and end with their stream (I25).
+  in a WaitGroup (a process, a dial) joins it only before `Stop` waits on it
+  or while it counts above zero (I28); a link's goroutines are not counted,
+  and end with their stream (I25).
 
 ## Testing strategy
 

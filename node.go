@@ -126,9 +126,8 @@ type Config struct {
 	Resolver Resolver
 	// Registrar, if set, publishes the node on Start and withdraws it on Stop.
 	Registrar Registrar
-	// Names, if set, is the store of the installation's global names, which
-	// Global targets resolve through and Process.Claim claims in. Start
-	// watches it before the Registrar; braid.services/etcd keeps it in etcd.
+	// Names, if set, looks up the installation's global names, which Global
+	// targets resolve through.
 	Names Names
 	// Metadata describes this start of the node to the cluster: the
 	// application's version, its zone, whatever placement or a rolling
@@ -231,10 +230,9 @@ type Node struct {
 
 	linkBound bound // Config.MaxQueued and MaxQueuedBytes, for messages and calls
 
-	ctx      context.Context // parent of every process; cancelled first by Stop
-	cancel   context.CancelFunc
-	dialWG   sync.WaitGroup // finishDial goroutines; Stop waits for them
-	releases sync.WaitGroup // each process until its terminate returns, and the releases of its global names (see release); Stop waits for them last
+	ctx    context.Context // parent of every process; cancelled first by Stop
+	cancel context.CancelFunc
+	dialWG sync.WaitGroup // finishDial goroutines; Stop waits for them
 
 	nextID   atomic.Uint64
 	nextRef  atomic.Uint64
@@ -489,16 +487,6 @@ func (n *Node) Start(ctx context.Context) error {
 	} else {
 		close(watched)
 	}
-	if names := n.cfg.Names; names != nil {
-		stop := context.AfterFunc(ctx, unlabelled(unwatch)) // ctx bounds the Watch call too
-		err := names.Watch(watching)
-		if !stop() && err == nil {
-			err = context.Cause(ctx)
-		}
-		if err != nil {
-			return failed(fmt.Errorf("proc: names: %w", err))
-		}
-	}
 	if r := n.cfg.Registrar; r != nil {
 		withdraw, err := r.Register(ctx, Member{Name: n.id.Name, Incarnation: n.id.Incarnation, Addr: n.cfg.Advertise, Metadata: maps.Clone(n.cfg.Metadata)})
 		if err != nil {
@@ -654,12 +642,9 @@ func (n *Node) memberEvent(ev MemberEvent) {
 // processes receive Down{shutdown} while the links are still up: every
 // outbound link flushes, and is waited on until its peer ends it, or ctx is
 // done. A dial in flight completes within Config.DialTimeout and its link is
-// discarded; Stop waits for it too, until ctx is done. Then it waits, until
-// ctx is done, for the release of the global names its processes held; a
-// process that outlives Stop releases its names once it exits, and a claim
-// completed after its process exited is released before Claim returns. If
-// ctx cuts any of these waits short, Stop returns its error. The Registrar's
-// withdraw comes last, and gets a second of its own if ctx is done by then.
+// discarded; Stop waits for it too, until ctx is done. If ctx cuts any of
+// these waits short, Stop returns its error. The Registrar's withdraw comes
+// last, and gets a second of its own if ctx is done by then.
 func (n *Node) Stop(ctx context.Context) error {
 	n.mu.Lock()
 	if n.stopping {
@@ -742,9 +727,6 @@ func (n *Node) Stop(ctx context.Context) error {
 	// that installed its link may still be announcing it, so every dial is
 	// waited for, not only those under way.
 	wait(returned(n.dialWG.Wait))
-	// Global names its processes held are given up before the node is
-	// withdrawn, which, with etcd, would drop them all at once anyway.
-	wait(returned(n.releases.Wait))
 	var err error
 	if cut {
 		err = fmt.Errorf("proc: stop: %w", ctx.Err())

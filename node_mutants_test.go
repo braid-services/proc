@@ -190,25 +190,14 @@ func TestACallFromTheNodeAsksForNoWatch(t *testing.T) {
 	})
 }
 
-// lookupNames is a Names store that only looks names up, in held.
-type lookupNames struct {
-	proc.Names
-	held map[string]proc.PID
-}
-
-func (l *lookupNames) Lookup(name string) (proc.PID, bool) {
-	pid, ok := l.held[name]
-	return pid, ok
-}
-
 // Wait finds a process of this node by its global name, and a target with no
 // node is no process of this one.
 func TestWaitForAGlobalName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		names := &lookupNames{}
+		names := &globals{}
 		n := lone(t, proc.Config{Names: names})
 		e := spawnEcho(t, n)
-		names.held = map[string]proc.PID{"svc": e.PID()}
+		names.set("svc", e.PID())
 		reason := make(chan string, 1)
 		go func() {
 			r, err := n.Wait(t.Context(), proc.Global{Name: "svc"})

@@ -156,34 +156,6 @@ func unlabelledWhere(t *testing.T, frame string) {
 	}
 }
 
-// The release of a name, which the process that held it starts as it exits,
-// carries none of its labels.
-func TestProfileLabelsOfARelease(t *testing.T) {
-	f := newFakeNames()
-	releasing, release := make(chan struct{}), make(chan struct{})
-	f.setRelease(func(context.Context) error {
-		close(releasing)
-		<-release
-		return nil
-	})
-	n := fakeNode(t, f)
-	if err := n.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		close(release)
-		_ = n.Stop(context.Background())
-	})
-	if _, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
-		_, err := p.Claim(p.Context(), "held")
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	<-releasing
-	unlabelledWhere(t, "proc_test.fakeClaim.Release")
-}
-
 // sendHeld holds the sends of a Ping numbered 42 until release is closed.
 type sendHeld struct {
 	proc.NopHooks

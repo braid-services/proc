@@ -1,10 +1,8 @@
 package proc_test
 
 import (
-	"context"
 	"errors"
 	"maps"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -13,34 +11,13 @@ import (
 	"braid.services/proc/proctest"
 )
 
-// heldBy is a Names store in which one process, once set, holds every name.
-type heldBy struct{ atomic.Pointer[proc.PID] }
-
-func (*heldBy) Watch(context.Context) error { return nil }
-
-func (h *heldBy) Lookup(string) (proc.PID, bool) {
-	if pid := h.Load(); pid != nil {
-		return *pid, true
-	}
-	return proc.PID{}, false
-}
-
-func (h *heldBy) Resolve(_ context.Context, name string) (proc.PID, bool, error) {
-	pid, ok := h.Lookup(name)
-	return pid, ok, nil
-}
-
-func (*heldBy) Claim(context.Context, string, proc.PID, proc.ClaimOptions, func(proc.ClaimEvent)) (proc.NameClaim, error) {
-	return nil, errors.New("heldBy claims nothing")
-}
-
 // A CallMonitor of a global name whose holder places no monitor is Down at
 // once, with noproc, on the holder's node.
 func TestCallMonitorOfAGlobalIsDownOnItsHoldersNode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		names := &heldBy{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(_ string, cfg *proc.Config) { cfg.Names = names })}, "a", "b")
-		names.Store(new(spawnEcho(t, c.Node("b")).PID()))
+		names := &globals{}
+		c := proctest.NewWith(t, withGlobals(names), "a", "b")
+		names.set("ledger", spawnEcho(t, c.Node("b")).PID())
 		w, got := watcher(t, c.Node("a"))
 		g := proc.AddrOf[*testpb.Ping](proc.Global{Name: "ledger"})
 		r, ref, err := g.CallMonitor[*testpb.Pong](ctx(t), w, &testpb.Ping{N: 1})

@@ -106,10 +106,8 @@ const (
 	ReasonKilled       = "killed"
 	ReasonGoexit       = "goexit" // the process's function called runtime.Goexit
 	ReasonType         = "type"
-	ReasonDenied       = "denied"        // a dead letter a peer's Policy refused
-	ReasonMailboxFull  = "mailbox full"  // a dead letter a full mailbox refused (see WithMailboxLimit)
-	ReasonNameLost     = "name lost"     // a global name's claim was lost (see Process.Claim)
-	ReasonNameConflict = "name conflict" // a KeepOnLoss claim found its name taken (see KeepOnLoss)
+	ReasonDenied       = "denied"       // a dead letter a peer's Policy refused
+	ReasonMailboxFull  = "mailbox full" // a dead letter a full mailbox refused (see WithMailboxLimit)
 )
 
 var (
