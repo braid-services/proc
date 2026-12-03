@@ -2,14 +2,12 @@ package proc_test
 
 import (
 	"context"
-	"log/slog"
 	"maps"
 	"regexp"
 	"runtime/pprof"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
@@ -153,69 +151,5 @@ func unlabelledWhere(t *testing.T, frame string) {
 	}
 	if !found {
 		t.Fatalf("no goroutine in %s", frame)
-	}
-}
-
-// sendHeld holds the sends of a Ping numbered 42 until release is closed.
-type sendHeld struct {
-	proc.NopHooks
-	sending, release chan struct{}
-}
-
-func (h *sendHeld) OnSend(s proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
-	if ping, ok := s.Body.(*testpb.Ping); ok && ping.N == 42 {
-		close(h.sending)
-		<-h.release
-	}
-	return md, nil
-}
-
-// A SendAfter timer, which fires on a goroutine of the runtime's, sends under
-// its process's labels.
-func TestProfileLabelsOfATimer(t *testing.T) {
-	h := &sendHeld{sending: make(chan struct{}), release: make(chan struct{})}
-	n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Hooks: h, Logger: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := n.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		close(h.release)
-		_ = n.Stop(context.Background())
-	})
-	sink, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
-		_, err := p.Receive()
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	timer, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
-		p.SendAfter(time.Millisecond, sink, &testpb.Ping{N: 42})
-		_, err := p.Receive()
-		return err
-	}, proc.WithLabel("timer"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-h.sending
-	found := false
-	all := goroutines(t)
-	for _, r := range all {
-		if strings.Contains(r.stack, "(*sendHeld).OnSend") {
-			found = true
-			if !strings.Contains(r.labels, `"`+proc.ProfilePID+`":"`+timer.PID().String()+`"`) {
-				t.Errorf("the timer's send has labels %s", r.labels)
-			}
-		}
-	}
-	if !found {
-		var stacks []string
-		for _, r := range all {
-			stacks = append(stacks, r.stack)
-		}
-		t.Fatalf("no goroutine in the timer's send, of:\n%s", strings.Join(stacks, "\n\n"))
 	}
 }

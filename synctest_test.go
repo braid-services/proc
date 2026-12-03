@@ -29,18 +29,12 @@ func TestNodeInSynctestBubble(t *testing.T) {
 		}
 
 		start := time.Now()
-		fired := make(chan time.Duration, 1)
 		timedOut := make(chan time.Duration, 1)
 		_, _ = n.Spawn(func(p *proc.Process[proto.Message]) error {
 			if _, err := p.ReceiveTimeout(time.Minute); !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
 			timedOut <- time.Since(start)
-			p.SendAfter(time.Hour, p.Addr(), proto.Message(&testpb.Ping{}))
-			if _, err := p.Receive(); err != nil {
-				return err
-			}
-			fired <- time.Since(start)
 			return nil
 		})
 		synctest.Wait()
@@ -51,16 +45,6 @@ func TestNodeInSynctestBubble(t *testing.T) {
 		synctest.Wait()
 		if d := <-timedOut; d != time.Minute {
 			t.Fatalf("ReceiveTimeout after %v", d)
-		}
-		time.Sleep(time.Hour - time.Nanosecond)
-		synctest.Wait()
-		if len(fired) != 0 {
-			t.Fatal("SendAfter fired before its time")
-		}
-		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		if d := <-fired; d != time.Minute+time.Hour {
-			t.Fatalf("SendAfter fired after %v", d)
 		}
 
 		if err := n.Stop(context.Background()); err != nil {

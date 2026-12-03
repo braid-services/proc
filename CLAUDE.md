@@ -250,11 +250,11 @@ most easily broken:
 - A peer is declared down from its inbound link, never from an outbound
   failure (I07); `epochs` is taken, not incremented, on a larger count, and
   nothing forgets `newest` (I08, I09).
-- A goroutine the package starts is `unlabelled`, unless it is a process or
-  a `SendAfter` timer sending for one (I24). A goroutine that `Stop` counts
-  in a WaitGroup (a process, a dial) joins it only before `Stop` waits on it
-  or while it counts above zero (I28); a link's goroutines are not counted,
-  and end with their stream (I25).
+- A goroutine the package starts is `unlabelled`, unless it is a process
+  (I24). A goroutine that `Stop` counts in a WaitGroup (a process, a dial)
+  joins it only before `Stop` waits on it or while it counts above zero
+  (I28); a link's goroutines are not counted, and end with their stream
+  (I25).
 
 ## Testing strategy
 

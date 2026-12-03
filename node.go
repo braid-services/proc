@@ -1309,7 +1309,7 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 // wait for the dial. Sends through an address, the node's SendTo and Exit,
 // and calls pass their caller's ctx; everything else passes
 // context.Background(): replies, monitors, Downs, a process's SendTo and
-// Exit, and timers wait for the dial, which Config.DialTimeout bounds.
+// Exit wait for the dial, which Config.DialTimeout bounds.
 // While dials to node are backed off, route fails at once.
 func (n *Node) route(ctx context.Context, node string, env *procv1.Envelope) error {
 	l, err := n.getOut(ctx, node)

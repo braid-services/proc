@@ -91,7 +91,6 @@ type proc struct {
 	links    map[Ref]monitorTarget // whom I am linked to: one per target
 	awaiting map[Ref]*awaited      // watches my calls asked for, until they are answered
 	open     map[openCall]answerTo // calls queued or taken, not yet answered
-	timers   map[*Timer]struct{}   // SendAfter timers not yet fired
 }
 
 type openCall struct {
@@ -612,59 +611,6 @@ func (p *proc) SendTo(to Target, msg proto.Message) error {
 // Addr.Call does a typed one, and types the reply as R.
 func (p *Process[M]) CallTo[R proto.Message](ctx context.Context, to Target, req proto.Message) (R, error) {
 	return typed[R](p.n.doCall(ctx, p.pid, p.proc, destOf(to), req, p.outgoing(MetadataFrom(ctx)), 0, nil))
-}
-
-// SendAfter sends m to a typed address after d, as this process. The timer
-// belongs to the process: it is cancelled if the process exits first. The
-// message carries the metadata the process holds now, when it is scheduled,
-// not whatever it is handling when the timer fires.
-func (p *Process[M]) SendAfter[N proto.Message](d time.Duration, to Addr[N], m N) *Timer {
-	return p.sendAfter(d, to.dest(), m)
-}
-
-// Timer is a message scheduled with SendAfter.
-type Timer struct {
-	p *proc
-	t *time.Timer
-}
-
-// Stop cancels the send. It reports whether it did: false if the message
-// was already sent, or the process has exited.
-func (t *Timer) Stop() bool {
-	if t.t == nil {
-		return false
-	}
-	t.p.mu.Lock()
-	_, pending := t.p.timers[t]
-	delete(t.p.timers, t)
-	t.p.mu.Unlock()
-	t.t.Stop()
-	return pending
-}
-
-func (p *proc) sendAfter(d time.Duration, to dest, m proto.Message) *Timer {
-	md := p.outgoing(nil)
-	tm := &Timer{p: p}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.exited {
-		return tm
-	}
-	if p.timers == nil {
-		p.timers = map[*Timer]struct{}{}
-	}
-	p.timers[tm] = struct{}{}
-	tm.t = time.AfterFunc(d, func() {
-		pprof.SetGoroutineLabels(p.ctx) // a runtime goroutine, sending for p
-		p.mu.Lock()
-		_, pending := p.timers[tm]
-		delete(p.timers, tm)
-		p.mu.Unlock()
-		if pending {
-			_ = p.n.send(context.Background(), p.pid, p, to, m, md)
-		}
-	})
-	return tm
 }
 
 // Exit asks another process, anywhere, to terminate with reason. A first
@@ -1347,12 +1293,9 @@ func (p *proc) terminate(reason string) {
 	p.setState(StateExiting)
 	p.mu.Lock()
 	p.exited = true
-	watchers, monitors, links, open, timers := p.watchers, p.monitors, p.links, p.open, p.timers
-	p.watchers, p.monitors, p.links, p.awaiting, p.open, p.timers = nil, nil, nil, nil, nil, nil
+	watchers, monitors, links, open := p.watchers, p.monitors, p.links, p.open
+	p.watchers, p.monitors, p.links, p.awaiting, p.open = nil, nil, nil, nil, nil
 	p.mu.Unlock()
-	for tm := range timers {
-		tm.t.Stop()
-	}
 	p.cancel(nil)
 
 	n := p.n
