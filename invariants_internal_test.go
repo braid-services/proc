@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -113,6 +115,54 @@ func TestEachSettleUndoesOneChange(t *testing.T) {
 		defer n.mu.Unlock()
 		if left, ok := n.settling["b"]; ok {
 			t.Fatalf("settling keeps %d for b", left)
+		}
+	})
+}
+
+// lockProbe is a Resolver's error whose Error notes whether the node's lock
+// was held while it ran.
+type lockProbe struct {
+	n     *Node
+	under atomic.Bool
+}
+
+func (e *lockProbe) Error() string {
+	if e.n.mu.TryLock() {
+		e.n.mu.Unlock()
+	} else {
+		e.under.Store(true)
+	}
+	return "no address"
+}
+
+// A send while dials back off fails with the failed dial's error, which it
+// wraps, made with no lock held: its text is the Resolver's code, which may
+// read the node.
+// Guards I23.
+func TestABackedOffSendFormatsNoErrorUnderALock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cause := &lockProbe{}
+		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1,
+			Resolver: ResolverFunc(func(context.Context, string) (string, error) { return "", cause })})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = n.Stop(context.Background()) })
+		cause.n = n
+		for range 2 { // the first dials and fails; the second fails at once
+			if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, cause) {
+				t.Fatalf("got %v", err)
+			}
+			synctest.Wait()
+		}
+		n.mu.Lock()
+		_, backoff := n.backoff["b"]
+		n.mu.Unlock()
+		if !backoff {
+			t.Fatal("dials to b do not back off")
+		}
+		if cause.under.Load() {
+			t.Fatal("the Resolver's error was formatted under the node's lock")
 		}
 	})
 }

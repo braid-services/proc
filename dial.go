@@ -102,7 +102,8 @@ func (n *Node) dialFor(peer string) (*dialOp, error) {
 		if d == nil {
 			next = fmt.Sprintf("next dial in %v", max(time.Until(r.at), time.Millisecond).Round(time.Millisecond))
 		}
-		return nil, &LinkError{Peer: peer, Err: fmt.Errorf("dialing it failed, %s: %w", next, r.err), Unsent: true}
+		// r.why: r.err's Error is the Resolver's or an interceptor's code.
+		return nil, &LinkError{Peer: peer, Err: &dialFailed{text: "dialing it failed, " + next + ": " + r.why, err: r.err}, Unsent: true}
 	}
 	if d == nil {
 		d = &dialOp{done: make(chan struct{})}
@@ -122,6 +123,17 @@ type redial struct {
 	err  error         // why the last dial failed
 	why  string        // err's text, taken outside n.mu
 }
+
+// dialFailed is why a send fails at once while dials to its peer back off:
+// its text, made from the failed dial's error's text taken outside n.mu, and
+// that error, which it wraps.
+type dialFailed struct {
+	text string
+	err  error
+}
+
+func (e *dialFailed) Error() string { return e.text }
+func (e *dialFailed) Unwrap() error { return e.err }
 
 // backedOff returns peer's backoff, or nil. One whose wait ended more than
 // DialBackoff ago is forgotten: nothing has been sent to the peer for that

@@ -464,8 +464,11 @@ exclusively); `pendingMu` and `waitersMu` are leaves.
 
 - **Enforced by:** `spawn`, `terminate`, `took`, `deadLetter`, `linkUp`,
   `linkDown`, `memberChanged` call hooks with no lock held; `supersede` lets
-  go of `n.mu` around `linksLost`
-- **Guards:** TestHooksRunWithNothingLocked
+  go of `n.mu` around `linksLost`; a failed dial's error, the Resolver's or
+  an interceptor's, is formatted outside `n.mu` (`finishDial`), and a send
+  that `dialFor` fails meanwhile is told its text (`dialFailed`)
+- **Guards:** TestHooksRunWithNothingLocked,
+  TestABackedOffSendFormatsNoErrorUnderALock
 - **Broken on purpose:** `OnSpawn` under `n.mu`:
   TestAProcessRunsWhenItsSpawnHookPanics hung. `OnLinkUp` under `n.mu`:
   TestLinkUpPanicSettles hung. `OnDeadLetter` under `n.mu` shared:
@@ -473,6 +476,9 @@ exclusively); `pendingMu` and `waitersMu` are leaves.
   the process's `mu`: nothing failed. `OnExit` under the exiting process's
   `mu`, which `Processes` no longer lists: nothing failed.
   TestHooksRunWithNothingLocked was written, and fails for all five.
+  `dialFor` wrapped the failed dial's error with `%w`, which formats it,
+  under `n.mu`: nothing failed; TestABackedOffSendFormatsNoErrorUnderALock
+  was written.
 
 ## I24 Only a process's goroutine carries pprof labels
 
