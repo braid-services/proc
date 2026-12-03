@@ -116,8 +116,12 @@ func TestAnUndecodableMessageToNoProcessIsATypeDeadLetter(t *testing.T) {
 	n := newTestNode(t, "a", h)
 	n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 99,
 		BodyType: "no.such.Type", Body: []byte{1}})
-	if dead := h.log(); len(dead) != 1 || !strings.HasSuffix(dead[0], " "+ReasonType) {
+	dead := h.log()
+	if len(dead) != 1 {
 		t.Fatalf("dead letters %q", dead)
+	}
+	if f := strings.Fields(dead[0]); f[len(f)-1] != ReasonType {
+		t.Fatalf("dead letter %q, want reason %q", dead[0], ReasonType)
 	}
 }
 

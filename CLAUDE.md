@@ -37,8 +37,9 @@ limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 mailbox and link queue), `admit.go` (`Policy`, `AdmitTLS`), `names.go` (global
 names), `hooks.go`, `info.go` (the inspection types and the snapshots that
 fill them, the pprof label keys). Tests are grouped by behaviour, in files
-named for it (`invariants_test.go` by invariant), with common helpers in
-`helpers_test.go` and `helpers_internal_test.go`. `proctest` runs clusters
+named for it (`invariants_test.go` by invariant), with the helpers most
+tests share in `helpers_test.go` and `helpers_internal_test.go`, and a
+helper of one behaviour beside its tests. `proctest` runs clusters
 over bufconn; `internal/testpb` holds the tests' messages;
 `proto/braid/proc/v1` is the wire.
 
