@@ -119,14 +119,17 @@ func TestEachSettleUndoesOneChange(t *testing.T) {
 	})
 }
 
-// lockProbe is a Resolver's error whose Error notes whether the node's lock
-// was held while it ran.
+// lockProbe is a Resolver's error whose Error, once armed, notes whether
+// the node's lock was held while it ran.
 type lockProbe struct {
-	n     *Node
-	under atomic.Bool
+	n            *Node
+	armed, under atomic.Bool
 }
 
 func (e *lockProbe) Error() string {
+	if !e.armed.Load() {
+		return "no address"
+	}
 	if e.n.mu.TryLock() {
 		e.n.mu.Unlock()
 	} else {
@@ -149,7 +152,10 @@ func TestABackedOffSendFormatsNoErrorUnderALock(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = n.Stop(context.Background()) })
 		cause.n = n
-		for range 2 { // the first dials and fails; the second fails at once
+		for i := range 2 { // the first dials and fails; the second fails at once
+			// Armed only once the node is quiet: during the first, the
+			// sender may still hold n.mu as the dial formats the error.
+			cause.armed.Store(i == 1)
 			if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, cause) {
 				t.Fatalf("got %v", err)
 			}
