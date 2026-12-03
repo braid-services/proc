@@ -37,8 +37,8 @@ func AdmitTLS(pol Policy) func(ctx context.Context, peer NodeID) (Policy, error)
 		if !ok {
 			return nil, errNoCertificate
 		}
-		info, ok := p.AuthInfo.(credentials.TLSInfo)
-		if !ok || len(info.State.VerifiedChains) == 0 {
+		info, _ := p.AuthInfo.(credentials.TLSInfo) // not TLS: the zero TLSInfo, with no chains
+		if len(info.State.VerifiedChains) == 0 || len(info.State.VerifiedChains[0]) == 0 {
 			return nil, errNoCertificate
 		}
 		cert, ip := info.State.VerifiedChains[0][0], net.ParseIP(id.Name)
