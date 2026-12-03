@@ -533,7 +533,7 @@ sequenceDiagram
     participant A as node a
     participant B as node b
     A->>B: open Link (braid-node, braid-incarnation, braid-version, braid-session)
-    Note over B: version, name, count; Admit refuses or gives the Policy; an older incarnation of a is refused
+    Note over B: checks version, name and count, Admit refuses or gives the Policy, and an older incarnation of a is refused
     B-->>A: Hello (node, incarnation, version, sessions ended)
     Note over A: version, node, count: which session this link belongs to
     Note over B: the link goes in once no change to a's links is under way (settling)
@@ -558,7 +558,7 @@ sequenceDiagram
     P->>A: Call(ctx, q, req)
     Note over A: encode and check the size, dial b if there is no link, then record pending[ref]
     A->>B: CALL ref, timeout_nanos = time left, metadata
-    Note over B: the link's Policy judges by q's name; the body is decoded and checked against M
+    Note over B: the link's Policy judges by q's name, then the body is decoded and checked against M
     B->>Q: queued: Msg with Body, Deadline and Metadata
     Q->>B: Reply(resp, err), now or later
     B->>A: REPLY ref: OK or ERROR, or NOPROC, TYPE, MAILBOX_FULL answered by the node
@@ -585,7 +585,7 @@ sequenceDiagram
     participant B as node b
     Note over B: b crashes, or the network between them breaks
     A--xB: a's stream to b fails
-    Note over A: outLost: the outbound link is dropped; the next send dials again
+    Note over A: outLost: the outbound link is dropped, and the next send dials again
     B--xA: the stream b opened to a ends, after everything it carried
     Note over A: inLost: b is declared down, the session with it ends
     Note over A: monitors across the links fire Down(noconnection), links exit their processes, calls fail with ErrNoConnection, OnLinkDown(b)
@@ -1050,10 +1050,10 @@ sequenceDiagram
     participant A as node a
     Note over E: b's lease expires: b stopped keeping it alive
     E-->>A: b, incarnation 7, down
-    Note over A: a's links with b#7 are dropped: monitors fire Down(noconnection), calls fail "left the cluster"
-    Note over A: b#7 stays the newest a has seen: older incarnations stay refused
+    Note over A: a's links with b, incarnation 7, are dropped: monitors fire Down(noconnection), calls fail "left the cluster"
+    Note over A: incarnation 7 stays the newest of b that a has seen — older incarnations stay refused
     E-->>A: b, incarnation 8, up
-    Note over A: the backoff from b ends; links with an older incarnation would go, "restarted as incarnation 8"; b's count starts from 0
+    Note over A: the backoff from b ends, links with an older incarnation would go ("restarted as incarnation 8"), and b's count starts from 0
 ```
 
 A `down` for the newest incarnation of the peer this node has seen, or for
