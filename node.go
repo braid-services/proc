@@ -617,7 +617,7 @@ func (n *Node) memberEvent(ev MemberEvent) {
 	switch newest := n.newest[peer.Name]; {
 	case !ev.Up:
 		// The links with a peer are with its newest incarnation.
-		if newest != 0 && (peer.Incarnation == newest || peer.Incarnation == 0) {
+		if peer.Incarnation == newest || peer.Incarnation == 0 {
 			cause = errors.New("left the cluster")
 		}
 	case peer.Incarnation == 0: // up, as whichever incarnation it is
@@ -669,28 +669,30 @@ func (n *Node) Stop(ctx context.Context) error {
 	n.stopping = true
 	n.mu.Unlock()
 
-	n.cancel()
-	done := make(chan struct{})
-	go unlabelled(func() { n.wg.Wait(); close(done) })()
-	var err error
-	select {
-	case <-done:
-	case <-ctx.Done():
-		err = fmt.Errorf("proc: stop: %w", ctx.Err())
+	cut := false // ctx cut a wait short
+	// wait waits for done, unless ctx cuts it short.
+	wait := func(done <-chan struct{}) {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			cut = true
+		}
 	}
+	// returned is closed once fn, run on a goroutine of its own, returns.
+	returned := func(fn func()) <-chan struct{} {
+		done := make(chan struct{})
+		go unlabelled(func() { fn(); close(done) })()
+		return done
+	}
+	n.cancel()
+	wait(returned(n.wg.Wait))
 	// The Membership closes its channel once its ctx is done: no member
 	// hook or event comes once Stop has returned.
 	n.mu.Lock()
 	watched := n.watched
 	n.mu.Unlock()
 	if watched != nil {
-		select {
-		case <-watched:
-		case <-ctx.Done():
-			if err == nil {
-				err = fmt.Errorf("proc: stop: %w", ctx.Err())
-			}
-		}
+		wait(watched)
 	}
 
 	n.mu.Lock()
@@ -704,36 +706,21 @@ func (n *Node) Stop(ctx context.Context) error {
 	for _, l := range outs {
 		l.shutdown()
 	}
-	flushed := true
 	for _, l := range outs {
-		if l.finish(ctx) {
-			flushed = false
-		}
-	}
-	if !flushed && err == nil {
-		err = fmt.Errorf("proc: stop: %w", ctx.Err())
+		cut = l.finish(ctx) || cut
 	}
 	for _, l := range ins {
 		l.close()
 	}
 	// A link that came up before the node stopped may still be announced
 	// (OnLinkUp): no hook runs once Stop has returned.
-	announced := make(chan struct{})
-	go unlabelled(func() {
+	wait(returned(func() {
 		n.mu.Lock()
 		for len(n.announcing) > 0 {
 			n.settled.Wait()
 		}
 		n.mu.Unlock()
-		close(announced)
-	})()
-	select {
-	case <-announced:
-	case <-ctx.Done():
-		if err == nil {
-			err = fmt.Errorf("proc: stop: %w", ctx.Err())
-		}
-	}
+	}))
 	// Calls still waiting on a peer will get no answer, and nothing declares
 	// the peers down any more: fail them. They may have been handled.
 	n.pendingMu.Lock()
@@ -754,25 +741,13 @@ func (n *Node) Stop(ctx context.Context) error {
 	// finishDial discards its link: wait for it to let go of the node. One
 	// that installed its link may still be announcing it, so every dial is
 	// waited for, not only those under way.
-	dialed := make(chan struct{})
-	go unlabelled(func() { n.dialWG.Wait(); close(dialed) })()
-	select {
-	case <-dialed:
-	case <-ctx.Done():
-		if err == nil {
-			err = fmt.Errorf("proc: stop: %w", ctx.Err())
-		}
-	}
+	wait(returned(n.dialWG.Wait))
 	// Global names its processes held are given up before the node is
 	// withdrawn, which, with etcd, would drop them all at once anyway.
-	released := make(chan struct{})
-	go unlabelled(func() { n.releases.Wait(); close(released) })()
-	select {
-	case <-released:
-	case <-ctx.Done():
-		if err == nil {
-			err = fmt.Errorf("proc: stop: %w", ctx.Err())
-		}
+	wait(returned(n.releases.Wait))
+	var err error
+	if cut {
+		err = fmt.Errorf("proc: stop: %w", ctx.Err())
 	}
 	n.mu.Lock()
 	withdraw := n.withdraw
@@ -952,7 +927,7 @@ func (n *Node) Disconnect(peer string) bool {
 func (n *Node) Peers() []string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	seen := make(map[string]struct{}, len(n.out)+len(n.in))
+	seen := make(map[string]struct{}, len(n.out)+len(n.in)) //nomutant:arithmetic-base a size hint: a negative one makes an empty map
 	for p := range n.out {
 		seen[p] = struct{}{}
 	}
@@ -1247,7 +1222,7 @@ func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, s
 			if errors.Is(failed, ErrTooLarge) {
 				errText = ErrTooLarge.Error() // what the caller's errors.Is matches
 			}
-			env, _ = n.replyEnv(from, to, ref, nil, status, errText)
+			env, _ = n.replyEnv(from, to, ref, nil, status, errText) // with no body it fits: its reason is cut to maxText
 		}
 	}
 	if status != procv1.Status_STATUS_OK {
@@ -1267,14 +1242,11 @@ func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, s
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }
 
-// replyEnv is the envelope of a reply to a caller of a peer, and why it
-// cannot be sent as it is, if it cannot.
+// replyEnv is the envelope of a reply to a caller of a peer, with no body if
+// body is nil, and why it cannot be sent as it is, if it cannot.
 func (n *Node) replyEnv(from, to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*procv1.Envelope, error) {
 	env := wire(procv1.Kind_KIND_REPLY, from, to, "")
 	env.Ref, env.Status, env.Reason = ref, status, wireText(errText)
-	if body == nil {
-		return env, nil // its reason is cut to maxText, well within any MaxMessageSize
-	}
 	return env, n.encode(env, body)
 }
 
@@ -1684,7 +1656,7 @@ func wireName(name string) string {
 // UTF-8, and at most about maxText bytes, so that no answer outgrows a frame
 // for it.
 func wireText(s string) string {
-	if len(s) > maxText {
+	if len(s) > maxText { //nomutant:conditionals-boundary s[:maxText] of a string maxText long is the string
 		s = s[:maxText]
 	}
 	return strings.ToValidUTF8(s, "\uFFFD")
