@@ -2,24 +2,55 @@ package proc
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/proto"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// newTestNode is node name of incarnation 1, stopped when the test ends.
-func newTestNode(t *testing.T, name string) *Node {
+// newTestNode is node name of incarnation 1, with hooks if any, stopped when
+// the test ends.
+func newTestNode(t *testing.T, name string, hooks ...Hooks) *Node {
 	t.Helper()
-	n, err := NewNode(Config{Admit: AdmitAll, Name: name, Resolver: StaticResolver{}, Incarnation: 1})
+	n, err := NewNode(Config{Admit: AdmitAll, Name: name, Resolver: StaticResolver{}, Incarnation: 1, Hooks: JoinHooks(hooks...)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = n.Stop(context.Background()) })
 	return n
+}
+
+// hookLog is a Hooks that writes down the link events and dead letters it
+// hears, in order.
+type hookLog struct {
+	NopHooks
+	mu    sync.Mutex
+	lines []string
+}
+
+func (h *hookLog) add(line string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lines = append(h.lines, line)
+}
+
+// log is what h heard so far.
+func (h *hookLog) log() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.lines)
+}
+
+func (h *hookLog) OnLinkUp(peer NodeID)            { h.add("link-up " + peer.String()) }
+func (h *hookLog) OnLinkDown(peer NodeID, _ error) { h.add("link-down " + peer.String()) }
+func (h *hookLog) OnDeadLetter(from, to PID, body proto.Message, reason string) {
+	h.add(fmt.Sprintf("dead-letter %v %v %s %s", from, to, typeName(body), reason))
 }
 
 // testConn is a client connection that is never dialed, for links built by

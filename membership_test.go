@@ -521,12 +521,12 @@ func memberText(what string, m proc.Member) string {
 	return fmt.Sprintf("%s %s#%d%v", what, m.Name, m.Incarnation, m.Metadata)
 }
 
-// Hooks and events announce each change to Members once the node has
+// The member hooks announce each change to Members once the node has
 // applied it: a member listed, a newer incarnation of one, one unlisted as
 // Members had it, this node among them. An event that changes nothing, an
 // older incarnation reported up say, announces nothing.
 // Guards I32.
-func TestMemberHooksAndEvents(t *testing.T) {
+func TestMemberHooks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &memberHooks{}
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
@@ -535,7 +535,6 @@ func TestMemberHooksAndEvents(t *testing.T) {
 			proctest.WithConfig(func(_ string, cfg *proc.Config) { cfg.Membership = m }),
 		}, "a")
 		a := c.Node("a")
-		events := a.Subscribe(t.Context(), 64)
 		up := func(name string, inc uint64, version string) {
 			m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: name, Incarnation: inc, Metadata: map[string]string{"version": version}}}
 		}
@@ -570,12 +569,6 @@ func TestMemberHooksAndEvents(t *testing.T) {
 		h.mu.Unlock()
 		if got != strings.Join(want, "\n") {
 			t.Fatalf("hooks:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
-		}
-		for _, w := range want {
-			ev := nextEvent(t, events, proc.EventMemberUp, proc.EventMemberDown)
-			if got := memberText(strings.TrimPrefix(ev.Kind.String(), "member-"), ev.Member); got != w {
-				t.Fatalf("event %q, want %q", got, w)
-			}
 		}
 	})
 }

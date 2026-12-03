@@ -21,7 +21,8 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var buf bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log)}, "a")
+		r := &recorder{}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log), recordOn("a", r)}, "a")
 		a := c.Node("a")
 		ready := make(chan *proc.Process[*testpb.Ping], 1)
 		addr, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
@@ -71,13 +72,13 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 		if m, err := a.Inspect(ctx(t), addr.PID()); err != nil || m != nil {
 			t.Fatalf("%v %v", m, err)
 		}
-		// The exit event is published once the process is gone and its name free.
-		events := a.Subscribe(t.Context(), 16)
+		// OnExit runs once the process is gone and its name free.
+		events := r.listen()
 		if err := a.Exit(t.Context(), addr, proc.ReasonKilled); err != nil {
 			t.Fatal(err)
 		}
 		for e := range events {
-			if e.Kind == proc.EventExit && e.Process.PID == addr.PID() {
+			if e.kind == "exit" && e.process.PID == addr.PID() {
 				break
 			}
 		}

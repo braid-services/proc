@@ -243,12 +243,12 @@ func TestOutboundLostWhileInboundAlive(t *testing.T) {
 // Guards I30.
 func TestLostEnvelopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		n := newTestNode(t, "a")
+		h := &hookLog{}
+		n := newTestNode(t, "a", h)
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pendingMu.Lock()
 		n.pending[7] = pc
 		n.pendingMu.Unlock()
-		events := n.Subscribe(t.Context(), 8)
 		l := testOutLink(t, n, NodeID{Name: "b"})
 		send := wire(procv1.Kind_KIND_SEND, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b", Incarnation: 2, ID: 4}, "")
 		if err := encodeBody(send, &procv1.Hello{Node: "x"}); err != nil {
@@ -270,10 +270,8 @@ func TestLostEnvelopes(t *testing.T) {
 		if got := n.deadLetters.Load(); got != 2 {
 			t.Fatalf("dead letters %d", got)
 		}
-		e := <-events
-		if e.Kind != EventDeadLetter || e.Reason != ReasonNoConnection || e.From != (PID{Node: "a", Incarnation: 1, ID: 3}) ||
-			e.To != (PID{Node: "b", Incarnation: 2, ID: 4}) || e.Type != "braid.proc.v1.Hello" {
-			t.Fatalf("%+v", e)
+		if got := h.log(); len(got) == 0 || got[0] != "dead-letter <a.1.3> <b.2.4> braid.proc.v1.Hello noconnection" {
+			t.Fatalf("dead letters %q", got)
 		}
 		// A call already ended is left alone.
 		n.failCall(7, io.EOF)

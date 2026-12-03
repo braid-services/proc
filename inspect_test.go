@@ -168,8 +168,9 @@ func TestBusyMeasuresTheCurrentMessage(t *testing.T) {
 // queued for it at once.
 func TestBusyTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := proctest.New(t, "a").Node("a")
-		events := a.Subscribe(t.Context(), 16)
+		r := &recorder{}
+		a := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a").Node("a")
+		events := r.listen()
 		slow, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
 				m, err := p.Receive()
@@ -221,12 +222,12 @@ func TestBusyTime(t *testing.T) {
 		if err := a.Exit(t.Context(), w.PID(), "stop"); err != nil {
 			t.Fatal(err)
 		}
-		ev := nextEvent(t, events, proc.EventExit)
-		for ev.Process.PID != w.PID() {
-			ev = nextEvent(t, events, proc.EventExit)
+		ev := nextEvent(t, events, "exit")
+		for ev.process.PID != w.PID() {
+			ev = nextEvent(t, events, "exit")
 		}
-		if ev.Process.Busy != 8*time.Second || ev.Process.BusyFor != 0 {
-			t.Fatalf("exited from a wait: busy %v, for %v", ev.Process.Busy, ev.Process.BusyFor)
+		if ev.process.Busy != 8*time.Second || ev.process.BusyFor != 0 {
+			t.Fatalf("exited from a wait: busy %v, for %v", ev.process.Busy, ev.process.BusyFor)
 		}
 	})
 }
@@ -397,8 +398,9 @@ func busyFor(t *testing.T, err error) time.Duration {
 // not come.
 func TestInspectOfAProcessThatPanicsAnswering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := proctest.New(t, "a").Node("a")
-		events := a.Subscribe(t.Context(), 16)
+		r := &recorder{}
+		a := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a").Node("a")
+		events := r.listen()
 		addr, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
 			_, err := p.Receive()
 			return err
@@ -410,9 +412,9 @@ func TestInspectOfAProcessThatPanicsAnswering(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 		for e := range events {
-			if e.Kind == proc.EventExit && e.Process.PID == addr.PID() {
-				if e.Reason != "panic: inspect" {
-					t.Fatalf("exited with %q", e.Reason)
+			if e.kind == "exit" && e.process.PID == addr.PID() {
+				if e.reason != "panic: inspect" {
+					t.Fatalf("exited with %q", e.reason)
 				}
 				return
 			}

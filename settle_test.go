@@ -20,11 +20,12 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// holdHooks holds the first dead letter until released. Closing an outbound
-// link with an envelope queued dead-letters it inside linksLost: after the
-// links were taken, before the peer is declared down.
+// holdHooks holds the first dead letter until released, and logs the link
+// events. Closing an outbound link with an envelope queued dead-letters it
+// inside linksLost: after the links were taken, before the peer is declared
+// down.
 type holdHooks struct {
-	NopHooks
+	hookLog
 	once             sync.Once
 	entered, release chan struct{}
 }
@@ -172,19 +173,13 @@ func TestNewSessionWaitsForTheOldOnesDown(t *testing.T) {
 func TestNewStreamsSettleInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSettleEnv(t)
-		events := e.n.Subscribe(t.Context(), 32)
 		e.links(t, 2)
 		_, served1 := e.stream(t, "3")
 		<-e.h.entered
 		_, served2 := e.stream(t, "3")
 		close(e.h.release)
 		synctest.Wait()
-		var got []string
-		for len(events) > 0 {
-			if ev := <-events; ev.Kind == EventLinkUp || ev.Kind == EventLinkDown {
-				got = append(got, ev.Kind.String()+" "+ev.Peer.String())
-			}
-		}
+		got := e.h.log()
 		e.n.mu.Lock()
 		up := e.n.in["b"]
 		e.n.mu.Unlock()

@@ -216,7 +216,7 @@ func TestAddrForms(t *testing.T) {
 		}
 		// A value outside the enum, as a peer or a newer Inspector may send, is
 		// named by its number rather than a panic.
-		if s := proc.ProcessState(255).String() + proc.LinkState(9).String() + proc.EventKind(0).String() + proc.EventKind(9).String(); s != "ProcessState(255)LinkState(9)EventKind(0)EventKind(9)" {
+		if s := proc.ProcessState(255).String() + proc.LinkState(9).String(); s != "ProcessState(255)LinkState(9)" {
 			t.Fatal(s)
 		}
 		if proc.StateIdle.String() != "idle" || proc.StateExiting.String() != "exiting" || proc.LinkUp.String() != "up" {

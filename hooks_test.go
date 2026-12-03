@@ -337,3 +337,104 @@ func TestAProcessRunsWhenItsSpawnHookPanics(t *testing.T) {
 		}
 	})
 }
+
+// Each hook hears what happened, and to what.
+func TestHooksHearWhatHappened(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &recorder{}
+		c := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a", "b")
+		a := c.Node("a")
+		events := r.listen()
+
+		e, _ := a.Spawn(echo, proc.WithLabel("echo"))
+		if ev := nextEvent(t, events, "spawn"); ev.process.PID != e.PID() || ev.process.Label != "echo" {
+			t.Fatalf("%+v", ev)
+		}
+		_ = a.SendTo(t.Context(), e.PID(), &testpb.Pong{})
+		if ev := nextEvent(t, events, "dead-letter"); ev.to != e.PID() || ev.from != a.PID() || ev.reason != proc.ReasonType {
+			t.Fatalf("%+v", ev)
+		} else if _, ok := ev.body.(*testpb.Pong); !ok {
+			t.Fatalf("body %T", ev.body)
+		}
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: -100})
+		if ev := nextEvent(t, events, "exit"); ev.process.PID != e.PID() || ev.reason != "boom" {
+			t.Fatalf("%+v", ev)
+		}
+		e2, _ := c.Node("b").Spawn(echo)
+		if _, err := e2.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if ev := nextEvent(t, events, "link-up"); ev.peer.Name != "b" {
+			t.Fatalf("%+v", ev)
+		}
+		c.Kill("b")
+		if ev := nextEvent(t, events, "link-down"); ev.peer.Name != "b" || ev.err == nil {
+			t.Fatalf("%+v", ev)
+		}
+	})
+}
+
+// A peer that stops, closing its side cleanly, still ends the session.
+func TestLinkDownWithoutError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &recorder{}
+		c := proctest.NewWith(t, []proctest.Option{recordOn("a", r)}, "a", "b")
+		a := c.Node("a")
+		events := r.listen()
+		e, _ := c.Node("b").Spawn(echo)
+		if _, err := e.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		c.Stop("b")
+		nextEvent(t, events, "link-down")
+	})
+}
+
+// orderHooks records spawns and exits in the order the node reports them,
+// taking its time over each exit.
+type orderHooks struct {
+	proc.NopHooks
+	mu  sync.Mutex
+	log []string
+}
+
+func (h *orderHooks) OnSpawn(info proc.ProcessInfo) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.log = append(h.log, "spawn "+info.Label)
+}
+
+func (h *orderHooks) OnExit(info proc.ProcessInfo, _ string) {
+	time.Sleep(10 * time.Millisecond)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.log = append(h.log, "exit "+info.Label)
+}
+
+func TestExitReportedBeforeItsConsequences(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// A watcher that replaces what it monitors, as a supervisor does: the
+		// exit must be reported (OnExit) before the replacement's spawn,
+		// however long reporting it takes.
+		h := &orderHooks{}
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		victim, _ := a.Spawn(echo, proc.WithLabel("victim"))
+		done := make(chan struct{})
+		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
+			defer close(done)
+			p.Monitor(victim)
+			_ = p.Exit(victim, "boom")
+			if _, err := p.Receive(); err != nil {
+				return err
+			}
+			_, err := a.Spawn(echo, proc.WithLabel("replacement"))
+			return err
+		}, proc.WithLabel("watcher"))
+		<-done
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if i, j := slices.Index(h.log, "exit victim"), slices.Index(h.log, "spawn replacement"); i < 0 || j < 0 || i > j {
+			t.Fatal(h.log)
+		}
+	})
+}

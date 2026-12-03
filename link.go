@@ -718,8 +718,8 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	// its session with us (it restarted, or its side broke): the old one ends
 	// first, as do links with an older incarnation. The new link goes in only
 	// once no change to the peer's links is under way, so the old session's
-	// Downs are queued, and its link events published, before anything from
-	// the new one.
+	// Downs are queued, and its end announced, before anything from the new
+	// one.
 	n.mu.Lock()
 	for {
 		if n.stopped {
@@ -1052,7 +1052,6 @@ func (n *Node) linkUp(peer NodeID) {
 	if n.hooks != nil {
 		n.hooks.OnLinkUp(peer)
 	}
-	n.subs.publish(Event{Kind: EventLinkUp, Peer: peer})
 }
 
 // linkDown announces that the session with peer ended, after its start if
@@ -1066,11 +1065,6 @@ func (n *Node) linkDown(peer NodeID, err error) {
 	if n.hooks != nil {
 		n.hooks.OnLinkDown(peer, err)
 	}
-	ev := Event{Kind: EventLinkDown, Peer: peer}
-	if err != nil {
-		ev.Err = err.Error()
-	}
-	n.subs.publish(ev)
 }
 
 func first(md metadata.MD, key string) string {

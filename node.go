@@ -288,7 +288,6 @@ type Node struct {
 	wg         sync.WaitGroup // processes
 
 	spawned, exited, deadLetters atomic.Uint64
-	subs                         subscribers
 }
 
 type pendingCall struct {
@@ -562,14 +561,13 @@ func sameMember(a, b Member) bool {
 
 // memberChanged announces a change to Members: m listed (up) or unlisted.
 func (n *Node) memberChanged(m Member, up bool) {
-	kind, hook := EventMemberDown, Hooks.OnMemberDown
-	if up {
-		kind, hook = EventMemberUp, Hooks.OnMemberUp
+	switch {
+	case n.hooks == nil:
+	case up:
+		n.hooks.OnMemberUp(m)
+	default:
+		n.hooks.OnMemberDown(m)
 	}
-	if n.hooks != nil {
-		hook(n.hooks, m)
-	}
-	n.subs.publish(Event{Kind: kind, Member: m})
 }
 
 // Members lists the nodes Config.Membership reports up, this one among them
@@ -672,7 +670,7 @@ func (n *Node) Stop(ctx context.Context) error {
 	n.cancel()
 	wait(returned(n.wg.Wait))
 	// The Membership closes its channel once its ctx is done: no member
-	// hook or event comes once Stop has returned.
+	// hook runs once Stop has returned.
 	n.mu.Lock()
 	watched := n.watched
 	n.mu.Unlock()
@@ -1471,9 +1469,6 @@ func (n *Node) deadLetter(from, to PID, body proto.Message, reason string) {
 	n.deadLetters.Add(1)
 	if n.hooks != nil {
 		n.hooks.OnDeadLetter(from, to, body, reason)
-	}
-	if n.subs.active() {
-		n.subs.publish(Event{Kind: EventDeadLetter, From: from, To: to, Type: typeName(body), Reason: reason})
 	}
 	n.log.Debug("dead letter", "from", from, "to", to, "reason", reason, "type", typeName(body))
 }

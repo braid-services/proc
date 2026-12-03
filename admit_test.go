@@ -17,10 +17,11 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// admitted is a cluster of a and b in which b admits a's link with pol.
-func admitted(t *testing.T, pol proc.Policy) *proctest.Cluster {
+// admitted is a cluster of a and b, with opts, in which b admits a's link
+// with pol.
+func admitted(t *testing.T, pol proc.Policy, opts ...proctest.Option) *proctest.Cluster {
 	t.Helper()
-	return proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
+	return proctest.NewWith(t, append(opts, proctest.WithConfig(func(name string, cfg *proc.Config) {
 		if name == "b" {
 			cfg.Admit = func(_ context.Context, peer proc.NodeID) (proc.Policy, error) {
 				if peer.Name == "a" {
@@ -29,14 +30,14 @@ func admitted(t *testing.T, pol proc.Policy) *proctest.Cluster {
 				return nil, nil
 			}
 		}
-	})}, "a", "b")
+	})), "a", "b")
 }
 
 // deadLetter waits for the next dead letter on events and checks its reason.
-func deadLetter(t *testing.T, events <-chan proc.Event, reason string) {
+func deadLetter(t *testing.T, events <-chan heard, reason string) {
 	t.Helper()
-	if ev := nextEvent(t, events, proc.EventDeadLetter); ev.Reason != reason {
-		t.Fatalf("dead letter %q, want %q", ev.Reason, reason)
+	if ev := nextEvent(t, events, "dead-letter"); ev.reason != reason {
+		t.Fatalf("dead letter %q, want %q", ev.reason, reason)
 	}
 }
 
@@ -45,12 +46,13 @@ func deadLetter(t *testing.T, events <-chan proc.Event, reason string) {
 // Guards I17.
 func TestExport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := admitted(t, proc.Export("ledger"))
+		r := &recorder{}
+		c := admitted(t, proc.Export("ledger"), recordOn("b", r))
 		a, b := c.Node("a"), c.Node("b")
 		ledger := spawnEcho(t, b, proc.WithName("ledger"))
 		spawnEcho(t, b, proc.WithName("secret"))
 		anon := spawnEcho(t, b)
-		events := b.Subscribe(ctx(t), 64)
+		events := r.listen()
 		call := func(to proc.Addr[*testpb.Ping]) error {
 			_, err := to.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1})
 			return err

@@ -24,7 +24,7 @@ The package: `node.go` (`Config`, `Node`, `NewNode`, `Start`, `Stop`,
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
 `Name`, `Ref`, `Down`, the error types, the package doc), `queue.go` (the
 mailbox and link queue), `admit.go` (`Policy`, `Export`), `names.go` (global
-names), `hooks.go`, `events.go`, `info.go` (the inspection types, the pprof
+names), `hooks.go`, `info.go` (the inspection types, the pprof
 label keys). `proctest` runs clusters over bufconn; `internal/testpb` holds the
 tests' messages; `proto/braid/proc/v1` is the wire.
 
@@ -163,13 +163,13 @@ dial it joined made a link of a session that ended meanwhile
 
 **Link events are per session.** `linkUp` runs when the first link with a
 peer goes in, either way (`began`), `linkDown` when the peer is declared
-down. `announcing` counts the link-ups decided and not yet published, and
+down. `announcing` counts the link-ups decided and not yet announced, and
 `linkDown` waits for it, so a session's end is never announced before its
 start; `Stop` waits for it too, so no hook runs on the node's goroutines
 once it returns (one that a caller's concurrent `Disconnect` runs is on the
-caller's goroutine). `Stop` announces no session's end. Member hooks and
-events (`memberChanged`) run on the goroutine reading the `Membership`,
-after `recordMember` changed `Members` and the member's links were judged
+caller's goroutine). `Stop` announces no session's end. Member hooks
+(`memberChanged`) run on the goroutine reading the `Membership`, after
+`recordMember` changed `Members` and the member's links were judged
 (`memberEvent`); an event that changed nothing announces nothing. `Stop`
 waits for that goroutine to end (`watched`), which the `Membership` does
 once its ctx is, so no member hook runs after `Stop` returns either.

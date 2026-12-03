@@ -8,9 +8,11 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// The local benchmarks run on a node of their own: a proctest node carries
+// hooks, which a node without them does not pay for.
+
 func BenchmarkLocalCall(b *testing.B) {
-	c := proctest.New(b, "a")
-	a := c.Node("a")
+	a := lone(b, proc.Config{})
 	e, _ := a.Spawn(echo)
 	for b.Loop() {
 		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
@@ -77,8 +79,8 @@ func benchSend(b *testing.B, from, to *proc.Node) {
 }
 
 func BenchmarkLocalSend(b *testing.B) {
-	c := proctest.New(b, "a")
-	benchSend(b, c.Node("a"), c.Node("a"))
+	a := lone(b, proc.Config{})
+	benchSend(b, a, a)
 }
 
 func BenchmarkRemoteSend(b *testing.B) {
@@ -87,7 +89,7 @@ func BenchmarkRemoteSend(b *testing.B) {
 }
 
 func BenchmarkSpawn(b *testing.B) {
-	n := proctest.New(b, "a").Node("a")
+	n := lone(b, proc.Config{})
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { return nil }); err != nil {
@@ -102,7 +104,7 @@ func BenchmarkSpawn(b *testing.B) {
 // sends untimed.
 func BenchmarkReceive(b *testing.B) {
 	const batch = 1000
-	n := proctest.New(b, "a").Node("a")
+	n := lone(b, proc.Config{})
 	start, done := make(chan int), make(chan struct{})
 	addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 		for {

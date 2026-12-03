@@ -22,7 +22,7 @@ import (
 
 // lone is a node of cfg, with AdmitAll and a resolver that knows no one
 // unless cfg has its own, stopped when the test ends.
-func lone(t *testing.T, cfg proc.Config) *proc.Node {
+func lone(t testing.TB, cfg proc.Config) *proc.Node {
 	t.Helper()
 	cfg.Admit = proc.AdmitAll
 	cfg.Name = cmp.Or(cfg.Name, "a")

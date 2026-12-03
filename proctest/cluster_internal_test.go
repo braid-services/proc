@@ -6,6 +6,7 @@ import (
 	"net"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc/test/bufconn"
 )
@@ -56,6 +57,20 @@ func TestDialConnectedAsItsNodeIsKilled(t *testing.T) {
 		}
 		if _, err := server.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 			t.Fatalf("the connection it made is open: %v", err)
+		}
+	})
+}
+
+// Kill's wait for its peers' link-downs gives up after 5s: a peer that
+// stops meanwhile announces none.
+func TestAwaitGivesUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		closed := make(chan struct{})
+		close(closed)
+		start := time.Now()
+		await([]<-chan struct{}{closed, make(chan struct{}), make(chan struct{})})
+		if d := time.Since(start); d != 5*time.Second {
+			t.Fatalf("gave up after %v", d)
 		}
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
+	"braid.services/proc/proctest"
 )
 
 // errNegativeTwo is the sentinel echo answers a call with N == -2 with.
@@ -153,17 +155,79 @@ func noMore[M proto.Message](t *testing.T, ch <-chan proc.Msg[M]) {
 	}
 }
 
+// heard is one call of a recorder's hooks.
+type heard struct {
+	kind    string           // "spawn", "exit", "link-up", "link-down", "dead-letter", "member-up" or "member-down"
+	process proc.ProcessInfo // spawn, exit
+	reason  string           // exit, dead letter
+	peer    proc.NodeID      // link up, link down
+	err     error            // link down
+	from    proc.PID         // dead letter
+	to      proc.PID         // dead letter
+	body    proto.Message    // dead letter
+	member  proc.Member      // member up, member down
+}
+
+// recorder is a Hooks that passes what it hears to each listener, from when
+// it listens on; a listener whose buffer is full misses the event.
+type recorder struct {
+	proc.NopHooks
+	mu        sync.Mutex
+	listeners []chan heard
+}
+
+// listen returns what r hears from now on.
+func (r *recorder) listen() <-chan heard {
+	ch := make(chan heard, 1024)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.listeners = append(r.listeners, ch)
+	return ch
+}
+
+func (r *recorder) tell(ev heard) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ch := range r.listeners {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+}
+
+func (r *recorder) OnSpawn(info proc.ProcessInfo) { r.tell(heard{kind: "spawn", process: info}) }
+func (r *recorder) OnExit(info proc.ProcessInfo, reason string) {
+	r.tell(heard{kind: "exit", process: info, reason: reason})
+}
+func (r *recorder) OnDeadLetter(from, to proc.PID, body proto.Message, reason string) {
+	r.tell(heard{kind: "dead-letter", from: from, to: to, body: body, reason: reason})
+}
+func (r *recorder) OnLinkUp(peer proc.NodeID) { r.tell(heard{kind: "link-up", peer: peer}) }
+func (r *recorder) OnLinkDown(peer proc.NodeID, err error) {
+	r.tell(heard{kind: "link-down", peer: peer, err: err})
+}
+func (r *recorder) OnMemberUp(m proc.Member)   { r.tell(heard{kind: "member-up", member: m}) }
+func (r *recorder) OnMemberDown(m proc.Member) { r.tell(heard{kind: "member-down", member: m}) }
+
+// recordOn makes r hear node's hooks, beside any it has: on each start of
+// it, Restart included.
+func recordOn(node string, r *recorder) proctest.Option {
+	return proctest.WithConfig(func(name string, cfg *proc.Config) {
+		if name == node {
+			cfg.Hooks = proc.JoinHooks(cfg.Hooks, r)
+		}
+	})
+}
+
 // nextEvent returns the next event on ch of one of kinds, skipping the rest.
-func nextEvent(t *testing.T, ch <-chan proc.Event, kinds ...proc.EventKind) proc.Event {
+func nextEvent(t *testing.T, ch <-chan heard, kinds ...string) heard {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
-		case ev, ok := <-ch:
-			if !ok {
-				t.Fatalf("channel closed waiting for %v", kinds)
-			}
-			if slices.Contains(kinds, ev.Kind) {
+		case ev := <-ch:
+			if slices.Contains(kinds, ev.kind) {
 				return ev
 			}
 		case <-deadline:

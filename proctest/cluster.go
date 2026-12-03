@@ -2,6 +2,9 @@
 // over in-memory gRPC connections (bufconn), so a multi-node scenario,
 // including a partition or a node dying, needs no sockets and no registry.
 //
+// Every node's Hooks include one of the Cluster's own, which Kill waits on,
+// so its nodes never run the paths of a node without hooks.
+//
 // Its nodes dial a peer again at once after a dial to it failed
 // (Config.DialBackoff is negative), so the send right after Heal or Restart
 // reaches the peer. Set DialBackoff with WithConfig to test the backoff.
@@ -39,7 +42,8 @@ func WithLogger(l *slog.Logger) Option { return func(c *Cluster) { c.logger = l 
 // WithConfig adjusts each node's Config before the node is created, each
 // time it starts (including after Restart): a Registrar, a Membership, hooks
 // for one node only. It runs after WithHooks and WithLogger have set theirs,
-// so what it sets wins, whatever the order of the options.
+// so what it sets wins, whatever the order of the options. The Cluster then
+// joins a hook of its own, which Kill waits on, after the node's Hooks.
 func WithConfig(fn func(name string, cfg *proc.Config)) Option {
 	return func(c *Cluster) { c.configure = append(c.configure, fn) }
 }
@@ -73,6 +77,40 @@ type member struct {
 	dead   bool
 	killed bool       // it dials no one: a crashed node sends nothing
 	conns  []net.Conn // what it dialed, for Kill to close; guarded by Cluster.mu
+	// downs, by peer name, are closed when its session with the peer ends
+	// (linkDowns); guarded by Cluster.mu.
+	downs map[string][]chan struct{}
+}
+
+// linkDowns is the hook a Cluster joins to each node's own: it tells Kill
+// that the node's session with a peer ended.
+type linkDowns struct {
+	proc.NopHooks
+	c *Cluster
+	m *member
+}
+
+func (h linkDowns) OnLinkDown(peer proc.NodeID, _ error) {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	for _, ch := range h.m.downs[peer.Name] {
+		close(ch)
+	}
+	delete(h.m.downs, peer.Name)
+}
+
+// linkDown returns a channel closed once m's session with peer ends, and a
+// func that stops waiting for it.
+func (c *Cluster) linkDown(m *member, peer string) (<-chan struct{}, func()) {
+	ch := make(chan struct{})
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m.downs[peer] = append(m.downs[peer], ch)
+	return ch, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		m.downs[peer] = slices.DeleteFunc(m.downs[peer], func(x chan struct{}) bool { return x == ch })
+	}
 }
 
 // New starts one node per name and stops them all when the test ends.
@@ -206,23 +244,23 @@ func (c *Cluster) Kill(name string) {
 	m.dead, m.killed = true, true
 	conns := m.conns
 	m.conns = nil
-	var peers []*proc.Node
+	var peers []*member
 	for _, other := range c.nodes {
 		if !other.dead {
-			peers = append(peers, other.node)
+			peers = append(peers, other)
 		}
 	}
 	c.mu.Unlock()
 
 	// A peer linked to name reports one link-down once it has torn the
 	// links down, whoever notices first: its own side, or Disconnect below.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var linked []<-chan proc.Event
+	var linked []<-chan struct{}
 	for _, peer := range peers {
-		events := peer.Subscribe(ctx, 1024)
-		if slices.Contains(peer.Peers(), name) {
-			linked = append(linked, events)
+		down, stop := c.linkDown(peer, name)
+		if slices.Contains(peer.node.Peers(), name) {
+			linked = append(linked, down)
+		} else {
+			stop()
 		}
 	}
 
@@ -236,13 +274,20 @@ func (c *Cluster) Kill(name string) {
 	}
 	stopMember(m, 100*time.Millisecond)
 	for _, peer := range peers {
-		peer.Disconnect(name)
+		peer.node.Disconnect(name)
 	}
-	for _, events := range linked {
-		for e := range events {
-			if e.Kind == proc.EventLinkDown && e.Peer.Name == name {
-				break
-			}
+	await(linked)
+}
+
+// await waits for each of downs to close, for up to 5s in all: a peer that
+// stops meanwhile announces no link-down.
+func await(downs []<-chan struct{}) {
+	timeout := time.After(5 * time.Second)
+	for _, down := range downs {
+		select {
+		case <-down:
+		case <-timeout:
+			return
 		}
 	}
 }
@@ -281,7 +326,7 @@ func (c *Cluster) start(name string) *proc.Node {
 	srv := grpc.NewServer()
 	// The member exists before its node, so the node's dialer is bound to
 	// this start of it, not to whatever runs under its name later.
-	m := &member{name: name, ln: ln, srv: srv}
+	m := &member{name: name, ln: ln, srv: srv, downs: map[string][]chan struct{}{}}
 	cfg := proc.Config{
 		Admit:       proc.AdmitAll,
 		Name:        name,
@@ -300,6 +345,7 @@ func (c *Cluster) start(name string) *proc.Node {
 	for _, fn := range c.configure {
 		fn(name, &cfg)
 	}
+	cfg.Hooks = proc.JoinHooks(cfg.Hooks, linkDowns{c: c, m: m})
 	node, err := proc.NewNode(cfg)
 	if err != nil {
 		c.t.Fatal(err)

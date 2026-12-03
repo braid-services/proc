@@ -128,7 +128,8 @@ func isStale(err error, old, seen string) bool {
 func TestOldIncarnationIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
-		a := w.start("a", 1)
+		r := &recorder{}
+		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Hooks = r })
 		old := w.start("b", 1)
 		b := w.start("b", 2)
 		svc := spawnEcho(t, b)
@@ -145,7 +146,7 @@ func TestOldIncarnationIsRefused(t *testing.T) {
 		}
 		sameLinks(t, a, ">b#2", "b#2")
 
-		events := a.Subscribe(t.Context(), 16)
+		events := r.listen()
 		err := old.SendTo(t.Context(), sink, &testpb.Ping{N: 1})
 		if !isStale(err, "b#1", "b#2") {
 			t.Fatalf("the old b's send: %v", err)
@@ -159,10 +160,10 @@ func TestOldIncarnationIsRefused(t *testing.T) {
 		}
 		noMore(t, got)
 		noMore(t, downs)
-		select {
-		case e := <-events:
-			t.Fatalf("a's links changed: %+v", e)
-		default:
+		for len(events) > 0 {
+			if e := <-events; e.kind == "link-up" || e.kind == "link-down" {
+				t.Fatalf("a's links changed: %+v", e)
+			}
 		}
 		sameLinks(t, a, ">b#2", "b#2")
 	})
@@ -316,7 +317,8 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				w := newTwins(t)
-				e := oldB{w: w, a: w.start("a", 1), old: w.start("b", 1)}
+				r := &recorder{}
+				e := oldB{w: w, a: w.start("a", 1, func(cfg *proc.Config) { cfg.Hooks = r }), old: w.start("b", 1)}
 				e.svc = spawnEcho(t, e.old)
 				e.sink, e.got = collector(t, e.a)
 				watch, downs := watcher(t, e.a)
@@ -326,12 +328,12 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 					watch.Monitor(e.svc)
 					waitWatchers(t, e.old, e.svc.PID(), 1)
 				}
-				events := e.a.Subscribe(t.Context(), 16)
+				events := r.listen()
 				tc.meet(e, t, w.start("b", 2))
-				if ev := nextEvent(t, events, proc.EventLinkUp, proc.EventLinkDown); ev.Kind != proc.EventLinkDown || ev.Peer.Incarnation != 1 || ev.Err != "restarted as incarnation 2" {
+				if ev := nextEvent(t, events, "link-up", "link-down"); ev.kind != "link-down" || ev.peer.Incarnation != 1 || ev.err == nil || ev.err.Error() != "restarted as incarnation 2" {
 					t.Fatalf("got %+v", ev)
 				}
-				if ev := nextEvent(t, events, proc.EventLinkUp, proc.EventLinkDown); ev.Kind != proc.EventLinkUp || ev.Peer.Incarnation != 2 {
+				if ev := nextEvent(t, events, "link-up", "link-down"); ev.kind != "link-up" || ev.peer.Incarnation != 2 {
 					t.Fatalf("got %+v", ev)
 				}
 				if outbound {
