@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/braid.svg" alt="" width="100%"></p>
+
 # proc
 
 [![CI](https://github.com/braid-services/proc/actions/workflows/ci.yml/badge.svg)](https://github.com/braid-services/proc/actions/workflows/ci.yml)
