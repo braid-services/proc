@@ -1,0 +1,286 @@
+package proc
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+)
+
+// item is what sits in a mailbox: a message, a call, a Down or an Exited.
+type item struct {
+	from   PID
+	body   proto.Message // nil for a Down or an Exited
+	down   *Down
+	exited *Exited
+	md     Metadata
+	ref    uint64 // call ref; 0 for a plain message
+	// watch is set on a call whose caller asked for a watch, with
+	// CallMonitor or CallLink: see WatchedBy.
+	watch bool
+	at    int64 // unix nanos, when it was queued; only when hooks want the wait
+	// deadline is when a call's caller stops waiting for the reply, in unix
+	// nanos; 0 for a caller with no deadline, and for a plain message.
+	deadline int64
+	// via is the inbound link a peer's call came by, which its answer cuts
+	// if it cannot go back (see routeOrCut).
+	via *inLink
+}
+
+type inspectReq struct {
+	ch chan map[string]string
+}
+
+// Msg is what Receive returns: a message (Body), a Down or an Exited, one
+// of them only.
+type Msg[M proto.Message] struct {
+	From     PID
+	Body     M
+	Down     *Down
+	Exited   *Exited
+	Metadata Metadata
+	ref      uint64
+	watch    bool  // the caller asked for a watch: see WatchedBy
+	taker    *proc // for a call: the process that took it, which holds it until it is answered
+	deadline int64 // unix nanos; see Deadline
+}
+
+// IsCall reports whether the sender waits for a Reply.
+func (m Msg[M]) IsCall() bool { return m.ref != 0 }
+
+// Deadline reports when the caller of a call stops waiting for its Reply:
+// the deadline of the context it called with. ok is false for a plain
+// message and for a call whose context had no deadline. A remote call
+// carries the time its caller had left, so its deadline counts from when it
+// reached this node, a little after the caller's own; clocks need not agree.
+func (m Msg[M]) Deadline() (deadline time.Time, ok bool) {
+	if m.deadline == 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, m.deadline), true
+}
+
+// Context returns a context for code run on behalf of the message: it
+// carries the message's metadata, for a send, a call, or any code taking a
+// ctx, and for a call with a Deadline it ends then, when nobody waits for
+// the reply any more. Call cancel once that code is done, as with
+// context.WithDeadline.
+func (m Msg[M]) Context(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx := parent
+	if len(m.Metadata) > 0 {
+		ctx = WithMetadata(parent, m.Metadata)
+	}
+	if d, ok := m.Deadline(); ok {
+		return context.WithDeadline(ctx, d)
+	}
+	return ctx, func() {}
+}
+
+// Receive blocks until a message, a Down or an Exited arrives, or the process
+// is told to exit. The error is then context.Canceled (node stop) or an
+// *ExitError: after Exit, or the exit of a process it is linked to.
+func (p *Process[M]) Receive() (Msg[M], error) {
+	it, err := p.receive(p.ctx)
+	return toMsg[M](p.proc, it), err
+}
+
+// ReceiveTimeout is Receive with a deadline; context.DeadlineExceeded on timeout.
+func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
+	ctx, cancel := context.WithTimeout(p.ctx, d)
+	defer cancel()
+	it, err := p.receive(ctx)
+	if err != nil && p.ctx.Err() != nil {
+		err = context.Cause(p.ctx)
+	}
+	return toMsg[M](p.proc, it), err
+}
+
+func toMsg[M proto.Message](taker *proc, it item) Msg[M] {
+	m := Msg[M]{From: it.from, Down: it.down, Exited: it.exited, Metadata: it.md, ref: it.ref, watch: it.watch, deadline: it.deadline}
+	if it.ref != 0 {
+		m.taker = taker
+	}
+	if it.body != nil {
+		m.Body, _ = it.body.(M) // accept() checked this on delivery
+	}
+	return m
+}
+
+// push queues it past the mailbox's limit, unless the process has exited.
+func (p *proc) push(it item) { p.mbox.push(it) }
+
+// offer queues a message within the mailbox's limit: full is set when the
+// limit refused it, ok is unset when either the limit or the exit did.
+func (p *proc) offer(it item) (ok, full bool) {
+	return p.mbox.pushBelow(it, p.limit)
+}
+
+// outgoing is the metadata a send from this process carries: md over what
+// the process inherited from the message it is handling.
+func (p *proc) outgoing(md Metadata) Metadata {
+	cur := p.current.Load()
+	switch {
+	case cur == nil:
+		return md
+	case len(md) == 0:
+		return *cur
+	}
+	merged := maps.Clone(*cur)
+	maps.Copy(merged, md)
+	return merged
+}
+
+// endHandling closes what OnReceive started for the previous message and
+// drops what sends inherited from it.
+func (p *proc) endHandling(err error) {
+	p.current.Store(nil)
+	if p.handling != nil {
+		d := p.handling
+		p.handling = nil
+		d(err)
+	}
+}
+
+// receive serves inspect requests between messages, then blocks for the
+// next item. A wait is the only time not busy.
+func (p *proc) receive(ctx context.Context) (item, error) {
+	p.endHandling(nil)
+	p.setState(StateIdle)
+	defer p.setState(StateRunning)
+	select {
+	case r := <-p.sys:
+		p.serveInspect(r)
+	default:
+	}
+	if it, ok := p.mbox.tryPop(); ok {
+		if p.mbox.tookBatch() {
+			p.busySince.Store(p.sinceStart())
+		}
+		return p.took(it), nil
+	}
+	p.pause()
+	for {
+		select {
+		case <-p.mbox.notify:
+		case r := <-p.sys:
+			p.serveWaiting(r)
+		case <-ctx.Done():
+			p.woke()
+			return item{}, context.Cause(ctx)
+		}
+		if it, ok := p.mbox.tryPop(); ok {
+			p.woke()
+			return p.took(it), nil
+		}
+	}
+}
+
+func (p *proc) took(it item) item {
+	p.received.Add(1)
+	if it.body != nil {
+		// Only a change of type allocates; a stream of one type does not.
+		if name := typeName(it.body); p.lastMsg.Load() == nil || *p.lastMsg.Load() != name {
+			p.lastMsg.Store(new(name))
+		}
+	}
+	if p.n.hooks != nil {
+		r := ReceiveInfo{PID: p.pid, Label: p.label, From: it.from, Body: it.body, Down: it.down, Exited: it.exited, Call: it.ref != 0}
+		if it.at != 0 {
+			r.Waited = time.Since(time.Unix(0, it.at))
+		}
+		it.md, p.handling = p.n.hooks.OnReceive(r, it.md)
+	}
+	if len(it.md) > 0 {
+		p.current.Store(new(it.md)) // not &it.md: that would move every item to the heap
+	}
+	return it
+}
+
+func (p *proc) serveInspect(r inspectReq) {
+	// Closed however this ends: if p.inspect panics, nothing is sent, the
+	// process exits, and the closed channel tells inspectNow not to wait.
+	defer close(r.ch)
+	var m map[string]string
+	if p.inspect != nil {
+		m = p.inspect()
+	}
+	r.ch <- m
+}
+
+// serveWaiting serves r inside a wait, which an inspect function that
+// panics or exits its goroutine ends.
+func (p *proc) serveWaiting(r inspectReq) {
+	served := false
+	defer func() {
+		if !served {
+			p.woke()
+		}
+	}()
+	p.serveInspect(r)
+	served = true
+}
+
+func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
+	r := inspectReq{ch: make(chan map[string]string, 1)}
+	select {
+	case p.sys <- r:
+	case <-ctx.Done():
+		if _, busyFor, waiting := p.busyTimes(); !waiting {
+			return nil, fmt.Errorf("proc: inspect %s: busy for %s: %w", p.pid, busyFor.Round(time.Millisecond), ctx.Err())
+		}
+		return nil, fmt.Errorf("proc: inspect %s: %w", p.pid, ctx.Err())
+	case <-p.ctx.Done():
+		return nil, ErrNoProc
+	}
+	select {
+	case m, ok := <-r.ch:
+		if !ok {
+			return nil, fmt.Errorf("proc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
+		}
+		return m, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (p *proc) setState(s State) { p.state.Store(uint32(s)) }
+
+// sinceStart is the clock busy is kept by.
+func (p *proc) sinceStart() int64 { return int64(time.Since(p.started)) }
+
+// pause ends a busy stretch, as the outermost wait in receive starts.
+func (p *proc) pause() {
+	if p.waits++; p.waits == 1 {
+		p.busy.Store(-1 - (p.sinceStart() - p.busy.Load()))
+	}
+}
+
+// woke begins one, as the outermost wait ends, however it ends.
+func (p *proc) woke() {
+	if p.waits--; p.waits == 0 {
+		now := p.sinceStart()
+		p.busySince.Store(now)
+		p.busy.Store(now - (-1 - p.busy.Load()))
+	}
+}
+
+// busyTimes is the time the process has not spent waiting in Receive, the
+// time since its last wait ended or it took a batch, and whether it is
+// waiting now; read again while a pause or wake lands between, a few times.
+func (p *proc) busyTimes() (total, current time.Duration, waiting bool) {
+	for range 3 {
+		m := p.busy.Load()
+		if m < 0 {
+			return time.Duration(-1 - m), 0, true
+		}
+		since := p.busySince.Load()
+		now := p.sinceStart()
+		total, current = time.Duration(now-m), time.Duration(now-since)
+		if p.busy.Load() == m && p.busySince.Load() == since { //nomutant:conditionals-negation only a pause or wake between the reads tells it apart
+			break
+		}
+	}
+	return total, current, false
+}

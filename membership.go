@@ -1,0 +1,204 @@
+package proc
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// Resolver turns a node name into an address grpc can dial. Resolve must
+// return once ctx is done: that is what bounds a dial by Config.DialTimeout.
+type Resolver interface {
+	Resolve(ctx context.Context, node string) (addr string, err error)
+}
+
+// Member is one incarnation of a node, as the cluster knows it.
+type Member struct {
+	Name        string
+	Incarnation uint64
+	Addr        string            // as the Membership reports it; links are dialed through Config.Resolver
+	Metadata    map[string]string // as the Membership reports it: its version or zone, say; not to be modified
+}
+
+// Membership is the cluster's authoritative view of which nodes are alive.
+// Links notice a dead peer by themselves, but only as fast as keepalive
+// allows and not at all behind a half-open connection; Membership (an etcd
+// lease expiring, say) settles it.
+type Membership interface {
+	// Watch reports members joining and leaving on a channel of its own,
+	// not nil, until ctx is done, then closes it. Stop waits for that, for
+	// the watch of the Start that succeeded; a watch a failed Start gave up
+	// is read, its events dropped, until it closes, and the next Start
+	// calls Watch again meanwhile.
+	Watch(ctx context.Context) (<-chan MemberEvent, error)
+}
+
+// MemberEvent is a member joining (Up) or leaving the cluster. A leaving
+// member with Incarnation 0 means whichever incarnation it was; a joining
+// one, an incarnation not known.
+type MemberEvent struct {
+	Member Member
+	Up     bool
+}
+
+// ResolverFunc adapts a function to Resolver.
+type ResolverFunc func(ctx context.Context, node string) (string, error)
+
+func (f ResolverFunc) Resolve(ctx context.Context, node string) (string, error) { return f(ctx, node) }
+
+// StaticResolver is a fixed node -> address map.
+type StaticResolver map[string]string
+
+func (s StaticResolver) Resolve(_ context.Context, node string) (string, error) {
+	if addr, ok := s[node]; ok {
+		return addr, nil
+	}
+	return "", fmt.Errorf("proc: unknown node %q", node)
+}
+
+// StaticMembership is a fixed cluster, node name -> address, as
+// StaticResolver is a fixed map of addresses, so one map can configure
+// both, and must then not change while a node uses it. Its Watch reports
+// each node up, as whichever incarnation it is, and none ever leaving:
+// Members lists every node of the map, reachable or not, with Incarnation
+// 0. Links still notice a dead peer by themselves.
+type StaticMembership map[string]string
+
+// Watch reports every node of s up, Addr its address, in name order, and
+// closes the channel once ctx is done.
+func (s StaticMembership) Watch(ctx context.Context) (<-chan MemberEvent, error) {
+	ch := make(chan MemberEvent, len(s)) // every event fits: nothing waits for a reader
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		ch <- MemberEvent{Member: Member{Name: name, Addr: s[name]}, Up: true}
+	}
+	context.AfterFunc(ctx, unlabelled(func() { close(ch) }))
+	return ch, nil
+}
+
+// Membership returns Config.Membership, or nil: for a component that follows
+// the cluster as the node does, braid.services/leader say.
+func (n *Node) Membership() Membership { return n.cfg.Membership }
+
+func (n *Node) watchMembers(events <-chan MemberEvent) {
+	for ev := range events {
+		m, up, changed := n.recordMember(ev)
+		if ev.Member.Name != n.id.Name {
+			n.memberEvent(ev)
+		}
+		if changed {
+			n.memberChanged(m, up)
+		}
+	}
+}
+
+// recordMember keeps Members up to date: a member reported up replaces one
+// of the same name, unless it is an older incarnation than the one kept or
+// than the newest this node has seen (fenced, see stale), and one reported
+// down goes, if it is the incarnation kept or the event says whichever. A member
+// whose name, address or metadata cannot travel (each must be valid UTF-8
+// and at most 16 KiB) is left out, so that whatever lists Members can send
+// them. It returns the member listed or unlisted, if the event changed
+// Members.
+func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
+	m = ev.Member
+	listable := m.Name != "" && validName(m.Name) && validName(m.Addr) && validMetadata(m.Metadata)
+	if ev.Up && !listable {
+		n.log.Warn("left a member out: its name, address or metadata is not valid UTF-8, or is over 16 KiB", "peer", wireText(m.Name))
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if ev.Up && m.Incarnation != 0 && m.Incarnation < n.newest[m.Name] {
+		return Member{}, false, false // no link with it would go in
+	}
+	kept, ok := n.members[m.Name]
+	switch {
+	case ev.Up && !listable:
+		// Not listed, but newer than what is kept: that one is gone.
+		if ok && (m.Incarnation == 0 || m.Incarnation > kept.Incarnation) {
+			delete(n.members, m.Name)
+			return kept, false, true
+		}
+	case ev.Up && (!ok || m.Incarnation == 0 || m.Incarnation >= kept.Incarnation):
+		n.members[m.Name] = m
+		return m, true, !ok || !sameMember(kept, m) // reported again as it is: no change
+	case !ev.Up && ok && (m.Incarnation == 0 || m.Incarnation == kept.Incarnation):
+		delete(n.members, m.Name)
+		return kept, false, true
+	}
+	return Member{}, false, false
+}
+
+// sameMember says whether two records of a member say the same.
+func sameMember(a, b Member) bool {
+	return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata)
+}
+
+// memberChanged announces a change to Members: m listed (up) or unlisted.
+func (n *Node) memberChanged(m Member, up bool) {
+	switch {
+	case n.hooks == nil:
+	case up:
+		n.hooks.OnMemberUp(m)
+	default:
+		n.hooks.OnMemberDown(m)
+	}
+}
+
+// Members lists the nodes Config.Membership reports up, this one among them
+// once it reports it,
+// ordered by name, each as the newest incarnation reported, with the
+// Metadata reported: what placement chooses among, by version or zone
+// say. It is this node's view, as current as the Membership's events, and
+// empty without a Membership. The Metadata maps are shared: do not modify
+// them.
+func (n *Node) Members() []Member {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return slices.SortedFunc(maps.Values(n.members), func(a, b Member) int { return cmp.Compare(a.Name, b.Name) })
+}
+
+// memberEvent drops the links to a peer that left, or that came back as a
+// newer incarnation: either way, whatever crossed those links is gone. An
+// older incarnation reported up is ignored, as a link from it is refused,
+// even once the newest has left: Membership may be wrong that it did.
+func (n *Node) memberEvent(ev MemberEvent) {
+	peer := NodeID{Name: ev.Member.Name, Incarnation: ev.Member.Incarnation}
+	n.mu.Lock()
+	var cause error
+	restarted := false
+	switch newest := n.newest[peer.Name]; {
+	case !ev.Up:
+		// The links with a peer are with its newest incarnation.
+		if peer.Incarnation == newest || peer.Incarnation == 0 {
+			cause = errors.New("left the cluster")
+		}
+	case peer.Incarnation == 0: // up, as whichever incarnation it is
+		n.forget(peer.Name)
+	default:
+		var stale error
+		if cause, stale = n.meet(peer); stale != nil {
+			n.mu.Unlock()
+			n.log.Warn("ignored an old incarnation reported up", "peer", peer, "err", stale)
+			return
+		}
+		n.forget(peer.Name) // it is back: dial it at once
+		restarted = cause != nil
+	}
+	// The links judged are the links dropped: taken in the same critical
+	// section, not one that may have replaced them since.
+	var out *outLink
+	var in *inLink
+	if cause != nil {
+		out, in = n.takeLinks(peer.Name)
+	}
+	if restarted {
+		delete(n.epochs, peer.Name) // a new incarnation counts from 0
+	}
+	n.mu.Unlock()
+	if out != nil || in != nil {
+		n.linksLost(out, in, cause)
+	}
+}

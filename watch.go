@@ -1,0 +1,373 @@
+package proc
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+
+	procv1 "braid.services/proc/proto/braid/proc/v1"
+)
+
+// watcher is who watches a process: its PID, and for a process of a peer,
+// the inbound link the watch came by, which its Down cuts if it cannot go
+// back (see routeOrCut).
+type watcher struct {
+	pid PID
+	via *inLink
+}
+
+type monitorTarget struct {
+	pid    PID
+	name   string
+	global string // the Global it was placed on, resolved to pid, for Down.Name
+}
+
+// target makes a monitorTarget the Target it was placed on: a name, with
+// only its node in pid, or a PID.
+func (t monitorTarget) target() (PID, string) { return t.pid, t.name }
+
+// Link links p to target, one way: when target exits, p exits too, with
+// target's reason, whatever it is, normal included. If p traps exits (see
+// SetTrapExit), it receives a Msg with Exited set instead. A target that does
+// not exist ends p with noproc, and one whose node cannot be reached, now or
+// later, with noconnection. p's own exit does not affect target, which can
+// link to p for that.
+//
+// A second link to the same target is the same link. Linking to itself, or
+// from a process that has exited, does nothing.
+func (p *proc) Link(target Target) {
+	target, global := p.n.resolveTarget(target)
+	pid, name := target.target()
+	if pid == p.pid || name != "" && name == p.name && pid.Node == p.n.id.Name {
+		return // itself
+	}
+	t := monitorTarget{pid: pid, name: name, global: global}
+	ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(1)}
+	// On the wire a link is a monitor: only this node tells its Down from a
+	// monitor's, so peers need nothing new.
+	p.placeWatch(target, ref, func() bool {
+		if p.hasLink(t) {
+			return false
+		}
+		if p.links == nil {
+			p.links = map[Ref]monitorTarget{}
+		}
+		p.links[ref] = t
+		return true
+	})
+}
+
+// Unlink removes p's link to target. A global name is not looked up again:
+// the links placed by it go, whichever process it led to, since the name
+// may have moved on since. An Exited already in the mailbox stays there.
+func (p *proc) Unlink(target Target) {
+	var match func(monitorTarget) bool
+	if g, ok := target.(globalTarget); ok && g.globalName() != "" {
+		global := g.globalName()
+		match = func(l monitorTarget) bool { return l.global == global }
+	} else {
+		target, global := p.n.resolveTarget(target)
+		pid, name := target.target()
+		t := monitorTarget{pid: pid, name: name, global: global}
+		match = func(l monitorTarget) bool { return l == t }
+	}
+	unlinked := map[Ref]monitorTarget{}
+	p.mu.Lock()
+	for ref, l := range p.links {
+		if match(l) {
+			unlinked[ref] = l
+			delete(p.links, ref)
+		}
+	}
+	p.mu.Unlock()
+	for ref, l := range unlinked {
+		_ = p.n.demonitor(p.pid, l, ref.ID)
+	}
+}
+
+// SetTrapExit sets whether p traps exits: whether the exit of a process it
+// is linked to reaches it as a Msg with Exited set, rather than ending it.
+// It takes effect for exits that arrive from then on. A request to exit,
+// Process.Exit or Node.Exit, is never trapped.
+func (p *proc) SetTrapExit(trap bool) { p.trapExit.Store(trap) }
+
+// Monitor watches target. When it exits, or its node becomes unreachable,
+// this process receives a Msg with Down set and the returned Ref. Monitoring
+// a process that does not exist yields Down{Reason: "noproc"}.
+func (p *proc) Monitor(target Target) Ref {
+	target, global := p.n.resolveTarget(target)
+	pid, name := target.target()
+	ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(1)}
+	t := monitorTarget{pid: pid, name: name, global: global}
+	p.placeWatch(target, ref, func() bool {
+		if p.monitors == nil {
+			p.monitors = map[Ref]monitorTarget{}
+		}
+		p.monitors[ref] = t
+		return true
+	})
+	return ref
+}
+
+// placeWatch sends p's monitor of target, or its link, which is the same on
+// the wire, once record has recorded it; record runs with p.mu held while p
+// has not exited, and reports false to place nothing. A watch of a peer's
+// process is recorded only once the link it goes on is known: a session with
+// the peer that ends while it waits for a dial is not one it went on, so its
+// end does not fire it. One that cannot be sent is Down at once, with
+// noconnection. If p exited while it was on its way, p's exit may have taken
+// it back before it arrived, and it would stay on target: it is taken back
+// again, after it.
+func (p *proc) placeWatch(target Target, ref Ref, record func() bool) {
+	n := p.n
+	pid, _ := target.target()
+	p.mu.Lock()
+	exited := p.exited
+	p.mu.Unlock()
+	if exited {
+		return
+	}
+	var l *outLink
+	var err error
+	if pid.Node != n.id.Name {
+		l, err = n.getOut(context.Background(), pid.Node)
+	}
+	p.mu.Lock()
+	placed := !p.exited && record()
+	p.mu.Unlock()
+	if !placed {
+		return
+	}
+	if err == nil {
+		err = n.monitor(p.pid, target, ref.ID, l)
+	}
+	if err != nil {
+		n.deliverDown(pid, p.pid, ref.ID, ReasonNoConnection)
+		return
+	}
+	p.mu.Lock()
+	exited = p.exited
+	p.mu.Unlock()
+	if exited {
+		_ = n.demonitor(p.pid, target, ref.ID)
+	}
+}
+
+// Demonitor stops a monitor. A Down already in the mailbox stays there.
+func (p *proc) Demonitor(ref Ref) {
+	p.mu.Lock()
+	t, ok := p.monitors[ref]
+	delete(p.monitors, ref)
+	p.mu.Unlock()
+	if ok {
+		_ = p.n.demonitor(p.pid, t, ref.ID)
+	}
+}
+
+// hasLink reports whether p is linked to t. Called with p.mu held.
+func (p *proc) hasLink(t monitorTarget) bool {
+	for _, l := range p.links {
+		if l == t {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *proc) addWatcher(ref Ref, w watcher) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.exited {
+		return false
+	}
+	if p.watchers == nil {
+		p.watchers = map[Ref]watcher{}
+	}
+	p.watchers[ref] = w
+	return true
+}
+
+func (p *proc) removeWatcher(ref Ref) {
+	p.mu.Lock()
+	delete(p.watchers, ref)
+	p.mu.Unlock()
+}
+
+// dropWatch removes the monitor or link ref: link says which it was. The
+// Down of a watch that waits for its call's answer waits with it, with
+// reason, and ok is false.
+func (p *proc) dropWatch(ref Ref, reason string) (t monitorTarget, link, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if a := p.awaiting[ref]; a != nil && !a.down {
+		a.down, a.reason = true, reason
+	}
+	if t, ok = p.monitors[ref]; ok {
+		delete(p.monitors, ref)
+		return t, false, true
+	}
+	t, ok = p.links[ref]
+	delete(p.links, ref)
+	return t, true, ok
+}
+
+// exitSignal delivers the exit of a process p is linked to: an Exited message
+// if p traps exits, otherwise p's own end, with the same reason.
+func (p *proc) exitSignal(from PID, name, reason string) {
+	if p.trapExit.Load() {
+		p.push(item{from: from, exited: &Exited{PID: from, Name: name, Reason: reason}})
+		return
+	}
+	p.cancel(&ExitError{Reason: reason})
+}
+
+// peerDown drops every monitor, link and watcher that crossed the link to
+// peer, and returns the Downs to deliver and the links' exits.
+func (p *proc) peerDown(peer string) (downs []Down, exits []Exited) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for ref, t := range p.monitors {
+		if t.pid.Node == peer {
+			delete(p.monitors, ref)
+			downs = append(downs, Down{Ref: ref, PID: t.pid, Name: cmp.Or(t.name, t.global), Reason: ReasonNoConnection})
+		}
+	}
+	for ref, t := range p.links {
+		if t.pid.Node == peer {
+			delete(p.links, ref)
+			exits = append(exits, Exited{PID: t.pid, Name: cmp.Or(t.name, t.global), Reason: ReasonNoConnection})
+		}
+	}
+	for ref := range p.watchers {
+		if ref.Node == peer {
+			delete(p.watchers, ref)
+		}
+	}
+	// A watch whose call has yet to take its answer: if the answer came
+	// before the link went, the watch worked, and this is its Down.
+	for _, a := range p.awaiting {
+		if a.node == peer && !a.down {
+			a.down, a.reason = true, ReasonNoConnection
+		}
+	}
+	return downs, exits
+}
+
+// monitor places from's watch of to under ref: on a process of this node at
+// once, with l nil, and on one of a peer over l, the link to it.
+func (n *Node) monitor(from PID, to Target, ref uint64, l *outLink) error {
+	pid, name := to.target()
+	if l == nil {
+		n.deliverMonitor(from, pid, name, ref, nil)
+		return nil
+	}
+	env := wire(procv1.Kind_KIND_MONITOR, from, pid, name)
+	env.Ref = ref
+	return l.send(env)
+}
+
+func (n *Node) demonitor(from PID, to Target, ref uint64) error {
+	pid, name := to.target()
+	if pid.Node == n.id.Name {
+		n.deliverDemonitor(from, pid, name, ref)
+		return nil
+	}
+	env := wire(procv1.Kind_KIND_DEMONITOR, from, pid, name)
+	env.Ref = ref
+	return n.route(context.Background(), pid.Node, env)
+}
+
+// down tells a watcher that what it monitors is gone. via is the inbound
+// link its watch came by, and dispatching is as for reply.
+func (n *Node) down(from, to PID, ref uint64, reason string, via *inLink, dispatching bool) error {
+	if to.Node == n.id.Name {
+		n.deliverDown(from, to, ref, reason)
+		return nil
+	}
+	env := wire(procv1.Kind_KIND_DOWN, from, to, "")
+	env.Ref, env.Reason = ref, wireText(reason)
+	return n.routeOrCut(to.Node, env, via, dispatching)
+}
+
+// deliverMonitor places a monitor, or a link, of from on a process of this
+// node; via is the inbound link it came by, nil for one of this node.
+func (n *Node) deliverMonitor(from, to PID, name string, ref uint64, via *inLink) {
+	r := Ref{Node: from.Node, ID: ref}
+	p := n.lookup(to, name)
+	if p == nil || !p.addWatcher(r, watcher{pid: from, via: via}) {
+		_ = n.down(to, from, ref, ReasonNoProc, via, true)
+	}
+}
+
+func (n *Node) deliverDemonitor(from, to PID, name string, ref uint64) {
+	if p := n.lookup(to, name); p != nil {
+		p.removeWatcher(Ref{Node: from.Node, ID: ref})
+	}
+}
+
+func (n *Node) deliverDown(from, to PID, ref uint64, reason string) {
+	if to.ID == 0 && from.Node == n.id.Name { // the node's own, from a process of it: a Wait
+		n.waitersMu.Lock()
+		ch := n.waiters[ref]
+		delete(n.waiters, ref)
+		n.waitersMu.Unlock()
+		if ch != nil {
+			ch <- reason // its one place, kept for this
+		}
+		return
+	}
+	p := n.lookup(to, "")
+	if p == nil {
+		return
+	}
+	r := Ref{Node: n.id.Name, ID: ref}
+	switch t, link, ok := p.dropWatch(r, reason); {
+	case !ok: // demonitored or unlinked meanwhile
+	case link:
+		p.exitSignal(from, cmp.Or(t.name, t.global), reason)
+	default:
+		p.push(item{from: from, down: &Down{Ref: r, PID: from, Name: cmp.Or(t.name, t.global), Reason: reason}})
+	}
+}
+
+// Wait waits until a process of this node exits, or ctx is done, and
+// returns its exit reason: what a program that runs its services under one
+// supervisor needs to stop when it gives up, and, after Exit, to know it
+// is down. The target is a PID, a Name or a global name; one that no
+// process of this node holds, or that has exited, is ErrNoProc, so after
+// Exit it says the process is gone already. A process of a peer is an
+// error: Wait is a watch placed without a process, which only a process of
+// this node can carry.
+func (n *Node) Wait(ctx context.Context, to Target) (string, error) {
+	to, _ = n.resolveTarget(to)
+	pid, name := to.target()
+	if pid.Node != n.id.Name && pid.Node != "" {
+		return "", fmt.Errorf("proc: %v is a process of %s: Wait is for a process of this node", to, pid.Node)
+	}
+	p := n.lookup(pid, name)
+	if p == nil {
+		return "", ErrNoProc
+	}
+	ref := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)}
+	ch := make(chan string, 1)
+	n.waitersMu.Lock()
+	n.waiters[ref.ID] = ch
+	n.waitersMu.Unlock()
+	forget := func() {
+		n.waitersMu.Lock()
+		delete(n.waiters, ref.ID)
+		n.waitersMu.Unlock()
+	}
+	if !p.addWatcher(ref, watcher{pid: n.PID()}) {
+		forget()
+		return "", ErrNoProc
+	}
+	select {
+	case reason := <-ch:
+		return reason, nil
+	case <-ctx.Done():
+		p.removeWatcher(ref)
+		forget()
+		return "", ctx.Err()
+	}
+}

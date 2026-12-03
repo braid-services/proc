@@ -1,0 +1,134 @@
+package proc
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+
+	procv1 "braid.services/proc/proto/braid/proc/v1"
+)
+
+// maxText is how long a process name, or a reason sent to a peer, may be.
+const maxText = 16 << 10
+
+// minMessageSize is the least Config.MaxMessageSize, which an envelope with
+// a name and a reason of maxText each fits well within.
+const minMessageSize = 64 << 10
+
+// unixNanos is a deadline in unix nanoseconds, held to what an int64 can
+// say: one past the year 2262 becomes the latest, which is as good as none
+// and, unlike an overflow, still in the future.
+func unixNanos(t time.Time) int64 {
+	if t.After(latest) {
+		return math.MaxInt64
+	}
+	return t.UnixNano()
+}
+
+var latest = time.Unix(0, math.MaxInt64)
+
+// wire starts an envelope from a process of this node to one of the node it
+// is sent to; the node names are the link's, not the envelope's.
+func wire(kind procv1.Kind, from, to PID, name string) *procv1.Envelope {
+	return &procv1.Envelope{
+		Kind:            kind,
+		FromIncarnation: from.Incarnation, FromId: from.ID,
+		ToIncarnation: to.Incarnation, ToId: to.ID, ToName: wireName(name),
+	}
+}
+
+// validName reports whether a process name can travel to a peer: valid
+// UTF-8, which protobuf needs of a string, and at most maxText bytes.
+// WithName refuses any other.
+func validName(name string) bool { return len(name) <= maxText && utf8.ValidString(name) }
+
+// validMetadata reports whether each key and value of md is a valid name.
+func validMetadata(md map[string]string) bool {
+	for k, v := range md {
+		if !validName(k) || !validName(v) {
+			return false
+		}
+	}
+	return true
+}
+
+// wireName is name as a peer is sent it: as it is, or, for one that cannot
+// travel and so no process holds, "", which with no PID is no process, so
+// the peer answers as for one that does not exist.
+func wireName(name string) string {
+	if !validName(name) {
+		return ""
+	}
+	return name
+}
+
+// wireText is an exit reason or an error's text as a peer is sent it: valid
+// UTF-8, and at most about maxText bytes, so that no answer outgrows a frame
+// for it.
+func wireText(s string) string {
+	if len(s) > maxText { //nomutant:conditionals-boundary s[:maxText] of a string maxText long is the string
+		s = s[:maxText]
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
+// encode puts m in env, a message or a call to a peer, or a reply, and
+// checks that the peer can be sent it (see fits).
+func (n *Node) encode(env *procv1.Envelope, m proto.Message) error {
+	if err := encodeBody(env, m); err != nil {
+		return err
+	}
+	for k, v := range env.GetMetadata() {
+		if !utf8.ValidString(k) || !utf8.ValidString(v) {
+			return fmt.Errorf("proc: encode: metadata %q is not valid UTF-8", k)
+		}
+	}
+	return n.fits(env)
+}
+
+// fits fails an envelope larger than a peer's server takes, which would end
+// the link it went on.
+func (n *Node) fits(env *procv1.Envelope) error {
+	if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit {
+		return fmt.Errorf("%w: %d bytes encoded, Config.MaxMessageSize allows %d", ErrTooLarge, size, limit)
+	}
+	return nil
+}
+
+func encodeBody(env *procv1.Envelope, m proto.Message) error {
+	b, err := proto.Marshal(m)
+	if err != nil {
+		return fmt.Errorf("proc: encode: %w", err)
+	}
+	env.BodyType, env.Body = typeName(m), b
+	return nil
+}
+
+func decodeBody(env *procv1.Envelope) (proto.Message, error) {
+	if env.GetBodyType() == "" {
+		return nil, errors.New("proc: empty body")
+	}
+	mt, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(env.GetBodyType()))
+	if err != nil {
+		return nil, err
+	}
+	m := mt.New().Interface()
+	if err := proto.Unmarshal(env.GetBody(), m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func typeName(m proto.Message) string {
+	if m == nil {
+		return ""
+	}
+	return string(m.ProtoReflect().Descriptor().FullName())
+}

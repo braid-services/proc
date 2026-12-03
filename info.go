@@ -1,6 +1,10 @@
 package proc
 
 import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -127,4 +131,113 @@ type NodeInfo struct {
 	Exited      uint64
 	DeadLetters uint64
 	Links       []LinkInfo // ordered by peer name, outbound before inbound
+}
+
+// Processes snapshots every local process, ordered by PID.
+func (n *Node) Processes() []Info {
+	n.mu.RLock()
+	procs := slices.Collect(maps.Values(n.procs))
+	n.mu.RUnlock()
+	slices.SortFunc(procs, func(a, b *proc) int { return cmp.Compare(a.pid.ID, b.pid.ID) }) // PIDs never change
+	out := make([]Info, len(procs))
+	for i, p := range procs {
+		out[i] = p.info()
+	}
+	return out
+}
+
+// Process snapshots one local process.
+func (n *Node) Process(pid PID) (Info, bool) {
+	p := n.local(pid)
+	if p == nil {
+		return Info{}, false
+	}
+	return p.info(), true
+}
+
+// Inspect asks a local process what it currently believes: the map its
+// WithInspect function returns, produced on the process's own goroutine
+// between two messages. A process busy in a handler answers when it next
+// calls Receive; ctx bounds the wait, and the error then wraps ctx.Err(). A
+// process that is gone, or exits before answering (its inspect function
+// panicked), is ErrNoProc, and one asked to exit may be at once.
+func (n *Node) Inspect(ctx context.Context, pid PID) (map[string]string, error) {
+	p := n.local(pid)
+	if p == nil {
+		return nil, ErrNoProc
+	}
+	return p.inspectNow(ctx)
+}
+
+// Info snapshots the node.
+func (n *Node) Info() NodeInfo {
+	n.mu.Lock()
+	info := NodeInfo{
+		ID:          n.id,
+		Processes:   len(n.procs),
+		Spawned:     n.spawned.Load(),
+		Exited:      n.exited.Load(),
+		DeadLetters: n.deadLetters.Load(),
+	}
+	if s := n.started.Load(); s != 0 {
+		info.StartedAt = time.Unix(0, s)
+	}
+	for _, l := range n.out {
+		li := l.info()
+		li.Sessions = n.epochs[l.peer.Name]
+		info.Links = append(info.Links, li)
+	}
+	for peer := range n.backoff {
+		if r := n.backedOff(peer); r != nil {
+			info.Links = append(info.Links, LinkInfo{
+				Peer: NodeID{Name: peer}, Outbound: true, State: LinkDown,
+				Reconnects: n.dials[peer], LastError: r.why, RetryAt: r.at, Sessions: n.epochs[peer],
+			})
+		}
+	}
+	for _, l := range n.in {
+		li := l.info()
+		li.Sessions = n.epochs[l.peer.Name]
+		info.Links = append(info.Links, li)
+	}
+	n.mu.Unlock()
+	// Outbound links were collected first, so a stable sort by peer keeps
+	// each peer's outbound link ahead of its inbound one.
+	slices.SortStableFunc(info.Links, func(a, b LinkInfo) int { return cmp.Compare(a.Peer.Name, b.Peer.Name) })
+	return info
+}
+
+func (p *proc) info() Info {
+	p.mu.Lock()
+	monitors, links, watchers := len(p.monitors), len(p.links), len(p.watchers)
+	p.mu.Unlock()
+	info := Info{
+		PID:           p.pid,
+		Name:          p.name,
+		Label:         p.label,
+		Type:          p.typ,
+		Parent:        p.parent,
+		State:         State(p.state.Load()),
+		StartedAt:     p.started,
+		Received:      p.received.Load(),
+		Sent:          p.sent.Load(),
+		CallsInFlight: uint32(p.callsInFlight.Load()),
+		Monitors:      monitors,
+		Links:         links,
+		Watchers:      watchers,
+		TrapExit:      p.trapExit.Load(),
+	}
+	info.Busy, info.BusyFor, _ = p.busyTimes()
+	if t := p.lastMsg.Load(); t != nil {
+		info.LastMessage = *t
+	}
+	info.Mailbox.Depth = p.mbox.len()
+	info.Mailbox.Limit = int(p.limit)
+	if at := p.mbox.oldestStamp(); at != 0 {
+		info.Mailbox.OldestAge = time.Since(time.Unix(0, at))
+	}
+	// Peak is measured at batch swaps; a mailbox nobody is taking from has
+	// its peak right now.
+	info.Mailbox.Peak = max(int(p.mbox.peak.Load()), info.Mailbox.Depth)
+	return info
 }
