@@ -57,32 +57,42 @@ func (a Addr[M]) String() string {
 func (a Addr[M]) target() (PID, string) { return a.pid, a.name }
 func (a Addr[M]) globalName() string    { return a.global }
 
-// Call sends req to the address and waits for the reply, typed as R:
+// Call sends req to the address and waits for its reply, typed as R:
 //
 //	resp, err := addr.Call[*orderspb.Reserved](ctx, from, &orderspb.Order{…})
 //
-// from is who calls: the Node, or a Process from inside its handler, whose
-// call carries the metadata of the message it is handling with ctx's merged
-// over it. Replies do not pass through the mailbox, so calling from inside a
-// process never reorders its messages. The callee sees ctx's deadline as the
-// call's (Msg.Context). Call blocks until the answer comes, ctx ends or
-// Stop gives up on it, and may be made from any goroutine; a process that
-// calls itself from its own goroutine gets no answer, and waits for ctx or
-// Stop.
+// from is the [Node], or a [Process] calling from its handler. req carries
+// ctx's metadata; from a process, merged over that of the message it is
+// handling. The callee sees ctx's deadline as the call's ([Msg.Context]).
+// The reply does not pass through the caller's mailbox, so a call never
+// reorders a process's messages.
 //
-// A callee that does not take req's type, or a reply of another type than
-// R, is ErrType; a handler error is a *RemoteError; a callee that is gone, or
-// exits before answering, is ErrNoProc, as is one a peer's Policy refuses;
-// one whose mailbox is full (see WithMailboxLimit) is ErrMailboxFull, and
-// never saw req; a req to a peer, or its reply, that encodes larger than the
-// sending node's Config.MaxMessageSize is ErrTooLarge; a peer that cannot be
-// reached is a *LinkError, whose Unsent says that req never left; a call
-// still waiting when Stop gives up on it is ErrNodeStopped.
-// If ctx ends first, Call returns its error, and req may have been handled;
-// a ctx already done sends nothing.
+// Call may be made from any goroutine. It waits until the reply comes, ctx
+// ends, or Stop gives up on it; a process calling itself from its own
+// goroutine waits for one of the last two. To a peer with no link yet, it
+// first waits for the dial ([Config.DialTimeout], [Config.DialBackoff]).
 //
-// It lets a contract package write its protocol once, as a method per
-// operation on its own address type, which names R so callers do not:
+// Call returns
+//   - [ErrType] if the callee does not take req's type, or replies with
+//     another type than R;
+//   - a [*RemoteError] if the handler replied with an error;
+//   - [ErrNoProc] if the callee is gone, exits before answering, or a peer's
+//     [Policy] refuses the call;
+//   - [ErrMailboxFull] if the callee's mailbox is full ([WithMailboxLimit]):
+//     it never saw req;
+//   - [ErrTooLarge] if a req to a peer, or its reply, encodes larger than
+//     the sending node's [Config.MaxMessageSize];
+//   - a [*LinkError] if the peer cannot be reached: Unsent set means req
+//     never left;
+//   - [ErrNodeStopped] if the call is to a peer once the node has stopped,
+//     or still waits when Stop gives up on it;
+//   - ctx's error if ctx ends first, when req may have been handled; a ctx
+//     already done sends nothing;
+//   - an error of its own if req cannot be encoded, or the address's node
+//     name is not valid ([Config.Name]).
+//
+// A contract package can write its protocol once, a method per operation on
+// its own address type, which names R so callers do not:
 //
 //	type StockAddr struct{ proc.Addr[*Command] }
 //
@@ -98,21 +108,24 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 	return typed[R](o.n.doCall(ctx, o.from, o.p, a.dest(), req, o.md))
 }
 
-// Send delivers m to the address, local or remote, from the Node or a
-// Process, and returns once m is queued; it may be called from any
-// goroutine. From a process, m carries the metadata of the message it is
-// handling with ctx's merged over it; from the node, ctx's. ctx bounds only the wait for a connection to
-// a peer the node has no link to yet, and while dials to the peer are failing
-// it does not wait at all (see Config.DialBackoff). A process of this node
-// gets m itself, not a copy, as a callee gets a Call's req: a sender that
-// changes m once sent clones it first.
+// Send delivers m to the address, from the [Node] or a [Process], and
+// returns once m is queued; it may be called from any goroutine. m carries
+// ctx's metadata; from a process, merged over that of the message it is
+// handling. ctx bounds only the wait for the dial to a peer with no link yet
+// ([Config.DialTimeout], [Config.DialBackoff]). A process of this node gets
+// m itself, not a copy, as a callee gets a Call's req: a sender that changes
+// m once sent clones it first.
 //
-// Sending to a process that does not exist is not an error (it is a dead
-// letter), and a nil error does not say m arrived. An error says m was not
-// sent: ErrTooLarge, or another error, when it cannot be encoded or its
-// node's name cannot travel; a *LinkError, its Unsent set, when the peer
-// cannot be reached or its link is full (ErrLinkBusy); ctx's error;
-// ErrNodeStopped for a peer once the node has stopped.
+// A nil error does not say m arrived: a message to a process that does not
+// exist is a dead letter, not an error. An error says m was not sent:
+//   - [ErrTooLarge] if m, to a peer, encodes larger than
+//     [Config.MaxMessageSize];
+//   - an error of its own if m cannot be encoded, or the address's node name
+//     is not valid ([Config.Name]);
+//   - a [*LinkError], Unsent set, if the peer cannot be reached or its link
+//     is full ([ErrLinkBusy]);
+//   - ctx's error, if ctx ends before the dial does;
+//   - [ErrNodeStopped], to a peer once the node has stopped.
 func (a Addr[M]) Send(ctx context.Context, from Caller, m M) error {
 	o := from.origin(ctx)
 	return o.n.send(ctx, o.from, o.p, a.dest(), m, o.md)
@@ -178,8 +191,8 @@ func typed[R proto.Message](res callResult) (R, error) {
 type mdKey struct{}
 
 // WithMetadata returns a context carrying md, merged over any metadata already
-// in ctx. Every send and call made with ctx propagates it with the message,
-// merged, from a process, over what the process inherited.
+// in ctx. Every send and call made with ctx carries it; from a process,
+// merged over the metadata the process inherited.
 func WithMetadata(ctx context.Context, md Metadata) context.Context {
 	if old := MetadataFrom(ctx); len(old) > 0 {
 		merged := maps.Clone(old)

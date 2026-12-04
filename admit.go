@@ -44,12 +44,15 @@ func (o Op) String() string {
 
 // Policy says what a peer may ask of this node's processes: op of the process
 // registered under name, or, for one the peer addresses by PID, under the
-// name it was spawned with, "" if none. Config.Admit returns one per inbound
-// link, which judges everything the peer sends over it for as long as it
-// lasts. A request it refuses is answered as if the process did not exist:
-// a call fails with ErrNoProc, a monitor or a link gets Down{noproc}, and a
-// message or an exit is dropped. This node counts each as a dead letter with
-// reason ReasonDenied.
+// name it was spawned with ("" if none). [Config.Admit] returns one per
+// inbound link, which judges everything the peer sends over it for as long
+// as the link lasts.
+//
+// A request it refuses is answered as if the process did not exist, and
+// counted as a dead letter with reason [ReasonDenied]:
+//   - a call fails with [ErrNoProc];
+//   - a monitor or a link gets Down{noproc};
+//   - a message or an exit is dropped.
 //
 // It runs on the goroutine that reads the link, for every request on it, so
 // it should not block; one Policy serving several links runs on each of

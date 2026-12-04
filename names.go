@@ -1,18 +1,15 @@
 package proc
 
 // Global addresses whichever process holds Name among the installation's
-// global names (Config.Names), wherever it runs. The sender's node looks the
-// name up, and the message goes to the PID it finds, as if addressed by it:
-// nothing on the wire changes. A name no one holds, or a node without Names,
-// is a process that does not exist: a call fails with ErrNoProc, a monitor or
-// a link gets Down{noproc} with Name set to the global name, and a message is
-// a dead letter. The empty Name is no name: Global{} addresses nothing, as
-// the zero PID does.
+// global names ([Config.Names]), wherever it runs. The sender's node looks
+// the name up at each send, and the message goes to the PID it finds, as if
+// addressed by it: nothing on the wire changes. One sent just after the
+// holder moved, before the store knows it, reaches the old holder.
 //
-// A message goes to the holder Names.Lookup returns at the moment it is
-// sent: one sent just after the holder moved, before the node's Names knows
-// it, reaches the old one, which is noproc once it has exited, and
-// noconnection if its node is gone.
+// A name no one holds, or a node without Names, is a process that does not
+// exist: a call fails with [ErrNoProc], a monitor or a link gets
+// Down{noproc} with Name set to the global name, and a message is a dead
+// letter. Global{} addresses nothing, as the zero PID does.
 type Global struct{ Name string }
 
 // String formats g as {name@global}.
@@ -26,8 +23,8 @@ type globalTarget interface{ globalName() string }
 
 // Names looks up the installation's global names, each held by one process
 // at a time, for Global targets. The node calls Lookup from any goroutine
-// that sends, several at once. proc only looks names up: who holds one is
-// the store's to keep, freeing a name its holder no longer needs included.
+// that sends, several at once. proc only looks names up: the store keeps who
+// holds each, and frees a name its holder no longer needs.
 // Node.Wait tells code on the holder's node when the holder exits; a watcher
 // elsewhere may hear of the exit, by a Down, before the name is free.
 type Names interface {

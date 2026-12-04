@@ -131,36 +131,39 @@ func parentPID(p *proc) PID {
 
 // Process is a goroutine with a mailbox of M and a cluster-wide PID.
 //
-// Receive and ReceiveTimeout belong to the process's own goroutine. Its
-// other methods may be called from any goroutine: other goroutines may send
-// and call as the process, spawn, monitor and link as it, ask another
-// process to exit, and use its PID, Addr, Node, Context and Log; a message's
-// Reply works from anywhere. A send from another goroutine inherits the
-// metadata of whatever
-// message the process is handling at that moment, and a Call made there
-// shows the process as waiting on a reply, so a goroutine that feeds a
-// process, one blocked on a read say, sends to it as the node instead:
+// Receive and ReceiveTimeout belong to the process's own goroutine; its
+// other methods may be called from any goroutine, and a message's Reply from
+// anywhere. A goroutine that sends or calls as the process acts as it,
+// though: a send inherits the metadata of the message the process is
+// handling at that moment, and a call shows the process as waiting on a
+// reply. So a goroutine that feeds a process, one blocked on a read say,
+// sends to it as the node instead:
 //
 //	_ = p.Addr().Send(ctx, p.Node(), m)
 type Process[M proto.Message] struct{ *proc }
 
 // Spawn starts fn as a process that accepts messages of type M, and returns
-// its address once it is registered, without waiting for it to run. The
-// process ends when fn returns; nil means exit reason "normal", otherwise the
-// error text is the reason. A process asked to exit (Exit), or ended by a
-// process it is linked to, exits with that reason whatever fn returns; an
-// *ExitError returned gives its Reason, and context.Canceled returned while
-// the node stops gives ReasonShutdown. A panic is recovered, logged with its
-// stack, and becomes reason "panic: …"; runtime.Goexit is ReasonGoexit.
+// its address once it is registered, without waiting for it to run. M may be
+// a concrete type (one contract per process), an interface the accepted
+// types implement, or proto.Message for an untyped process.
 //
-// M may be a concrete type (one contract per process), an interface the
-// accepted types implement, or proto.Message for an untyped process.
+// The process ends when fn returns. One asked to exit ([Process.Exit],
+// [Node.Exit]), or ended by a process it is linked to, exits with that
+// reason, whatever fn returns. Otherwise its exit reason is
+//   - "normal" if fn returns nil;
+//   - the Reason of an [*ExitError] fn returns;
+//   - [ReasonShutdown] if fn returns context.Canceled while the node stops;
+//   - the text of any other error fn returns;
+//   - "panic: …" if fn panics: the panic is recovered, and logged with its
+//     stack;
+//   - [ReasonGoexit] if fn calls runtime.Goexit.
 //
-// Spawn fails with ErrNameTaken for a name WithName gives that another
-// process holds, with ErrNodeStopped once Stop has begun, and with an error
-// that says why for an option it cannot honour: a name that cannot travel, a
-// negative WithMailboxLimit, or LinkParent or LinkChild, which need a
-// parent.
+// Spawn fails with
+//   - [ErrNameTaken] if another process holds the name [WithName] gives;
+//   - [ErrNodeStopped] once Stop has begun;
+//   - an error of its own for an option it cannot honour: a name that cannot
+//     travel, a negative [WithMailboxLimit], or [LinkParent] or [LinkChild],
+//     which need a parent.
 func (n *Node) Spawn[M proto.Message](fn func(*Process[M]) error, opts ...SpawnOption) (Addr[M], error) {
 	a, _, err := spawn(n, fn, opts, nil, false)
 	return a, err
@@ -323,17 +326,15 @@ func (p *proc) Context() context.Context { return p.ctx }
 func (p *proc) Log() *slog.Logger { return p.log }
 
 // SendTo delivers msg from the process to an untyped target, such as a Msg's
-// From, as Addr.Send does to a typed one, carrying the metadata of the
-// message the process is handling. A first send to a node with no link yet
-// waits for the dial, up to Config.DialTimeout, unless dials to it are
-// failing (Config.DialBackoff). The target's type is checked on delivery
-// only. It fails as Addr.Send does.
+// From, as [Addr.Send] does to a typed one, and fails as it does. msg
+// carries the metadata of the message the process is handling; its type is
+// checked on delivery only. To a node with no link yet, it waits for the
+// dial ([Config.DialTimeout], [Config.DialBackoff]).
 //
-// It takes no ctx, as Exit takes none: a process carries its own, the
-// metadata it inherits and the node's DialTimeout. Its own Context would be
-// no better, since it ends as the process is asked to exit, when a process
-// may still have a send to make. For a ctx of its own, a process sends
-// through the address: AddrOf[proto.Message](to).Send(ctx, p, msg).
+// It takes no ctx, as Exit takes none: the dial bounds the wait. The
+// process's own Context would not do, since it ends when the process is
+// asked to exit, which may still have sends to make. For a ctx of its own, a
+// process sends through the address: AddrOf[proto.Message](to).Send(ctx, p, msg).
 func (p *proc) SendTo(to Target, msg proto.Message) error {
 	return p.n.send(context.Background(), p.pid, p, destOf(to), msg, p.outgoing(nil))
 }

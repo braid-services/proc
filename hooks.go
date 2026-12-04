@@ -35,21 +35,22 @@ type ReceiveInfo struct {
 // calls Receive (nil) or exits (nil if normally, else its reason).
 type Done func(err error)
 
-// Hooks is the single tap for observability. Every method is called
-// synchronously on the goroutine doing the work, several at once, and never
-// with the node's or a process's lock held (I23), so implementations must be
-// cheap and safe for concurrent use. They may inspect the node (Info,
-// Processes, Process), but not otherwise call back into it: a hook can run
-// while a peer's link is dispatched or torn down, and Stop, Disconnect, or a
-// send, call or watch that dials the peer would wait for that to end, and so
-// for the hook. Embed NopHooks and override what you need; combine several
-// with JoinHooks.
+// Hooks is the single tap for observability. Embed [NopHooks] and override
+// what you need; combine several with [JoinHooks].
+//
+// Every method is called synchronously on the goroutine doing the work,
+// several at once, and never with the node's or a process's lock held (I23),
+// so implementations must be cheap and safe for concurrent use. A hook may
+// inspect the node ([Node.Info], [Node.Processes], [Node.Process]), but not
+// otherwise call back into it: it can run while a peer's link is dispatched
+// or torn down, and Stop, Disconnect, or a send, call or watch that dials the
+// peer would wait for that to end, and so for the hook.
 //
 // OnSend and OnReceive return the metadata to use from then on, which is how
-// trace context is propagated: OnSend may add to what leaves, and what
+// trace context propagates: OnSend may add to what leaves, and what
 // OnReceive returns is what the process's own sends inherit while it handles
-// the message. They must not modify md, which may be shared; return a copy
-// to change it.
+// the message. Neither may modify md, which may be shared; return a copy to
+// change it.
 type Hooks interface {
 	// OnSpawn runs on the spawning goroutine once the process is
 	// registered, before it runs.

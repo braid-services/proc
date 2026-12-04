@@ -72,20 +72,12 @@ func (n *Node) route(ctx context.Context, node string, env *procv1.Envelope) err
 	return l.send(env)
 }
 
-// routeOrCut routes a reply or a Down. The peer waits for those over a link
-// of its own, which stays up when this node cannot reach it back, so it would
-// never learn that one was lost. When one cannot be routed, that link goes
-// too, told why: the peer sees this node as unreachable, its calls fail and
-// its monitors fire, as if the connection had broken both ways. That link is
-// via, the one the call or the watch came by: one that has replaced it since
-// belongs to a session owed nothing, and a closed one takes no cut. A nil via
-// (a request of this node's, or one already answered) cuts nothing.
-//
-// An answer dispatch makes itself (no such process, wrong type) runs on via,
-// holding it: closing that link, as Stop and Disconnect do, waits for the
-// frame. It must not wait for a dial there. With no link to the peer yet, it
-// is queued on the dial, which writes it first, in order with the other
-// answers, once the link is up.
+// routeOrCut routes a reply or a Down. If the peer cannot be reached (a
+// *LinkError), it cuts via, the link the request came by, so that the peer
+// sees this node as unreachable instead of waiting for the answer (I13); a
+// nil via cuts nothing. dispatching says the caller dispatches a frame of
+// via and holds it: an answer to a peer with no link yet is then queued on
+// the dial, not waited for (I12). docs/DESIGN.md says why, for both.
 func (n *Node) routeOrCut(node string, env *procv1.Envelope, via *inLink, dispatching bool) error {
 	var err error
 	if dispatching {

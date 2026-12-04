@@ -21,9 +21,10 @@ var (
 )
 
 // peerState is what this node holds of one peer name, under n.mu. A peer
-// with a link that went in keeps it for as long as the node runs, which its
-// dials or lastIn keep from being empty; one never linked has it only while
-// a dial to it is under way or backs off (see prune).
+// whose incarnation this node has seen, by a link or from Membership, keeps
+// it for as long as the node runs, since newest is never forgotten; one
+// never met has it only while a dial to it is under way or backs off (see
+// prune).
 type peerState struct {
 	out     *outLink // the link this node sends on
 	in      *inLink  // the link the peer sends this node on (see serveLink)
@@ -119,24 +120,15 @@ func (n *Node) meet(peer NodeID) (why, stale error) {
 	return nil, nil
 }
 
-// supersede makes way for a link with peer: it refuses a stale incarnation,
-// and drops the links with an older one; the links of a session the peer
-// says it ended, session being its count of ended sessions; and, if replace
-// is set, an inbound link from the same one, which lost its session. It
-// reports whether it dropped any; it lets go of n.mu while it does, so the
-// caller then judges afresh. Called with n.mu held.
-//
-// Each node counts, per peer, the sessions with it that ended (epochs):
-// one more each time it declares the peer down, and each link says how many,
-// the dialer in its metadata and the server in its Hello. The peer ends its
-// session when its link from this node ends, or it declares this node down
-// for another reason (Disconnect, Membership), and this node sees its links
-// end then too, unless it had none, or opened one the peer had ended by the
-// time it came up. Then only the count tells it: it takes the peer's, rather
-// than count one more, so that the two agree. It takes a new incarnation's
-// count too, whatever it is, once the links with the old one are gone. A
-// dialer that hears a smaller count than its own dialed in a session it
-// ended since, and drops the link (see finishDial).
+// supersede makes way for a link with peer. It refuses a stale incarnation,
+// and drops the peer's links if they are with an older incarnation, if the
+// peer counts more ended sessions than this node (session, from its
+// handshake), or, with replace, if an inbound link from the same
+// incarnation is in already, which the peer gave up. After a restart or an
+// end it takes the peer's count rather than count one more, so that both
+// ends agree (I08; docs/DESIGN.md, "Sessions are counted on both ends").
+// Called with n.mu held, which it lets go of while it drops links: it
+// reports whether it did, and the caller then judges afresh.
 func (n *Node) supersede(peer NodeID, session uint64, replace bool) (dropped bool, err error) {
 	why, err := n.meet(peer)
 	if err != nil {
@@ -185,21 +177,11 @@ func (n *Node) admit(peer NodeID, session uint64) error {
 	}
 }
 
-// outLost handles the outbound link l breaking.
-//
-// The two directions are independent streams, so an envelope the peer sent
-// can still be in flight on the inbound link when the outbound one fails.
-// The peer is therefore declared down only once the inbound link has ended
-// (everything it sent has then been dispatched, in order), or when there is
-// no inbound link at all. An outbound failure alone just drops that link; the
-// next send dials again. A peer that ended the session itself, and dialed
-// again before this node saw its link from it end, says so in the handshake:
-// in its metadata if it dials, in its Hello if this node does (see
-// supersede).
-//
-// A link that ends within DialTimeout of coming up counts as a dial that
-// failed (Config.DialBackoff): a path to the peer that keeps breaking then
-// fails sends at once for a while, rather than redial at every send.
+// outLost handles the outbound link l breaking: it drops l, and the next send
+// dials again. It declares the peer down only if no inbound link is left;
+// otherwise the inbound link's end does, once all it carried is dispatched
+// (I07; docs/DESIGN.md, "A peer going down"). A link that ends within
+// DialTimeout of coming up counts as a failed dial (Config.DialBackoff).
 func (n *Node) outLost(l *outLink, err error) {
 	peer := l.peer.Name
 	young := time.Since(l.established) < n.cfg.DialTimeout

@@ -216,9 +216,11 @@ type Node struct {
 }
 
 // NewNode validates cfg and returns a node that is not yet started. It
-// fails, with an error that names the field, when Name, Resolver or Admit is
-// missing, Name is not as Config.Name says, MaxMessageSize is
-// set below 64 KiB, or DialTimeout is negative.
+// fails, with an error that names the field, if
+//   - Name, Resolver or Admit is missing;
+//   - Name is not as [Config.Name] says;
+//   - MaxMessageSize is set below 64 KiB;
+//   - DialTimeout, MaxQueued or MaxQueuedBytes is negative.
 func NewNode(cfg Config) (*Node, error) {
 	if cfg.Name == "" || !validNode(cfg.Name) {
 		return nil, errors.New("proc: Config.Name is required, printable ASCII with no space at either end, and at most 16 KiB")
@@ -338,31 +340,34 @@ func (n *Node) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop asks every process to exit: its Context ends, and Receive returns
-// context.Canceled, which, returned by the process's function, makes its
-// exit reason ReasonShutdown. Stop waits for the processes until ctx is
-// done, then closes every link. Watchers of this node's processes receive
-// their Downs while the links are still up: every outbound link flushes, and
-// is waited on until its peer ends it, or ctx is done. Calls still waiting
-// then fail with ErrNodeStopped; no Hooks.OnLinkDown runs for the links Stop
-// closes. A dial in flight completes within Config.DialTimeout and its link
-// is discarded; Stop waits for it too, for the Membership's watch to end,
-// which it does once Stop has begun (its member hooks may run as the links
-// close), and for the end of a session already under way, its hooks run,
-// until ctx is done.
+// Stop stops the node, in this order:
+//   - Every process is asked to exit: its Context ends, and Receive returns
+//     context.Canceled, which, returned by its function, makes its exit
+//     reason [ReasonShutdown]. Stop waits for the processes to exit.
+//   - Every link closes. Each outbound link flushes first, so that watchers
+//     on peers get the Downs of this node's processes, and is waited on
+//     until its peer ends it. No [Hooks].OnLinkDown runs for these links.
+//   - Calls still waiting fail with [ErrNodeStopped].
 //
-// If ctx cuts any of these waits short, Stop returns its error once ctx is
-// done and the node takes no new link. What it began goes on without it, on
-// a goroutine of the node's, for as long as a process or a hook it waits
-// for runs: the links close, one a hook holds once the hook returns, and
-// then the calls still waiting fail. Any hook may still run after it
-// returns: no hook runs on the node's goroutines after a Stop that returned
-// nil. A call made while the first runs returns at once, with an error that
-// matches ErrNodeStopped: it cannot say the node has stopped. A later call
-// waits, until its own ctx is done, for what the first began and for what
-// that left running, and returns nil on the same terms, even with a ctx
-// done already. Stop waits for the node's processes and hooks, so none of
-// them may call it: one that does waits for itself.
+// Stop also waits for a dial in flight, which completes within
+// [Config.DialTimeout] and whose link is discarded; for the Membership's
+// watch to end, which it does once Stop has begun, its member hooks perhaps
+// running as the links close; and for the end of a session already under
+// way, its hooks run. No wait lasts past ctx's end.
+//
+// If ctx cuts a wait short, Stop returns ctx's error, and the node takes no
+// new link. What Stop began goes on, on a goroutine of the node's, while a
+// process or a hook it waits for still runs: the links close, one a hook
+// holds once the hook returns, then the calls still waiting fail. Hooks may
+// run after such a Stop returns; none runs on the node's goroutines after a
+// Stop that returned nil.
+//
+// A Stop called while the first runs returns at once, with an error that
+// matches [ErrNodeStopped]: it cannot say the node has stopped. A later one
+// waits, until its own ctx is done, for what the first began and what that
+// left running, and returns nil on the same terms, even with a ctx done
+// already. No process or hook may call Stop: Stop waits for them, so it
+// would wait for itself.
 func (n *Node) Stop(ctx context.Context) error {
 	giveUp := func() {}
 	n.mu.Lock()

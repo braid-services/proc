@@ -77,23 +77,26 @@ type answerTo struct {
 	via *inLink // the inbound link a peer's call came by
 }
 
-// Reply answers the message, if IsCall is true, and is ErrNotCall if not.
-// The message holds all it takes, so a reply can wait: m can be kept, or
-// handed to another goroutine or process, and answered from there. It
-// returns once the answer is queued, which, for a caller on a node with no
-// link from this one yet, waits for the dial, up to Config.DialTimeout,
-// unless dials to it are failing (Config.DialBackoff). A call is answered
-// once, by the Reply that takes it. A Reply that finds it answered already,
-// by an earlier Reply, by the exit of the process that received m
-// (ErrNoProc), or, for a caller of this node, by Stop (ErrNodeStopped),
-// is dropped and returns nil.
+// Reply answers the message if it is a call ([Msg.IsCall]), and returns
+// [ErrNotCall] if not. m holds all a reply needs, so it can be kept, or
+// handed to another goroutine or process, and answered from there. Reply
+// returns once the answer is queued; to a caller on a node with no link from
+// this one yet, it first waits for the dial ([Config.DialTimeout],
+// [Config.DialBackoff]).
 //
-// The error of the Reply that takes the call says what became of its
-// answer, which is given either way: a reply to a peer's caller that does
-// not encode, or is larger than Config.MaxMessageSize (ErrTooLarge),
-// reaches the caller as that error instead, and a reply that cannot be
-// routed cuts the link the call came by, failing the caller with
-// ErrNoConnection.
+// A call is answered once. A Reply that finds it answered already is dropped
+// and returns nil: answered by an earlier Reply, by the exit of the process
+// that received m (ErrNoProc), or, for a caller of this node, by Stop
+// (ErrNodeStopped).
+//
+// The Reply that answers returns what became of the answer; the caller gets
+// one either way:
+//   - [ErrTooLarge], or an error of its own, if a reply to a peer's caller
+//     is larger than [Config.MaxMessageSize] or does not encode: the caller
+//     gets that error instead;
+//   - the routing error if the answer cannot go to the caller's node: a
+//     [*LinkError] also cuts the link the call came by, which fails the
+//     caller with [ErrNoConnection].
 func (m Msg[M]) Reply(resp proto.Message, err error) error {
 	if m.ref == 0 {
 		return ErrNotCall

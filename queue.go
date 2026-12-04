@@ -13,9 +13,10 @@ import (
 // unbounded, as Erlang's is: a send never blocks, which rules out
 // distributed deadlocks and keeps one slow process from stalling the link it
 // shares (WithMailboxLimit refuses rather than blocks). Producers append to
-// in under the mutex. The consumer owns out: when it runs dry, it swaps in for it, so the consumer
-// takes the lock once per batch rather than once per item, and the two
-// buffers are reused, so a mailbox that is kept up with allocates nothing.
+// in under the mutex. The consumer owns out: when it runs dry, it swaps in
+// for it, so it takes the lock once per batch rather than once per item, and
+// the two buffers are reused: a mailbox that is kept up with allocates
+// nothing.
 //
 // It also knows how long its oldest item has waited, reading the clock once
 // per batch rather than per item: when in goes from empty to holding
