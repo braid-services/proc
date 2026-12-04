@@ -50,3 +50,7 @@ a6cc92b1152d2cf9  mailbox.go busyTimes p.busy.Load() == m -> true: a retry for a
 faf6b19d5b101ac6  mailbox.go busyTimes p.busySince.Load() == since -> true: as above, for the other half of the torn-read check
 80678d0ee3a27404  mailbox.go busyTimes break removed: the loop reads again at most twice more, the same times up to the clock's advance meanwhile
 a1892e74bdcc872f  mailbox.go busyTimes break -> continue: as above, at most two more reads of the same times
+
+# Caught by go test -race, which this pass does not run, and without it only
+# by chance: judged by hand.
+45acb7f9fecfd8cc  process.go admitChild without the parent's lock: TestSpawnMonitorRacesParentExit reports the data race on the parent's maps under -race every run, and fails without it in about 3 runs in 10
