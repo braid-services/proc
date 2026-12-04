@@ -80,6 +80,44 @@ func (s StaticMembership) Watch(ctx context.Context) (<-chan MemberEvent, error)
 	return ch, nil
 }
 
+// watchMembership starts the node's watch of m, for Start, whose ctx bounds
+// the Watch call. Stop waits for the watch (n.watched). One that ctx or
+// Stop overtook is given up instead, which Stop does not wait for: it ends,
+// and what it still reports is drained, with no hook run for it.
+func (n *Node) watchMembership(ctx context.Context, m Membership) error {
+	watching, unwatch := context.WithCancel(n.ctx)
+	stop := context.AfterFunc(ctx, unlabelled(unwatch))
+	events, err := m.Watch(watching)
+	late := !stop()
+	if err != nil {
+		unwatch()
+		return fmt.Errorf("proc: membership: %w", err)
+	}
+	watched := make(chan struct{})
+	n.mu.Lock()
+	stopping := n.phase != phaseOpen
+	if !late && !stopping {
+		n.watched = watched
+	}
+	n.mu.Unlock()
+	if late || stopping {
+		unwatch()
+		go unlabelled(func() {
+			for range events {
+			}
+		})()
+		if stopping {
+			return ErrNodeStopped // Stop began while this watched
+		}
+		return fmt.Errorf("proc: membership: %w", context.Cause(ctx))
+	}
+	go unlabelled(func() {
+		defer close(watched)
+		n.watchMembers(events)
+	})()
+	return nil
+}
+
 func (n *Node) watchMembers(events <-chan MemberEvent) {
 	for ev := range events {
 		m, up, changed := n.recordMember(ev)

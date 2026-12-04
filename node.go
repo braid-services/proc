@@ -307,6 +307,8 @@ func (n *Node) PID() PID { return PID{Node: n.id.Name, Incarnation: n.id.Incarna
 // wait for the one in progress, each until its own ctx is done; once Stop
 // has begun, Start fails with ErrNodeStopped, whether or not one succeeded.
 func (n *Node) Start(ctx context.Context) error {
+	// A free slot is taken even with ctx done: a select of both would pick
+	// at random, and a Start after one that succeeded must do nothing.
 	select {
 	case n.starting <- struct{}{}:
 	default:
@@ -328,38 +330,9 @@ func (n *Node) Start(ctx context.Context) error {
 	}
 	now := time.Now()
 	if m := n.cfg.Membership; m != nil {
-		watching, unwatch := context.WithCancel(n.ctx)
-		stop := context.AfterFunc(ctx, unlabelled(unwatch)) // ctx bounds the Watch call too
-		events, err := m.Watch(watching)
-		late := !stop()
-		if err != nil {
-			unwatch()
-			return fmt.Errorf("proc: membership: %w", err)
+		if err := n.watchMembership(ctx, m); err != nil {
+			return err
 		}
-		watched := make(chan struct{})
-		n.mu.Lock()
-		stopping = n.phase != phaseOpen
-		if !late && !stopping {
-			n.watched = watched
-		}
-		n.mu.Unlock()
-		if late || stopping {
-			// A watch given up, which Stop does not wait for: it ends, and
-			// what it still reports is drained, with no hook run for it.
-			unwatch()
-			go unlabelled(func() {
-				for range events {
-				}
-			})()
-			if stopping {
-				return ErrNodeStopped // Stop began while this watched
-			}
-			return fmt.Errorf("proc: membership: %w", context.Cause(ctx))
-		}
-		go unlabelled(func() {
-			defer close(watched)
-			n.watchMembers(events)
-		})()
 	}
 	n.started.Store(now.UnixNano())
 	return nil

@@ -175,6 +175,26 @@ func TestStartAfterStop(t *testing.T) {
 	})
 }
 
+// A Start after one that succeeded does nothing, even with its ctx done: it
+// takes the free slot rather than pick at random between the two. Repeated,
+// since a select of both would succeed half the time.
+func TestStartAgainWithItsContextDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
+		if err := n.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		done, cancel := context.WithCancel(t.Context())
+		cancel()
+		for range 64 {
+			if err := n.Start(done); err != nil {
+				t.Fatalf("a Start after one that succeeded: %v", err)
+			}
+		}
+		_ = n.Stop(t.Context())
+	})
+}
+
 // A Start that waits for another one in progress gives up when its own ctx
 // ends, and the one in progress goes on; one whose ctx lasts waits for it,
 // and then finds the node started.
