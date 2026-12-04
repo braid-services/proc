@@ -19,24 +19,19 @@ deleted; git keeps it.
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
   at 100% (2d); the invariant map is in place, every row guarded (2a).
   2b's allow-list is filled, and both passes are clean on the split
-  package, again after the review's fixes and the cuts of D14 and D15
-  (2026-12-04): `scripts/mutate.sh`, 1,200 mutants, 855 killed, 41
-  allowed in `testdata/mutation/equivalent.txt`, 161 not viable, 143
-  timed out (each a hang, such as a dropped `Unlock`); gremlins, 450
-  killed, 0 lived, 0 not covered, 56 timed out, 12 skipped as marked
-  `//nomutant`. The refresh's survivors got six tests or cases (a node name of
-  16 KiB, a call that goes on after `Stop` failed the calls, a link to a
-  target that names no node, `Peers` of a one-way link, a link call
-  answered with no process beside a link to the zero PID, a Down for a
-  watch taken back) and four allow-list entries; one entry took its
-  mutant's new key, and two left the list, as tests now kill them. In the
-  first pass, nine survivors got tests: a failed spawn's ctx, a settled
-  call's watch, a `Wait` answered and a monitor fired each leave nothing
-  behind; `Start` ends a failed `Watch`'s ctx, does nothing a second time,
-  drains a watch it gave up to its end and leaves `Stop` nothing to wait
-  for; and a dial takes a Hello counting `MaxUint64/2` ended sessions. An
-  allowed one, `Msg.Watch` without the watched process's lock, has a test
-  that `-race` fails in most runs.
+  package, again after the cuts of D16 to D20 (2026-12-04):
+  `scripts/mutate.sh`, 1,094 mutants, 779 killed, 33 allowed in
+  `testdata/mutation/equivalent.txt`, 143 not viable, 139 timed out (each
+  a hang, such as a dropped `Unlock`); gremlins, 419 killed, 0 lived, 0 not
+  covered, 50 timed out, 11 skipped as marked `//nomutant`. The cuts left
+  two survivors, both entries whose context moved (an undecodable call's
+  log record, `sameMember`'s name check), which took their new keys; eight
+  entries left the list: seven for code that is gone (`Msg.Watch`,
+  `WatchedBy`, `noteWatched`, a call's watch in `dropWatch`, and the
+  `stamped` checks of the queue's put, take and swap), and drain's empty
+  return, which `TestLinkQueueDrains` now kills. The refresh before them,
+  after the review's fixes and the cuts of D14 and D15, had 1,200 mutants
+  and 41 entries, and gave six tests or cases; the first pass gave nine.
 - Phase 3, audit and shrink: done 2026-12-04. The removals decided 2026-12-03 are made, a commit
   each, `ce588b6` to `ddfc4c6`: the claims of global names, with S3's
   `n.releases` and its tests (the `Global` target stays, over a one-method
