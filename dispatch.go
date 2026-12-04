@@ -97,6 +97,7 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 		body, err := decodeBody(env)
 		if err != nil {
 			n.log.Warn("undecodable call", "err", err)
+			n.deadLetter(from, to, nil, ReasonType)
 			_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
 			return
 		}

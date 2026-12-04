@@ -25,7 +25,7 @@ func TestDispatchMalformed(t *testing.T) {
 		}
 		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_SEND, 0))
 		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_CALL, 1))
-		if n.deadLetters.Load() != 1 {
+		if n.deadLetters.Load() != 2 { // each a dead letter for its type
 			t.Fatalf("dead letters %d", n.deadLetters.Load())
 		}
 		// A reply with an undecodable body fails the pending call with ErrType;
