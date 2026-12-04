@@ -110,7 +110,7 @@ The package's files, each one concern:
 | `node.go` | `Config`, `Node` and its lock order, its `phase` and the `teardown` channels Stop waits on, `NewNode`, `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `Exit` |
 | `membership.go` | `Resolver`, `Membership` and their static forms, `Members`, and what a node does with the `Membership`'s events |
 | `link.go` | `protoVersion` and the handshake's metadata keys, the outbound link and its writer, the inbound link and `serveLink`, which takes it in (`dialerOf`, `helloSession`, `installIn`, `putIn`) and reads it (`readFrames`) |
-| `dial.go` | `getOut`, the backoff, `finishDial`, `dial` and `handshake` |
+| `dial.go` | `getOut`, the backoff, `finishDial` (`overtook`, `putOut`), `dial` and `handshake` |
 | `session.go` | `peerState`, what the node holds of each peer name; the fence (`stale`, `meet`), `supersede`, `admitOut` and `admitIn`, a link's loss either way, `settling`, a peer declared down, the link events |
 | `send.go` | sends and exits, and the routing of answers (`routeOrCut`) |
 | `dispatch.go` | what arrives: `deliver`, and `dispatch` of a peer's envelopes |

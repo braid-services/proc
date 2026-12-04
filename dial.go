@@ -197,31 +197,23 @@ func (n *Node) forget(peer string) {
 	}
 }
 
-// finishDial dials peer for d's waiters and installs the link.
+// finishDial dials peer for d's waiters, judges the link it makes, and puts
+// it out, or drops it and fails them.
 func (n *Node) finishDial(peer string, d *dialOp) {
 	l, err := n.dial(peer)
 	var why string
 	if err != nil {
 		why = wireText(err.Error()) // outside n.mu: the Resolver's or an interceptor's error
 	}
-	var discard *outLink
 	refused, began := false, false
 	n.mu.Lock()
 	if err == nil {
 		// Judged while the dial still holds the peer's senders back: links
 		// with an older incarnation go before this one comes in.
 		if err = n.admitOut(l.peer, l.session); err != nil {
-			discard, l, why, refused = l, nil, err.Error(), true
-		} else if d.disconnected {
-			// Disconnect drops this link too, before anything is sent on
-			// it: the peer may have ended its side already, and what went
-			// over it would be lost unseen.
-			discard, l, err = l, nil, errDisconnected
-		} else if l.session < n.known(peer).epochs {
-			// This node ended its session with the peer while it dialed:
-			// the link was opened in that session, which the peer may still
-			// hold, watches and all. The next dial opens the new one.
-			discard, l, err = l, nil, errSessionEnded
+			why, refused = err.Error(), true
+		} else {
+			err = n.overtook(l, d)
 		}
 	}
 	n.record(peer).dialing = nil
@@ -237,54 +229,80 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 		}
 		err = &LinkError{Peer: peer, Err: err, Unsent: true}
 	} else {
-		// A link that ends young doubles the wait this dial came after.
-		if r := n.backedOff(peer); r != nil {
-			l.wait = r.wait
-		}
-		p := n.record(peer)
-		p.backoff = nil
-		if n.phase == phaseStopped {
-			discard, l, err = l, nil, ErrNodeStopped
-		} else {
-			// Ahead of anything a sender queues once it sees the link.
-			// Replies and Downs, which no bound refuses.
-			for _, env := range answers {
-				_ = l.send(env)
-			}
-			l.reconnects = p.dials
-			p.dials++
-			began = p.in == nil
-			if began {
-				p.announcing++
-			}
-			p.out = l
-		}
+		// The answers go on l; or the node stopped, which closes every link.
+		cut = nil
+		began, err = n.putOut(l, answers)
 	}
 	n.prune(peer)
+	n.mu.Unlock()
 	// Answers that will not go: the peer waits for them over its links to
 	// this node they answer, which are cut, as routeOrCut does. Not a link
 	// that has replaced them since: its session is owed nothing.
-	if _, ok := errors.AsType[*LinkError](err); !ok {
-		cut = nil
-	}
-	n.mu.Unlock()
 	for _, in := range cut {
 		in.abort(errors.Unwrap(err))
 	}
-	if discard != nil {
-		discard.close(err) // outside n.mu, as every close
-	}
-	if refused {
-		n.log.Warn("dialed an old incarnation", "peer", discard.peer, "err", why)
-	}
-	if err == nil {
+	if err != nil {
+		if l != nil {
+			l.close(err) // outside n.mu, as every close
+		}
+		if refused {
+			n.log.Warn("dialed an old incarnation", "peer", l.peer, "err", why)
+		}
+	} else {
 		l.start()
+		if began {
+			n.linkUp(l.peer)
+		}
+		d.l = l
 	}
-	if began {
-		n.linkUp(l.peer)
-	}
-	d.l, d.err = l, err
+	d.err = err
 	close(d.done)
+}
+
+// overtook says what came during d, the dial that made l, that drops the
+// link before anything is sent on it: Disconnect (errDisconnected), since the
+// peer may have ended its side already, and what went over it would be lost
+// unseen; or the end of the session l was opened in (errSessionEnded), which
+// the peer may still hold, watches and all, so that the next dial opens the
+// new one. Called with n.mu held.
+func (n *Node) overtook(l *outLink, d *dialOp) error {
+	switch {
+	case d.disconnected:
+		return errDisconnected
+	case l.session < n.known(l.peer.Name).epochs:
+		return errSessionEnded
+	}
+	return nil
+}
+
+// putOut makes l, a dial's link, the peer's outbound link, with answers, the
+// replies and Downs dispatch made while it dialed, written first, and reports
+// whether a session began with it. Once the node has stopped it puts nothing
+// out (ErrNodeStopped). Either way the backoff the dial came after ends.
+// Called with n.mu held.
+func (n *Node) putOut(l *outLink, answers []*procv1.Envelope) (began bool, err error) {
+	// A link that ends young doubles the wait this dial came after.
+	if r := n.backedOff(l.peer.Name); r != nil {
+		l.wait = r.wait
+	}
+	p := n.record(l.peer.Name)
+	p.backoff = nil
+	if n.phase == phaseStopped {
+		return false, ErrNodeStopped
+	}
+	// Ahead of anything a sender queues once it sees the link. Replies and
+	// Downs, which no bound refuses.
+	for _, env := range answers {
+		_ = l.send(env)
+	}
+	l.reconnects = p.dials
+	p.dials++
+	began = p.in == nil
+	if began {
+		p.announcing++
+	}
+	p.out = l
+	return began, nil
 }
 
 func (n *Node) dial(peer string) (*outLink, error) {

@@ -23,16 +23,18 @@ static forms, `Members`, `recordMember`, `memberEvent`), `link.go`
 (`protoVersion` and the handshake's metadata keys, `outLink` and its writer,
 `inLink` and `serveLink`, which reads it: `dialerOf`, `helloSession`,
 `installIn`, `putIn`, `readFrames`), `dial.go` (`getOut`, `dialFor`, the
-backoff, `finishDial`, `dial`, `handshake`), `session.go` (`peerState`,
+backoff, `finishDial` with `overtook` and `putOut`, `dial`, `handshake`), `session.go` (`peerState`,
 the per-peer record under `n.mu`, with `record`, `known` and `prune`; `stale`,
 `meet`, `supersede`, `admitOut` and `admitIn`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
 `linkUp`, `linkDown`), `send.go` (`send`, `exit`, `route`, `routeOrCut`),
-`dispatch.go` (`deliver`, `dispatch`), `call.go` (calls both ways: a pending
+`dispatch.go` (`deliver`, `dispatch` and the `dispatchSend`,
+`dispatchCall`, `dispatchReply` it hands envelopes to), `call.go` (calls both ways: a pending
 call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
 their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
 limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `fits`, `frameCodec`, the dialer's codec of a link's stream),
-`process.go` (`Process`, spawn options, `Spawn`, `run`, `terminate`),
+`process.go` (`Process`, spawn options, `Spawn`, `spawn` with `newProc` and
+`admitChild`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
 `Name`, `Ref`, `Down`, the error types), `doc.go` (the package doc),

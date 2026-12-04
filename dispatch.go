@@ -86,41 +86,11 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 	}
 	switch env.GetKind() {
 	case procv1.Kind_KIND_SEND:
-		body, err := decodeBody(env)
-		if err != nil {
-			n.log.Warn("undecodable message", "err", err)
-			n.deadLetter(from, to, nil, ReasonType)
-			return
-		}
-		n.deliver(to, name, item{from: from, body: body, md: env.GetMetadata()}, nil)
+		n.dispatchSend(from, to, name, env)
 	case procv1.Kind_KIND_CALL:
-		body, err := decodeBody(env)
-		if err != nil {
-			n.log.Warn("undecodable call", "err", err)
-			n.deadLetter(from, to, nil, ReasonType)
-			_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
-			return
-		}
-		it := item{from: from, body: body, md: env.GetMetadata(), ref: ref, via: via}
-		if t := env.GetTimeoutNanos(); t > 0 {
-			it.deadline = unixNanos(time.Now().Add(time.Duration(t)))
-		}
-		n.deliver(to, name, it, nil)
+		n.dispatchCall(via, from, to, name, env)
 	case procv1.Kind_KIND_REPLY:
-		if to.Incarnation != n.id.Incarnation {
-			// A reply to a call of an earlier incarnation of this node,
-			// whose refs this one reuses: its caller is gone.
-			return
-		}
-		var body proto.Message
-		if env.GetBodyType() != "" {
-			var err error
-			if body, err = decodeBody(env); err != nil {
-				n.deliverReply(peer, ref, nil, procv1.Status_STATUS_TYPE, "")
-				return
-			}
-		}
-		n.deliverReply(peer, ref, body, env.GetStatus(), env.GetReason())
+		n.dispatchReply(peer, to, env)
 	case procv1.Kind_KIND_MONITOR:
 		n.deliverMonitor(from, to, name, ref, via)
 	case procv1.Kind_KIND_DEMONITOR:
@@ -130,4 +100,54 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 	case procv1.Kind_KIND_EXIT:
 		n.deliverExit(to, name, env.GetReason())
 	}
+}
+
+// dispatchSend delivers a peer's message, or, if its body does not decode,
+// counts it a dead letter (ReasonType).
+func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope) {
+	body, err := decodeBody(env)
+	if err != nil {
+		n.log.Warn("undecodable message", "err", err)
+		n.deadLetter(from, to, nil, ReasonType)
+		return
+	}
+	n.deliver(to, name, item{from: from, body: body, md: env.GetMetadata()}, nil)
+}
+
+// dispatchCall delivers a peer's call, with the deadline its timeout gives,
+// or, if its body does not decode, counts it a dead letter (ReasonType) and
+// answers it as a callee that does not take its type would (ErrType).
+func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.Envelope) {
+	ref := env.GetRef()
+	body, err := decodeBody(env)
+	if err != nil {
+		n.log.Warn("undecodable call", "err", err)
+		n.deadLetter(from, to, nil, ReasonType)
+		_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
+		return
+	}
+	it := item{from: from, body: body, md: env.GetMetadata(), ref: ref, via: via}
+	if t := env.GetTimeoutNanos(); t > 0 {
+		it.deadline = unixNanos(time.Now().Add(time.Duration(t)))
+	}
+	n.deliver(to, name, it, nil)
+}
+
+// dispatchReply hands a peer's reply to the call of this node's it answers.
+// A reply to a call of an earlier incarnation of this node, whose refs this
+// one reuses, is dropped: its caller is gone. A body that does not decode
+// fails the call with ErrType.
+func (n *Node) dispatchReply(peer string, to PID, env *procv1.Envelope) {
+	if to.Incarnation != n.id.Incarnation {
+		return
+	}
+	var body proto.Message
+	if env.GetBodyType() != "" {
+		var err error
+		if body, err = decodeBody(env); err != nil {
+			n.deliverReply(peer, env.GetRef(), nil, procv1.Status_STATUS_TYPE, "")
+			return
+		}
+	}
+	n.deliverReply(peer, env.GetRef(), body, env.GetStatus(), env.GetReason())
 }

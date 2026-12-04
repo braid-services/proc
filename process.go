@@ -204,12 +204,30 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	case !validName(o.name):
 		return Addr[M]{}, Ref{}, errBadName
 	}
+	p := newProc[M](n, o, parent)
+	ref, err := n.admitChild(p, parent, o, monitor)
+	if err != nil {
+		p.cancel(nil)
+		return Addr[M]{}, Ref{}, err
+	}
+	n.spawned.Add(1)
+	// It runs once the hooks have heard of it, even if one panics: it is
+	// registered and counted, and Stop waits for it.
+	defer func() { go p.run(func() error { return fn(&Process[M]{p}) }) }()
+	if n.hooks != nil {
+		n.hooks.OnSpawn(p.info())
+	}
+	return Addr[M]{pid: p.pid}, ref, nil
+}
+
+// newProc builds the process spawn starts, which accepts M: its PID, labels
+// and context. Nothing can reach it until admitChild registers it.
+func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 	typ := typeString[M]()
 	if o.label == "" {
 		o.label = typ
 	}
-	id := n.nextID.Add(1)
-	pid := PID{Node: n.id.Name, Incarnation: n.id.Incarnation, ID: id}
+	pid := PID{Node: n.id.Name, Incarnation: n.id.Incarnation, ID: n.nextID.Add(1)}
 	pidText := pid.String()
 	// The labels ride on the process's ctx, so that pprof.Do over its
 	// Context adds to them rather than replacing them.
@@ -232,71 +250,65 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	}
 	p.log = n.log.With("pid", pidText, "label", o.label)
 	p.setState(StateRunning) // not yet in Receive
+	return p
+}
 
-	// One critical section admits the child: under n.mu, with the parent's
-	// lock inside it (n.mu first, then a process's lock: the one order), a
-	// parent's exit either precedes the spawn, which then fails, or finds the
-	// child registered and its monitor and links in place. They exist before
-	// the child runs, so no exit on either side is missed.
+// admitChild registers p, with the monitor (if monitor is set) and the links
+// o asks of parent, and returns the monitor's Ref. It does it all in one
+// critical section: under n.mu, with the parent's lock inside it (n.mu
+// first, then a process's lock: the one order), a parent's exit either
+// precedes the spawn, which then fails, or finds the child registered and its
+// monitor and links in place. They exist before the child runs, so no exit
+// on either side is missed.
+func (n *Node) admitChild(p, parent *proc, o spawnOpts, monitor bool) (Ref, error) {
 	n.mu.Lock()
+	defer n.mu.Unlock()
 	if parent != nil {
 		parent.mu.Lock()
+		defer parent.mu.Unlock()
 	}
-	var err error
 	switch {
 	case parent != nil && parent.exited:
-		err = ErrNoProc // a process that has exited spawns nothing
+		return Ref{}, ErrNoProc // a process that has exited spawns nothing
 	case n.phase != phaseOpen:
-		err = ErrNodeStopped
+		return Ref{}, ErrNodeStopped
 	case n.names[o.name] != nil: // "" is never registered
-		err = ErrNameTaken
+		return Ref{}, ErrNameTaken
 	}
+	// Only a parent asks for these (see spawn).
 	var ref Ref
-	if err == nil { // monitor and the links come with a parent
-		watch := func(watched, by *proc, into *map[Ref]monitorTarget) Ref {
-			r := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)}
-			if *into == nil {
-				*into = map[Ref]monitorTarget{}
-			}
-			(*into)[r] = monitorTarget{pid: watched.pid}
-			if watched.watchers == nil {
-				watched.watchers = map[Ref]watcher{}
-			}
-			watched.watchers[r] = watcher{pid: by.pid}
-			return r
-		}
-		if monitor {
-			ref = watch(p, parent, &parent.monitors)
-		}
-		if o.linkChild {
-			watch(p, parent, &parent.links)
-		}
-		if o.linkParent {
-			watch(parent, p, &p.links)
-		}
+	if monitor {
+		ref = n.spawnWatch(p, parent, &parent.monitors)
 	}
-	if parent != nil {
-		parent.mu.Unlock()
+	if o.linkChild {
+		n.spawnWatch(p, parent, &parent.links)
 	}
-	if err != nil {
-		n.mu.Unlock()
-		cancel(nil)
-		return Addr[M]{}, Ref{}, err
+	if o.linkParent {
+		n.spawnWatch(parent, p, &p.links)
 	}
 	if o.name != "" {
 		n.names[o.name] = p
 	}
-	n.procs[id] = p
+	n.procs[p.pid.ID] = p
 	n.wg.Add(1)
-	n.mu.Unlock()
-	n.spawned.Add(1)
-	// It runs once the hooks have heard of it, even if one panics: it is
-	// registered and counted, and Stop waits for it.
-	defer func() { go p.run(func() error { return fn(&Process[M]{p}) }) }()
-	if n.hooks != nil {
-		n.hooks.OnSpawn(p.info())
+	return ref, nil
+}
+
+// spawnWatch places a watch of watched by by, recorded in into, one of by's
+// monitors or links, as Monitor and Link do, but with nothing to send: under
+// admitChild's locks, n.mu and the parent's, while the child is not yet
+// registered, so that nothing else reaches it.
+func (n *Node) spawnWatch(watched, by *proc, into *map[Ref]monitorTarget) Ref {
+	r := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)}
+	if *into == nil {
+		*into = map[Ref]monitorTarget{}
 	}
-	return Addr[M]{pid: p.pid}, ref, nil
+	(*into)[r] = monitorTarget{pid: watched.pid}
+	if watched.watchers == nil {
+		watched.watchers = map[Ref]watcher{}
+	}
+	watched.watchers[r] = watcher{pid: by.pid}
+	return r
 }
 
 // ---------- Process[M] API ----------

@@ -174,7 +174,7 @@ counts more than `MaxUint64/2`, which no node reaches, is refused either
 way, so a count taken is counted on without wrapping (S5).
 
 - **Enforced by:** `epochs`, `supersede`, `helloSession` (the `Hello` counts
-  `max(ours, theirs)`, ours 0 for a new incarnation), `finishDial`
+  `max(ours, theirs)`, ours 0 for a new incarnation), `overtook`
   (`errSessionEnded`), `memberEvent`, `maxSessions` (`dialerOf`,
   `handshake`)
 - **Guards:** TestHelloCountsMoreEndedSessions,
@@ -186,7 +186,7 @@ way, so a count taken is counted on without wrapping (S5).
 - **Broken on purpose:** `supersede` counted one more on a larger count
   instead of taking it: TestHelloCountsMoreEndedSessions,
   TestHelloFromASessionThatEnded,
-  TestALateSessionEndSparesTheNextSessionsCall. `finishDial` kept a link
+  TestALateSessionEndSparesTheNextSessionsCall. `overtook` kept a link
   whose `Hello` counted fewer sessions: TestHelloFromASessionThatEnded,
   TestACallJoiningAStaleDialIsDialedAgain. The `Hello` sent this node's
   count, not the larger: TestLinkFromAPeerThatEndedItsSession. `takeLinks`
@@ -289,7 +289,7 @@ closes, and leaves nothing of its own waiting behind it.
   watch: TestStopWaitsForTheMembershipWatch. `Stop` did not wait for
   `announcing`: nothing failed (a dial's announcing is waited on through
   `n.dialWG`); TestStopWaitsForAnInboundLinkAnnouncing was written.
-  `finishDial` announced a link-up with an inbound link already in: nothing
+  `putOut` announced a link-up with an inbound link already in: nothing
   failed; TestLinkUpOnceWhenThePeerLinksFirst was written. `Start` read a
   watch that Stop, begun meanwhile, did not wait for, as it did until Phase
   3: its member hooks ran after Stop returned;
@@ -349,7 +349,8 @@ A message of a type the process does not take is a dead letter with reason
 `type`, and a call of one fails with `ErrType`: never a panic in the
 process.
 
-- **Enforced by:** `proc.accept` in `deliver`; `decodeBody` in `dispatch`
+- **Enforced by:** `proc.accept` in `deliver`; `decodeBody` in `dispatchSend`,
+  `dispatchCall` and `dispatchReply`
 - **Guards:** TestTypeMismatchIsDeadLetter
 - **Broken on purpose:** `deliver` skipped `accept`:
   TestTypeMismatchIsDeadLetter.
@@ -491,8 +492,8 @@ not exist, or cannot be reached.
 Nothing addressed to a process of an earlier incarnation of a node reaches a
 process of a later one.
 
-- **Enforced by:** `lookup` (a PID's incarnation), `dispatch` (a reply to an
-  earlier incarnation's call is dropped)
+- **Enforced by:** `lookup` (a PID's incarnation), `dispatchReply` (a reply to
+  an earlier incarnation's call is dropped)
 - **Guards:** TestMonitorReasons, TestKillAndRestart
 - **FuzzScenario:** never to a process of a node that restarted since
 - **Broken on purpose:** `lookup` ignored a PID's incarnation:
@@ -602,11 +603,11 @@ hash instead (D8).
 A goroutine joins one of the node's WaitGroups only before `Stop` waits on
 it, or while it counts above zero (S3).
 
-- **Enforced by:** `spawn` adds to `n.wg` under `n.mu`, never once stopping;
+- **Enforced by:** `admitChild` adds to `n.wg` under `n.mu`, never once stopping;
   `dialFor` adds to `n.dialWG` under `n.mu`, never once stopped
 - **Guards:** TestNewNodeValidation, TestLostStaleAndSendClosed,
   TestGetOutLooksAgainBeforeDialing
-- **Broken on purpose:** `spawn` took a process once stopping:
+- **Broken on purpose:** `admitChild` took a process once stopping:
   TestNewNodeValidation, and proctest's TestNewNodeRefused and
   TestStartFailed. `outTo` handed out links and dials once stopped:
   TestLostStaleAndSendClosed, TestGetOutLooksAgainBeforeDialing,
@@ -640,7 +641,7 @@ A call is answered once, with the answer to its own request or an error.
   error
 - **Model:** NoLostCall (`calls`): never lost while the session stays up;
   not "once" or "its own"
-- **Broken on purpose:** `dispatch` took a reply to an earlier incarnation's
+- **Broken on purpose:** `dispatchReply` took a reply to an earlier incarnation's
   call: TestReplyToAnEarlierIncarnationIsDropped, TestDispatchMalformed.
   `takePending` left the call pending, for a second answer:
   TestLostEnvelopes. `outcome` dropped a handler's error:

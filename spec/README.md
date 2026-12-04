@@ -43,7 +43,7 @@ alike, and a behaviour with the roles swapped is the mirror of one checked.
 | `ServeHello(m, k)` | `serveLink` up to its `Hello`: `helloSession` (`stale`, the `Hello`'s count, the larger, its own taken as 0 for an incarnation not met), `n.hellos` |
 | `ServeHelloFails(m, k)` | `serveLink` returning when `stream.Send` of its `Hello` fails: the stream broke, or its dialer gave up, first; its server end closes |
 | `ServeInstall(m, k)` | `installIn`: one turn of `admitIn`'s loop (the wait for `settling`, the `lastIn` refusal, `errGivenUp`, and its session end, `errUnread`; `stale`; `supersede` with `replace`, which, if it took links, sends the link round again); then `putIn`, the peer's `in` and `lastIn` |
-| `FinishDial(n)` | `finishDial`: one turn of `admitOut` (the wait for `settling`, `supersede`), then `dialOp.disconnected`, `errSessionEnded`, the peer's `out` |
+| `FinishDial(n)` | `finishDial`: one turn of `admitOut` (the wait for `settling`, `supersede`), then `overtook` (`dialOp.disconnected`, `errSessionEnded`), then `putOut` (the peer's `out`) |
 | `DialFail(n)` | `dial` failing: refused before the `Hello`, or the stream broke |
 | `Break(k)` | a partition or a transport error under one stream |
 | `OutNotice(n)` | `outLost`: the peer is declared down only with no inbound link left |
@@ -86,7 +86,7 @@ would reach what a new link carried in meanwhile (`noSettling`).
   where `linksLost` closes them after letting go of `n.mu`, so the peer may
   notice a moment sooner than it could.
 - Refs reused across incarnations: a reply to a caller that restarted is
-  dropped (the call is `gone`), as `dispatch`'s incarnation check does.
+  dropped (the call is `gone`), as `dispatchReply`'s incarnation check does.
 - Liveness under fairness (`docs/DESIGN.md`'s Open work). A lost `Down` or
   a lost call is a safety property here instead: a state where the answer
   can no longer come and nothing is left to end the session (`Stuck`).
