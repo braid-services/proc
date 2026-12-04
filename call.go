@@ -211,24 +211,20 @@ func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req pr
 // on, one of a peer's by ref. dispatching is set when the answer comes from
 // dispatch, on the link the call arrived by; see routeOrCut.
 func (n *Node) reply(to PID, ref uint64, a answerTo, body proto.Message, status procv1.Status, errText string, dispatching bool) error {
-	remote := to.Node != n.id.Name
-	var env *procv1.Envelope
-	var failed error
-	if remote {
-		// An answer that cannot be carried, one that does not encode or is
-		// too large, is answered as that error: its caller must not wait
-		// for ever, and the link must not carry what its peer would refuse.
-		if env, failed = n.replyEnv(to, ref, body, status, errText); failed != nil {
-			status, errText = procv1.Status_STATUS_ERROR, failed.Error()
-			if errors.Is(failed, ErrTooLarge) {
-				errText = ErrTooLarge.Error() // what the caller's errors.Is matches
-			}
-			env, _ = n.replyEnv(to, ref, nil, status, errText) // with no body it fits: its reason is cut to maxText
-		}
-	}
-	if !remote {
+	if to.Node == n.id.Name {
 		answer(a.ch, outcome(body, status, errText))
 		return nil
+	}
+	// An answer that cannot be carried, one that does not encode or is too
+	// large, is answered as that error: its caller must not wait for ever,
+	// and the link must not carry what its peer would refuse.
+	env, failed := n.replyEnv(to, ref, body, status, errText)
+	if failed != nil {
+		status, errText = procv1.Status_STATUS_ERROR, failed.Error()
+		if errors.Is(failed, ErrTooLarge) {
+			errText = ErrTooLarge.Error() // what the caller's errors.Is matches
+		}
+		env, _ = n.replyEnv(to, ref, nil, status, errText) // with no body it fits: its reason is cut to maxText
 	}
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }
@@ -289,16 +285,16 @@ func (p *proc) queueCall(it item, reply chan<- callResult) (ok, full bool) {
 // failLocalCalls answers the open calls of this node's callers with err, for
 // Stop, when the process outlives it. A later Reply finds them gone.
 func (p *proc) failLocalCalls(err error) {
-	failed := map[openCall]answerTo{}
+	var failed []chan<- callResult
 	p.mu.Lock()
 	for c, a := range p.open {
 		if a.ch != nil { // a peer's caller hears of it from its link
-			failed[c] = a
+			failed = append(failed, a.ch)
 			delete(p.open, c)
 		}
 	}
 	p.mu.Unlock()
-	for _, a := range failed {
-		answer(a.ch, callResult{err: err})
+	for _, ch := range failed {
+		answer(ch, callResult{err: err})
 	}
 }

@@ -75,10 +75,10 @@ type Hooks interface {
 	OnLinkUp(peer NodeID)
 	OnLinkDown(peer NodeID, err error)
 	// OnMemberUp runs when Members comes to list a member, or lists it
-	// changed: new, a newer incarnation, or the same with another address
-	// or metadata. OnMemberDown runs when one listed goes: reported down,
-	// or replaced by an incarnation that cannot be listed; m is the member
-	// as Members had it. Both run on the goroutine reading the Membership,
+	// changed: new, a newer incarnation, or the same with other metadata.
+	// OnMemberDown runs when one listed goes: reported down, or replaced by
+	// an incarnation that cannot be listed; m is the member as Members had
+	// it. Both run on the goroutine reading the Membership,
 	// once Members reflects the event, for this node too once it is
 	// reported; an event that changes nothing runs neither. m.Metadata is
 	// the map Members shares: do not modify it.
