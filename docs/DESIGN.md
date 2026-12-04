@@ -277,7 +277,7 @@ type Msg[M proto.Message] struct {
 }
 func (m Msg[M]) IsCall() bool
 func (m Msg[M]) Reply(resp proto.Message, err error) error // once; may wait, from any goroutine
-func (m Msg[M]) Deadline() (time.Time, bool)                // when the caller stops waiting
+// Context carries the message's metadata, and ends at the caller's deadline
 func (m Msg[M]) Context(parent context.Context) (context.Context, context.CancelFunc)
 func (m Msg[M]) Watch(pid PID) error                         // a CallMonitor's watch, on a process that runs
 ```
@@ -462,7 +462,8 @@ What an envelope carries, and why:
   not its deadline, so clocks need not agree: counted again on arrival, the
   callee's deadline is the caller's or a little later. It is taken once the
   link is known, at least 1 ns for a deadline that just passed. The callee
-  sees it as `Msg.Deadline`, and `Msg.Context` ends then. It is not applied
+  sees it as the deadline of `Msg.Context`'s context over a parent with
+  none, which ends then. It is not applied
   to the callee's own sends and calls, as metadata is; cancellation does not
   travel, only the deadline.
 - **Every field has a reader.** Fields are kept only where the receiving
@@ -556,7 +557,7 @@ sequenceDiagram
     Note over A: encode and check the size, dial b if there is no link, then record pending[ref]
     A->>B: CALL ref, timeout_nanos = time left, metadata
     Note over B: the link's Policy judges by q's name, then the body is decoded and checked against M
-    B->>Q: queued: Msg with Body, Deadline and Metadata
+    B->>Q: queued: Msg with Body, Metadata and the deadline
     Q->>B: Reply(resp, err), now or later
     B->>A: REPLY ref: OK or ERROR, or NOPROC, TYPE, MAILBOX_FULL answered by the node
     A->>P: resp, or RemoteError, ErrNoProc, ErrType, ErrMailboxFull
@@ -1132,7 +1133,6 @@ type Info struct { // one process: Node.Process, Node.Processes, Hooks.OnSpawn a
 func (n *Node) Processes() []Info // ordered by PID
 func (n *Node) Process(pid PID) (Info, bool)
 func (n *Node) Info() NodeInfo    // ID, StartedAt, counts, dead letters, Links []LinkInfo
-func (n *Node) Peers() []string   // nodes with a live link either way
 ```
 
 **`Busy` is what saturation is read from.** Its growth between two

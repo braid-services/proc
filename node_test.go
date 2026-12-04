@@ -3,7 +3,6 @@ package proc_test
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -92,9 +91,9 @@ func TestANodeNameIsPrintableASCII(t *testing.T) {
 	})
 }
 
-// Peers lists a peer linked either way: one this node only sends to, and
-// one that only sends to it.
-func TestPeersEitherWay(t *testing.T) {
+// Info lists a link either way: one this node only sends on, and one it
+// only receives on.
+func TestInfoListsALinkEitherWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
@@ -102,11 +101,15 @@ func TestPeersEitherWay(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if got, want := a.Peers(), []string{"b"}; !slices.Equal(got, want) {
-			t.Fatalf("a's peers %v, want %v", got, want)
-		}
-		if got, want := b.Peers(), []string{"a"}; !slices.Equal(got, want) {
-			t.Fatalf("b's peers %v, want %v", got, want)
+		for _, tc := range []struct {
+			n        *proc.Node
+			peer     string
+			outbound bool
+		}{{a, "b", true}, {b, "a", false}} {
+			links := tc.n.Info().Links
+			if len(links) != 1 || links[0].Peer.Name != tc.peer || links[0].Outbound != tc.outbound || links[0].State != proc.LinkUp {
+				t.Fatalf("%s's links %+v", tc.n.ID().Name, links)
+			}
 		}
 	})
 }
@@ -136,7 +139,7 @@ func TestNewNodeValidation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n.Name() != "a" || n.ID().Incarnation == 0 || n.PID().Node != "a" || !n.Info().StartedAt.IsZero() {
+		if n.ID().Name != "a" || n.ID().Incarnation == 0 || n.PID().Node != "a" || !n.Info().StartedAt.IsZero() {
 			t.Fatalf("defaults: %+v", n.Info())
 		}
 		// Unknown peer: the resolver refuses, the error is a connection error.

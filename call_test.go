@@ -8,11 +8,23 @@ import (
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
 )
 
+// deadlineOf is the deadline of m's context, Msg.Context's over a parent
+// with none.
+func deadlineOf[M proto.Message](m proc.Msg[M]) (time.Time, bool) {
+	ctx, cancel := m.Context(context.Background())
+	defer cancel()
+	return ctx.Deadline()
+}
+
+// A call's context has its caller's deadline: the same locally, and
+// counted from arrival remotely.
 func TestCallDeadlineReachesCallee(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -28,7 +40,7 @@ func TestCallDeadlineReachesCallee(t *testing.T) {
 		if _, err := local.Call[*testpb.Pong](ctx, a, &testpb.Ping{N: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := recv(t, gotLocal).Deadline(); !ok || !got.Equal(d) {
+		if got, ok := deadlineOf(recv(t, gotLocal)); !ok || !got.Equal(d) {
 			t.Fatalf("local deadline %v %v, want %v", got, ok, d)
 		}
 
@@ -37,7 +49,7 @@ func TestCallDeadlineReachesCallee(t *testing.T) {
 		if _, err := remote.Call[*testpb.Pong](ctx, a, &testpb.Ping{N: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := recv(t, gotRemote).Deadline(); !ok || got.Before(d) || got.Sub(d) > time.Second {
+		if got, ok := deadlineOf(recv(t, gotRemote)); !ok || got.Before(d) || got.Sub(d) > time.Second {
 			t.Fatalf("remote deadline %v %v, want from %v", got, ok, d)
 		}
 
@@ -53,7 +65,7 @@ func TestCallDeadlineReachesCallee(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := recv(t, to.got)
-			if got, ok := m.Deadline(); !ok || got.Year() < 2262 {
+			if got, ok := deadlineOf(m); !ok || got.Year() < 2262 {
 				t.Fatalf("far deadline became %v %v", got, ok)
 			}
 			mctx, cancel := m.Context(t.Context())
@@ -71,14 +83,14 @@ func TestCallDeadlineReachesCallee(t *testing.T) {
 			if _, err := to.addr.Call[*testpb.Pong](context.Background(), a, &testpb.Ping{N: 1}); err != nil {
 				t.Fatal(err)
 			}
-			if got, ok := recv(t, to.got).Deadline(); ok {
+			if got, ok := deadlineOf(recv(t, to.got)); ok {
 				t.Fatalf("a call with no deadline has one: %v", got)
 			}
 			if err := to.addr.Send(ctx, a, &testpb.Ping{N: 1}); err != nil {
 				t.Fatal(err)
 			}
 			m := recv(t, to.got)
-			if got, ok := m.Deadline(); ok || m.IsCall() {
+			if got, ok := deadlineOf(m); ok || m.IsCall() {
 				t.Fatalf("a send has a deadline: %v", got)
 			}
 		}
@@ -366,7 +378,7 @@ func deadlineEcho(p *proc.Process[*testpb.Ping]) error {
 			return err
 		}
 		var at int64
-		if d, ok := m.Deadline(); ok {
+		if d, ok := deadlineOf(m); ok {
 			at = d.UnixNano()
 		}
 		_ = m.Reply(&testpb.Pong{N: at}, nil)

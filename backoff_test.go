@@ -80,7 +80,7 @@ func TestDialBackoff(t *testing.T) {
 		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
-		eventually(t, "b's link to a", func() bool { return slices.Contains(a.Peers(), "b") })
+		eventually(t, "b's link to a", func() bool { return slices.Contains(peersOf(a), "b") })
 		if err := send(); err != nil {
 			t.Fatal(err)
 		}
@@ -229,7 +229,7 @@ func TestUnroutableReplyOrDownCutsThePeersLink(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		eventually(t, "b's link to a", func() bool { return slices.Contains(a.Peers(), "b") })
+		eventually(t, "b's link to a", func() bool { return slices.Contains(peersOf(a), "b") })
 		if err := a.Exit(ctx, echo, "bye"); err != nil {
 			t.Fatal(err)
 		}
@@ -255,7 +255,7 @@ func TestDialBackoffWhileThePeerReachesUs(t *testing.T) {
 		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
-		eventually(t, "b's link to a", func() bool { return slices.Contains(a.Peers(), "b") })
+		eventually(t, "b's link to a", func() bool { return slices.Contains(peersOf(a), "b") })
 		if err := send(); !errors.Is(err, proc.ErrNoConnection) || backedOff(err) {
 			t.Fatalf("got %v", err)
 		}

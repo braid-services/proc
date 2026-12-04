@@ -101,14 +101,14 @@ func ExampleNewNode() {
 	defer srv.Stop()
 
 	ctx := context.Background()
-	fmt.Println(node.Start(ctx), node.Name(), node.Peers())
+	fmt.Println(node.Start(ctx), node.ID().Name, len(node.Info().Links))
 	fmt.Println(node.Stop(ctx))
 
 	// A Config without what every node needs fails at once.
 	_, err = proc.NewNode(proc.Config{Name: "stock", Resolver: proc.StaticResolver{}})
 	fmt.Println(err)
 	// Output:
-	// <nil> orders []
+	// <nil> orders 0
 	// <nil>
 	// proc: Config.Admit is required: it checks each peer's credentials, or AdmitAll admits every peer
 }
@@ -315,7 +315,7 @@ func Example_twoNodes() {
 			if err != nil {
 				return err
 			}
-			greeting := "hello " + m.Body.GetValue() + ", from " + p.Node().Name()
+			greeting := "hello " + m.Body.GetValue() + ", from " + p.Node().ID().Name
 			_ = m.Reply(wrapperspb.String(greeting), nil)
 		}
 	}, proc.WithName("greeter"))
@@ -329,10 +329,13 @@ func Example_twoNodes() {
 	greeter := proc.Named[*wrapperspb.StringValue]("b", "greeter")
 	greeting, err := greeter.Call[*wrapperspb.StringValue](context.Background(), a, wrapperspb.String("a"))
 	fmt.Println(greeting.GetValue(), err)
-	fmt.Println(a.Peers(), b.Peers())
+	for _, l := range a.Info().Links {
+		fmt.Println(l.Peer.Name, l.Outbound, l.State)
+	}
 	// Output:
 	// hello a, from b <nil>
-	// [b] [a]
+	// b true up
+	// b false up
 }
 
 func Example_nodeDown() {

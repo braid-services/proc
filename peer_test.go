@@ -139,7 +139,7 @@ func TestDisconnectDropsADialUnderWay(t *testing.T) {
 		if le, ok := errors.AsType[*proc.LinkError](err); !ok || !le.Unsent || !strings.Contains(err.Error(), "disconnected") {
 			t.Fatalf("got %v", err)
 		}
-		if peers := n.Peers(); len(peers) != 0 {
+		if peers := peersOf(n); len(peers) != 0 {
 			t.Fatalf("the dial's link went in: %v", peers)
 		}
 	})

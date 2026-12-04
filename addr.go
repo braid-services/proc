@@ -66,7 +66,7 @@ func (a Addr[M]) globalName() string    { return a.global }
 // call carries the metadata of the message it is handling with ctx's merged
 // over it. Replies do not pass through the mailbox, so calling from inside a
 // process never reorders its messages. The callee sees ctx's deadline as the
-// call's (Msg.Deadline). Call blocks until the answer comes, ctx ends or
+// call's (Msg.Context). Call blocks until the answer comes, ctx ends or
 // Stop gives up on it, and may be made from any goroutine; a process that
 // calls itself from its own goroutine gets no answer, and waits for ctx or
 // Stop.

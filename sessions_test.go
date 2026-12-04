@@ -38,7 +38,7 @@ func TestEachEndedSessionCountsOnce(t *testing.T) {
 		synctest.Wait()
 		for _, n := range []*proc.Node{a, b} {
 			if links := n.Info().Links; len(links) != 1 || links[0].Sessions != 2 {
-				t.Fatalf("%s: %+v", n.Name(), links)
+				t.Fatalf("%s: %+v", n.ID().Name, links)
 			}
 		}
 	})
@@ -326,8 +326,8 @@ func TestACutLinkEndsTheSession(t *testing.T) {
 			t.Fatalf("call: %v", err)
 		}
 		synctest.Wait()
-		if slices.Contains(a.Peers(), "b") || len(h.ended()) != 1 {
-			t.Fatalf("a's peers %v, sessions with b ended %v", a.Peers(), h.ended())
+		if slices.Contains(peersOf(a), "b") || len(h.ended()) != 1 {
+			t.Fatalf("a's peers %v, sessions with b ended %v", peersOf(a), h.ended())
 		}
 	})
 }

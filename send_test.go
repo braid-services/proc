@@ -107,7 +107,7 @@ func TestRemoteByPIDAndName(t *testing.T) {
 		if _, err = a.CallTo[*testpb.Pong](ctx(t), proc.Named[*testpb.Ping]("b", "nope"), &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatalf("want ErrNoProc by name, got %v", err)
 		}
-		if peers := a.Peers(); len(peers) != 1 || peers[0] != "b" {
+		if peers := peersOf(a); len(peers) != 1 || peers[0] != "b" {
 			t.Fatalf("peers %v", peers)
 		}
 	})

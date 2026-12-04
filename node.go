@@ -294,9 +294,6 @@ func (s linkServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	return s.n.serveLink(stream)
 }
 
-// Name is the node's logical name.
-func (n *Node) Name() string { return n.id.Name }
-
 // ID is the node's name and incarnation.
 func (n *Node) ID() NodeID { return n.id }
 
@@ -545,20 +542,6 @@ func (n *Node) Disconnect(peer string) bool {
 	}
 	n.linksLost(out, in, errDisconnected)
 	return true
-}
-
-// Peers lists nodes with a live link in either direction.
-func (n *Node) Peers() []string {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	seen := make(map[string]struct{}, len(n.out)+len(n.in)) //nomutant:arithmetic-base a size hint: a negative one makes an empty map
-	for p := range n.out {
-		seen[p] = struct{}{}
-	}
-	for p := range n.in {
-		seen[p] = struct{}{}
-	}
-	return slices.Sorted(maps.Keys(seen))
 }
 
 // Dial opens a connection to peer's gRPC server as the node reaches it,

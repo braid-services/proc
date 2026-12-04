@@ -81,10 +81,6 @@ func (s StaticMembership) Watch(ctx context.Context) (<-chan MemberEvent, error)
 	return ch, nil
 }
 
-// Membership returns Config.Membership, or nil: for a component that follows
-// the cluster as the node does, braid.services/leader say.
-func (n *Node) Membership() Membership { return n.cfg.Membership }
-
 func (n *Node) watchMembers(events <-chan MemberEvent) {
 	for ev := range events {
 		m, up, changed := n.recordMember(ev)

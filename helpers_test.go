@@ -278,7 +278,19 @@ func waitWatchers(t *testing.T, n *proc.Node, pid proc.PID, want int) {
 // waitNoPeer waits until n has no link with peer.
 func waitNoPeer(t *testing.T, n *proc.Node, peer string) {
 	t.Helper()
-	eventually(t, n.Name()+"'s links to "+peer+" to go", func() bool { return !slices.Contains(n.Peers(), peer) })
+	eventually(t, n.ID().Name+"'s links to "+peer+" to go", func() bool { return !slices.Contains(peersOf(n), peer) })
+}
+
+// peersOf lists the nodes n has a live link with, either way, by name:
+// Info lists a peer's links side by side, so Compact leaves each once.
+func peersOf(n *proc.Node) []string {
+	var names []string
+	for _, l := range n.Info().Links {
+		if l.State == proc.LinkUp {
+			names = append(names, l.Peer.Name)
+		}
+	}
+	return slices.Compact(names)
 }
 
 // countingHooks counts what each hook is called for.

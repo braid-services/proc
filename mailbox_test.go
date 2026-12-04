@@ -65,7 +65,7 @@ func TestMailboxLimit(t *testing.T) {
 		for _, from := range []*proc.Node{b, a} {
 			_, err := gated.Call[*testpb.Pong](ctx(t), from, &testpb.Ping{N: 12})
 			if _, remote := errors.AsType[*proc.RemoteError](err); !errors.Is(err, proc.ErrMailboxFull) || remote {
-				t.Fatalf("call from %s: %v", from.Name(), err)
+				t.Fatalf("call from %s: %v", from.ID().Name, err)
 			}
 		}
 		// A refused CallMonitor leaves no monitor behind.
@@ -143,7 +143,7 @@ func TestMailboxFullFromAHandlerIsItsAnswer(t *testing.T) {
 		for _, from := range []*proc.Node{c.Node("b"), c.Node("a")} {
 			_, err := relay.Call[*testpb.Pong](ctx(t), from, &testpb.Ping{N: 1})
 			if _, answered := errors.AsType[*proc.RemoteError](err); !answered || !errors.Is(err, proc.ErrMailboxFull) {
-				t.Fatalf("from %s: %v", from.Name(), err)
+				t.Fatalf("from %s: %v", from.ID().Name, err)
 			}
 		}
 	})

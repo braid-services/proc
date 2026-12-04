@@ -74,7 +74,7 @@ func TestLinkRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 			}
 		case <-time.After(time.Second):
 			fs.end()
-			t.Fatalf("b#3's link went in: %v", e.n.Peers())
+			t.Fatalf("b#3's link went in: %v", e.n.Info().Links)
 		}
 	})
 }

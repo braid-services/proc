@@ -469,7 +469,7 @@ func TestOrderingOfSnapshots(t *testing.T) {
 		if len(links) != 4 || links[0].Peer.Name != "b" || !links[0].Outbound || links[1].Outbound || links[2].Peer.Name != "c" {
 			t.Fatalf("%+v", links)
 		}
-		if peers := a.Peers(); len(peers) != 2 || peers[0] != "b" {
+		if peers := peersOf(a); len(peers) != 2 || peers[0] != "b" {
 			t.Fatalf("%v", peers)
 		}
 		// A local monitor, demonitored.

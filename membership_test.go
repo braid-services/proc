@@ -87,8 +87,8 @@ func TestMembershipDropsLinks(t *testing.T) {
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: inc}, Up: true}
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: inc - 1}, Up: true}
 		time.Sleep(20 * time.Millisecond)
-		if len(a.Peers()) != 1 {
-			t.Fatalf("links dropped: %v", a.Peers())
+		if len(peersOf(a)) != 1 {
+			t.Fatalf("links dropped: %v", peersOf(a))
 		}
 
 		// b leaves the cluster: its links go, and with them the monitor.
@@ -250,21 +250,6 @@ func TestStartBoundsTheWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-}
-
-func TestMembershipIsTheConfigs(t *testing.T) {
-	m := &fakeMembership{}
-	with, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: m})
-	if err != nil {
-		t.Fatal(err)
-	}
-	without, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "b", Resolver: proc.StaticResolver{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if with.Membership() != m || without.Membership() != nil {
-		t.Fatalf("%v %v", with.Membership(), without.Membership())
-	}
 }
 
 // lateMembership reports x up, and once its ctx is done reports it down

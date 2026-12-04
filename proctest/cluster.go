@@ -265,7 +265,7 @@ func (c *Cluster) Kill(name string) {
 	var linked []<-chan struct{}
 	for _, peer := range peers {
 		down, stop := c.linkDown(peer, name)
-		if slices.Contains(peer.node.Peers(), name) {
+		if slices.Contains(peersOf(peer.node), name) {
 			linked = append(linked, down)
 		} else {
 			stop()
@@ -277,7 +277,7 @@ func (c *Cluster) Kill(name string) {
 	for _, conn := range conns {
 		_ = conn.Close()
 	}
-	for _, peer := range m.node.Peers() {
+	for _, peer := range peersOf(m.node) {
 		m.node.Disconnect(peer)
 	}
 	stopMember(m, 100*time.Millisecond)
@@ -285,6 +285,18 @@ func (c *Cluster) Kill(name string) {
 		peer.node.Disconnect(name)
 	}
 	await(linked)
+}
+
+// peersOf lists the nodes n has a live link with, either way, by name:
+// Info lists a peer's links side by side, so Compact leaves each once.
+func peersOf(n *proc.Node) []string {
+	var names []string
+	for _, l := range n.Info().Links {
+		if l.State == proc.LinkUp {
+			names = append(names, l.Peer.Name)
+		}
+	}
+	return slices.Compact(names)
 }
 
 // await waits for each of downs to close, for up to 5s in all: a peer that

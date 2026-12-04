@@ -94,7 +94,7 @@ func (w *twins) start(name string, inc uint64, configure ...func(*proc.Config)) 
 // route points n's name at n.
 func (w *twins) route(n *proc.Node) {
 	w.mu.Lock()
-	w.routes[n.Name()] = fmt.Sprintf("%s-%d", n.Name(), n.ID().Incarnation)
+	w.routes[n.ID().Name] = fmt.Sprintf("%s-%d", n.ID().Name, n.ID().Incarnation)
 	w.mu.Unlock()
 }
 
@@ -115,7 +115,7 @@ func sameLinks(t *testing.T, n *proc.Node, want ...string) {
 	t.Helper()
 	got := linksOf(n)
 	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Fatalf("%s's links: %v, want %v", n.Name(), got, want)
+		t.Fatalf("%s's links: %v, want %v", n.ID().Name, got, want)
 	}
 }
 

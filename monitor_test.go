@@ -343,7 +343,7 @@ func TestAnExitedProcessDialsNoPeerToWatch(t *testing.T) {
 		synctest.Wait() // it has exited
 		p.Monitor(target)
 		p.Link(target)
-		if peers := a.Peers(); len(peers) != 0 {
+		if peers := peersOf(a); len(peers) != 0 {
 			t.Fatalf("a dialed %v", peers)
 		}
 	})

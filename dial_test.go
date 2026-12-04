@@ -48,7 +48,7 @@ func TestASendsContextBoundsOnlyItsDial(t *testing.T) {
 			t.Fatalf("a send to c, its ctx done: %v", err)
 		}
 		synctest.Wait()
-		if resolves.Load() != dials || slices.Contains(a.Peers(), "c") {
+		if resolves.Load() != dials || slices.Contains(peersOf(a), "c") {
 			t.Fatal("a send whose ctx was done dialed")
 		}
 		if err := a.Stop(t.Context()); err != nil {

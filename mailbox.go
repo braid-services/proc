@@ -46,36 +46,27 @@ type Msg[M proto.Message] struct {
 	ref      uint64
 	watch    bool  // the caller asked for a watch: see WatchedBy
 	taker    *proc // for a call: the process that took it, which holds it until it is answered
-	deadline int64 // unix nanos; see Deadline
+	deadline int64 // unix nanos: when the caller stops waiting; 0 for none
 }
 
 // IsCall reports whether the sender waits for a Reply.
 func (m Msg[M]) IsCall() bool { return m.ref != 0 }
 
-// Deadline reports when the caller of a call stops waiting for its Reply:
-// the deadline of the context it called with. ok is false for a plain
-// message and for a call whose context had no deadline. A remote call
-// carries the time its caller had left, so its deadline counts from when it
-// reached this node, a little after the caller's own; clocks need not agree.
-func (m Msg[M]) Deadline() (deadline time.Time, ok bool) {
-	if m.deadline == 0 {
-		return time.Time{}, false
-	}
-	return time.Unix(0, m.deadline), true
-}
-
 // Context returns a context for code run on behalf of the message: it
 // carries the message's metadata, for a send, a call, or any code taking a
-// ctx, and for a call with a Deadline it ends then, when nobody waits for
-// the reply any more. Call cancel once that code is done, as with
-// context.WithDeadline.
+// ctx, and for a call whose caller's context had a deadline it ends then,
+// when nobody waits for the reply any more, unless parent ends first: its
+// Deadline is the caller's for a parent with none. A remote call carries
+// the time its caller had left, so its deadline counts from when it reached
+// this node, a little after the caller's own; clocks need not agree. Call
+// cancel once that code is done, as with context.WithDeadline.
 func (m Msg[M]) Context(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx := parent
 	if len(m.Metadata) > 0 {
 		ctx = WithMetadata(parent, m.Metadata)
 	}
-	if d, ok := m.Deadline(); ok {
-		return context.WithDeadline(ctx, d)
+	if m.deadline != 0 {
+		return context.WithDeadline(ctx, time.Unix(0, m.deadline))
 	}
 	return ctx, func() {}
 }
