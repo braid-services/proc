@@ -37,12 +37,13 @@ func (t monitorTarget) target() (PID, string) { return t.pid, t.name }
 // from a process that has exited, does nothing. A link fires at most once,
 // and exactly once for a target that ended, does not exist, or cannot be
 // reached (I31). To a node with no link yet, it waits for the dial
-// ([Config.DialTimeout], [Config.DialBackoff]).
+// ([Config.DialTimeout]), unless dials to it are failing
+// ([Config.DialBackoff]).
 func (p *proc) Link(target Target) {
 	target, global := p.n.resolveTarget(target)
 	pid, name := target.target()
-	if pid == p.pid || name != "" && name == p.name && pid.Node == p.n.id.Name {
-		return // itself
+	if p.is(pid, name) {
+		return
 	}
 	t := monitorTarget{pid: pid, name: name, global: global}
 	ref := Ref{Node: p.n.id.Name, ID: p.n.nextRef.Add(1)}
@@ -58,6 +59,12 @@ func (p *proc) Link(target Target) {
 		p.links[ref] = t
 		return true
 	})
+}
+
+// is reports whether a target that resolved to pid and name addresses p: by
+// its PID, or by its name on its node.
+func (p *proc) is(pid PID, name string) bool {
+	return pid == p.pid || (name != "" && name == p.name && pid.Node == p.n.id.Name)
 }
 
 // Unlink removes p's link to target, given as it was linked: a link placed
@@ -102,9 +109,9 @@ func (p *proc) SetTrapExit(trap bool) { p.trapExit.Store(trap) }
 // a process that does not exist, or one a peer's Policy refuses, yields
 // Down{Reason: "noproc"}. A monitor fires at most once, and exactly once for
 // a target that ended, does not exist, or cannot be reached (I21). To a node
-// with no link yet, it waits for the dial ([Config.DialTimeout],
-// [Config.DialBackoff]). A process that has exited monitors nothing: no Down
-// comes for the Ref it returns.
+// with no link yet, it waits for the dial ([Config.DialTimeout]), unless
+// dials to it are failing ([Config.DialBackoff]). A process that has exited
+// monitors nothing: no Down comes for the Ref it returns.
 func (p *proc) Monitor(target Target) Ref {
 	target, global := p.n.resolveTarget(target)
 	pid, name := target.target()

@@ -22,9 +22,9 @@ var (
 
 // peerState is what this node holds of one peer name, under n.mu. A peer
 // whose incarnation this node has seen, by a link or from Membership, keeps
-// it for as long as the node runs, since newest is never forgotten; one
-// never met has it only while a dial to it is under way or backs off (see
-// prune).
+// it for as long as the node runs, since newest is never forgotten. One
+// never met has it while a dial to it is under way or backs off, and until
+// the next look at it once the backoff has run out (see backedOff, prune).
 type peerState struct {
 	out     *outLink // the link this node sends on
 	in      *inLink  // the link the peer sends this node on (see serveLink)
@@ -73,7 +73,7 @@ func (n *Node) known(name string) peerState {
 // not shared, at the end of what emptied it: a caller may hold the
 // peerState until then.
 func (n *Node) prune(name string) {
-	if p := n.peers[name]; p != nil && *p == (peerState{}) {
+	if n.known(name) == (peerState{}) {
 		delete(n.peers, name)
 	}
 }
@@ -252,7 +252,7 @@ func (n *Node) inLost(l *inLink, err error) {
 // declared it down. Called with n.mu held.
 func (n *Node) takeLinks(peer string) (out *outLink, in *inLink) {
 	p := n.peers[peer]
-	if p == nil || p.out == nil && p.in == nil {
+	if p == nil || (p.out == nil && p.in == nil) {
 		return nil, nil
 	}
 	out, in = p.out, p.in

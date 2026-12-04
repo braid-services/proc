@@ -180,7 +180,10 @@ func TestStartAfterStop(t *testing.T) {
 // since a select of both would succeed half the time.
 func TestStartAgainWithItsContextDone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
+		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := n.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +194,9 @@ func TestStartAgainWithItsContextDone(t *testing.T) {
 				t.Fatalf("a Start after one that succeeded: %v", err)
 			}
 		}
-		_ = n.Stop(t.Context())
+		if err := n.Stop(t.Context()); err != nil {
+			t.Error(err)
+		}
 	})
 }
 

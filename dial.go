@@ -101,7 +101,7 @@ func (n *Node) dialFor(peer string) (*dialOp, error) {
 	// While dials to peer fail, sends fail at once rather than wait for one.
 	// The first send after the wait starts the next dial, and waits for it
 	// alone: a hung peer then holds one sender at a time, not all of them.
-	if r := n.backedOff(peer); r != nil && (d != nil || time.Now().Before(r.at)) {
+	if r := n.backedOff(peer); r != nil && r.holds(d != nil) {
 		next := "the next dial is under way"
 		if d == nil {
 			next = fmt.Sprintf("next dial in %v", max(time.Until(r.at), time.Millisecond).Round(time.Millisecond))
@@ -127,6 +127,10 @@ type redial struct {
 	err  error         // why the last dial failed
 	why  string        // err's text, taken outside n.mu
 }
+
+// holds reports whether sends still fail at once: until at, and after it
+// while the dial the first send then started is under way (dialing).
+func (r *redial) holds(dialing bool) bool { return dialing || time.Now().Before(r.at) }
 
 // dialFailed is why a send fails at once while dials to its peer back off:
 // its text, made from the failed dial's error's text taken outside n.mu, and
@@ -224,7 +228,11 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 	answers, cut := d.answers, d.cut
 	d.answers, d.cut = nil, nil
 	if err != nil {
-		if n.phase != phaseStopped && !d.forgotten && err != errSessionEnded {
+		// A failure backs off the next dial, unless the node stopped, news of
+		// the peer came during the dial (forget), or its link was dropped
+		// for a session that ended as it dialed (errSessionEnded).
+		backOff := n.phase != phaseStopped && !d.forgotten && err != errSessionEnded
+		if backOff {
 			n.failedDial(peer, err, why, 0)
 		}
 		err = &LinkError{Peer: peer, Err: err, Unsent: true}

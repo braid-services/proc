@@ -329,7 +329,8 @@ func (p *proc) Log() *slog.Logger { return p.log }
 // From, as [Addr.Send] does to a typed one, and fails as it does. msg
 // carries the metadata of the message the process is handling; its type is
 // checked on delivery only. To a node with no link yet, it waits for the
-// dial ([Config.DialTimeout], [Config.DialBackoff]).
+// dial ([Config.DialTimeout]), unless dials to it are failing
+// ([Config.DialBackoff]).
 //
 // It takes no ctx, as Exit takes none: the dial bounds the wait. The
 // process's own Context would not do, since it ends when the process is

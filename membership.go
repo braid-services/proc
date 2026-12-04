@@ -150,17 +150,22 @@ func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 		return Member{}, false, false // no link with it would go in
 	}
 	kept, ok := n.members[m.Name]
+	// How the event's incarnation compares with the kept one's. An event with
+	// none (0) is about whichever is kept: it counts as the same, and newer.
+	newer := ok && (m.Incarnation == 0 || m.Incarnation > kept.Incarnation)
+	same := ok && (m.Incarnation == 0 || m.Incarnation == kept.Incarnation)
+	older := ok && !newer && !same
 	switch {
 	case ev.Up && !listable:
 		// Not listed, but newer than what is kept: that one is gone.
-		if ok && (m.Incarnation == 0 || m.Incarnation > kept.Incarnation) {
+		if newer {
 			delete(n.members, m.Name)
 			return kept, false, true
 		}
-	case ev.Up && (!ok || m.Incarnation == 0 || m.Incarnation >= kept.Incarnation):
+	case ev.Up && !older:
 		n.members[m.Name] = m
 		return m, true, !ok || !sameMember(kept, m) // reported again as it is: no change
-	case !ev.Up && ok && (m.Incarnation == 0 || m.Incarnation == kept.Incarnation):
+	case !ev.Up && same:
 		delete(n.members, m.Name)
 		return kept, false, true
 	}

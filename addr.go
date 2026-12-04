@@ -70,7 +70,8 @@ func (a Addr[M]) globalName() string    { return a.global }
 // Call may be made from any goroutine. It waits until the reply comes, ctx
 // ends, or Stop gives up on it; a process calling itself from its own
 // goroutine waits for one of the last two. To a peer with no link yet, it
-// first waits for the dial ([Config.DialTimeout], [Config.DialBackoff]).
+// first waits for the dial ([Config.DialTimeout]), unless dials to it are
+// failing ([Config.DialBackoff]).
 //
 // Call returns
 //   - [ErrType] if the callee does not take req's type, or replies with
@@ -112,9 +113,10 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 // returns once m is queued; it may be called from any goroutine. m carries
 // ctx's metadata; from a process, merged over that of the message it is
 // handling. ctx bounds only the wait for the dial to a peer with no link yet
-// ([Config.DialTimeout], [Config.DialBackoff]). A process of this node gets
-// m itself, not a copy, as a callee gets a Call's req: a sender that changes
-// m once sent clones it first.
+// ([Config.DialTimeout]); while dials to it are failing, Send does not wait
+// ([Config.DialBackoff]). A process of this node gets m itself, not a copy,
+// as a callee gets a Call's req: a sender that changes m once sent clones it
+// first.
 //
 // A nil error does not say m arrived: a message to a process that does not
 // exist is a dead letter, not an error. An error says m was not sent:

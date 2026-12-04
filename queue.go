@@ -183,7 +183,7 @@ type bound struct{ items, bytes int64 }
 
 // full reports whether a queue holding items and bytes has reached b.
 func (b bound) full(items, bytes int64) bool {
-	return b.items > 0 && items >= b.items || b.bytes > 0 && bytes >= b.bytes
+	return (b.items > 0 && items >= b.items) || (b.bytes > 0 && bytes >= b.bytes)
 }
 
 // offer queues v, of size bytes, and holds it until the consumer releases

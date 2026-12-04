@@ -267,6 +267,12 @@ func (n *Node) lost(peer string, envs []*procv1.Envelope, unsent error) {
 // the peer's incarnation.
 type helloNo struct{ incarnation, n uint64 }
 
+// before reports whether h's Hello came before o's, both to links from the
+// same incarnation of the peer.
+func (h helloNo) before(o helloNo) bool {
+	return h.incarnation == o.incarnation && h.n < o.n //nomutant:conditionals-boundary Hello numbers are unique: h.n is never o.n
+}
+
 type inLink struct {
 	peer   NodeID
 	policy Policy // from Config.Admit; nil lets everything through
@@ -404,7 +410,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 			n.settled.Wait()
 			continue
 		}
-		if last := n.known(peer.Name).lastIn; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { //nomutant:conditionals-boundary Hello numbers are unique: last.n is never no.n
+		if last := n.known(peer.Name).lastIn; no.before(last) && n.stale(peer) == nil {
 			// Given up for the later link: unread, and in a session still on,
 			// perhaps waited on, as a link that broke would be.
 			var out *outLink

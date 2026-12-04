@@ -81,8 +81,8 @@ type answerTo struct {
 // [ErrNotCall] if not. m holds all a reply needs, so it can be kept, or
 // handed to another goroutine or process, and answered from there. Reply
 // returns once the answer is queued; to a caller on a node with no link from
-// this one yet, it first waits for the dial ([Config.DialTimeout],
-// [Config.DialBackoff]).
+// this one yet, it first waits for the dial ([Config.DialTimeout]), unless
+// dials to it are failing ([Config.DialBackoff]).
 //
 // A call is answered once. A Reply that finds it answered already is dropped
 // and returns nil: answered by an earlier Reply, by the exit of the process
