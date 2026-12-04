@@ -402,7 +402,9 @@ What an envelope carries, and why:
   last write as one gRPC message, split at 1 MiB or `Config.MaxMessageSize`,
   whichever is less; an envelope larger than that goes alone. Under load
   many envelopes share gRPC's per-message cost; at low load a frame holds
-  one envelope and nothing waits.
+  one envelope and nothing waits. The writer sizes each envelope to split
+  the batch, and its stream's codec (`frameCodec`) marshals the frame from
+  those sizes rather than sizing it again, as gRPC's codec would.
 - **No node names.** Every envelope on a link goes from a process of the
   node that opened it to one of the node that accepted it, so PIDs travel as
   incarnation and ID, and the reader fills the node names in.
@@ -952,6 +954,19 @@ before or while writing them. A sender that must know calls.
 turns a silent partition into a stream error; proc does not set it, the
 application's gRPC configuration does, in `Config.DialOptions` and on its
 server. `Membership` is the verdict for what keepalive cannot see.
+
+**So is flow control.** A link's frames flow from the dialer to the peer's
+server, under the window that server grants. By default gRPC grows that
+window from an estimate of the connection's bandwidth, and the estimate
+pings the dialer whenever data arrives with no such ping outstanding, until
+the window reaches 16 MiB. On a busy link that is a ping and its answer for
+nearly every round trip: over in-memory connections, a remote call made
+one at a time took a quarter longer with it, on one core or fourteen. A
+server given `grpc.InitialWindowSize` and `grpc.InitialConnWindowSize`
+keeps both windows fixed and sends none. Either alone fixes both, the
+other at gRPC's least, 64 KiB, so a server sets the two together, each to
+cover a link's bandwidth times its round trip, or a distant peer sends
+slower than it could. `proctest` fixes both at 1 MiB.
 
 ## Admission
 

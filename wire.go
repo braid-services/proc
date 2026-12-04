@@ -8,6 +8,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/grpc/encoding"
+	grpcproto "google.golang.org/grpc/encoding/proto"
+	"google.golang.org/grpc/mem"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -109,6 +112,41 @@ func (n *Node) fits(env *procv1.Envelope) error {
 		return fmt.Errorf("%w: %d bytes encoded, Config.MaxMessageSize allows %d", ErrTooLarge, size, limit)
 	}
 	return nil
+}
+
+// frameCodec is the dialer's codec of a link's stream. A Frame it marshals
+// as gRPC's proto codec does, but from the sizes frameOf has just cached in
+// its envelopes, rather than sizing each again: the link's writer sizes and
+// sends them, and nothing changes a queued envelope. Anything else, such as
+// what the stream reads, the Hello, goes through gRPC's codec.
+type frameCodec struct{}
+
+func (frameCodec) Name() string { return grpcproto.Name }
+
+func (frameCodec) Unmarshal(data mem.BufferSlice, v any) error {
+	return encoding.GetCodecV2(grpcproto.Name).Unmarshal(data, v)
+}
+
+func (frameCodec) Marshal(v any) (mem.BufferSlice, error) {
+	f, ok := v.(*procv1.Frame)
+	if !ok { // a stream interceptor's own message
+		return encoding.GetCodecV2(grpcproto.Name).Marshal(v)
+	}
+	opts := proto.MarshalOptions{UseCachedSize: true}
+	size := opts.Size(f)
+	if mem.IsBelowBufferPoolingThreshold(size) {
+		b, err := opts.Marshal(f)
+		if err != nil {
+			return nil, err
+		}
+		return mem.BufferSlice{mem.SliceBuffer(b)}, nil
+	}
+	pool := mem.DefaultBufferPool()
+	buf := pool.Get(size)
+	if _, err := opts.MarshalAppend((*buf)[:0], f); err != nil {
+		return nil, err // buf goes to the collector, not back to the pool
+	}
+	return mem.BufferSlice{mem.NewBuffer(buf, pool)}, nil
 }
 
 func encodeBody(env *procv1.Envelope, m proto.Message) error {

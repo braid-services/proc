@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	grpcproto "google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -302,7 +303,9 @@ func (n *Node) dial(peer string) (*outLink, error) {
 	// connection lasts gRPC's connect timeout (20s), or forever with
 	// WaitForReady, and the wait for the Hello forever.
 	stop := context.AfterFunc(ctx, unlabelled(scancel))
-	stream, err := procv1.NewNodeClient(cc).Link(sctx)
+	// The link is proto whatever codec DialOptions choose for other calls.
+	stream, err := procv1.NewNodeClient(cc).Link(sctx,
+		grpc.ForceCodecV2(frameCodec{}), grpc.CallContentSubtype(grpcproto.Name))
 	var hello *procv1.Hello
 	if err == nil {
 		hello, err = handshake(peer, stream)

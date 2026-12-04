@@ -10,6 +10,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/encoding"
+	"google.golang.org/grpc/mem"
+
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
@@ -126,6 +130,32 @@ func TestAHelloIsOfItsKind(t *testing.T) {
 		a := nodeAgainst(t, &fakePeer{hello: frame}, time.Second)
 		if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "expected Hello") {
 			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+// refusing is a codec registered as "refusing", which decodes nothing.
+type refusing struct{}
+
+func (refusing) Name() string                         { return "refusing" }
+func (refusing) Marshal(any) (mem.BufferSlice, error) { return nil, errors.New("refusing") }
+func (refusing) Unmarshal(mem.BufferSlice, any) error { return errors.New("refusing") }
+
+func init() { encoding.RegisterCodecV2(refusing{}) }
+
+// A link is proto whatever content-subtype DialOptions set for other calls,
+// even one the peer's server has a codec of its own for.
+func TestALinkIsProtoWhateverSubtypeDialOptionsSet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(_ string, cfg *proc.Config) {
+			dial := cfg.DialOptions
+			cfg.DialOptions = func(peer string) []grpc.DialOption {
+				return append(dial(peer), grpc.WithDefaultCallOptions(grpc.CallContentSubtype("refusing")))
+			}
+		})}, "a", "b")
+		e, _ := c.Node("b").Spawn(echo)
+		if _, err := e.Call[*testpb.Pong](t.Context(), c.Node("a"), &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

@@ -28,7 +28,8 @@ backoff, `finishDial`, `dial`, `handshake`), `session.go` (`stale`, `meet`,
 call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
 their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
 limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
-`fits`), `process.go` (`Process`, spawn options, `Spawn`, `run`, `terminate`),
+`fits`, `frameCodec`, the dialer's codec of a link's stream),
+`process.go` (`Process`, spawn options, `Spawn`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
 `Name`, `Ref`, `Down`, the error types), `doc.go` (the package doc),

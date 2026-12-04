@@ -346,7 +346,9 @@ func (c *Cluster) Restart(name string) *proc.Node {
 func (c *Cluster) start(name string) *proc.Node {
 	c.t.Helper()
 	ln := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
+	// A fixed window: gRPC's estimate of the link's bandwidth, which grows the
+	// window otherwise, pings the dialer as data arrives (docs/DESIGN.md).
+	srv := grpc.NewServer(grpc.InitialWindowSize(1<<20), grpc.InitialConnWindowSize(1<<20))
 	// The member exists before its node, so the node's dialer is bound to
 	// this start of it, not to whatever runs under its name later.
 	m := &member{ln: ln, srv: srv, downs: map[string][]chan struct{}{}}
