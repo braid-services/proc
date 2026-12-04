@@ -129,8 +129,7 @@ func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req 
 	if caller != nil {
 		caller.sent.Add(1)
 		caller.callsInFlight.Add(1)
-		caller.setState(StateWaitingReply)
-		defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }()
+		defer caller.callsInFlight.Add(-1)
 	}
 	if pid.Node == n.id.Name {
 		return n.callLocal(ctx, from, pid, name, req, md)

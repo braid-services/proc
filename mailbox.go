@@ -240,6 +240,16 @@ func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
 
 func (p *proc) setState(s State) { p.state.Store(uint32(s)) }
 
+// stateNow is where the process is: waiting on a reply while a call it made
+// is in flight, unless it is exiting, else where its own goroutine is.
+func (p *proc) stateNow() State {
+	s := State(p.state.Load())
+	if s != StateExiting && p.callsInFlight.Load() > 0 {
+		return StateWaitingReply
+	}
+	return s
+}
+
 // sinceStart is the clock busy is kept by.
 func (p *proc) sinceStart() int64 { return int64(time.Since(p.started)) }
 

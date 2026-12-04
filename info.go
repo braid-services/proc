@@ -24,8 +24,8 @@ type State uint8
 
 const (
 	StateIdle         State = iota // blocked in Receive
-	StateRunning                   // between Receive calls
-	StateWaitingReply              // blocked in Call
+	StateRunning                   // running its function, outside Receive
+	StateWaitingReply              // a call made as it is in flight, from any goroutine
 	StateExiting                   // its function has returned, and it is being torn down
 )
 
@@ -53,7 +53,7 @@ type Info struct {
 	Label         string    // WithLabel; the low-cardinality key for metrics
 	Type          string    // the Go type of M, for display
 	Parent        PID       // the spawning process, for Process.Spawn and SpawnMonitor; zero for Node.Spawn
-	State         State     // as it was last set
+	State         State     // waiting-reply while a call it made is in flight, from any goroutine, unless exiting
 	StartedAt     time.Time // when it was spawned
 	Mailbox       MailboxInfo
 	Received      uint64 // items taken from the mailbox: messages, calls, Downs, Exiteds
@@ -224,7 +224,7 @@ func (p *proc) info() Info {
 		Label:         p.label,
 		Type:          p.typ,
 		Parent:        p.parent,
-		State:         State(p.state.Load()),
+		State:         p.stateNow(),
 		StartedAt:     p.started,
 		Received:      p.received.Load(),
 		Sent:          p.sent.Load(),

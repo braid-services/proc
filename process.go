@@ -228,6 +228,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		started: time.Now(),
 	}
 	p.log = n.log.With("pid", pidText, "label", o.label)
+	p.setState(StateRunning) // not yet in Receive
 
 	// One critical section admits the child: under n.mu, with the parent's
 	// lock inside it (n.mu first, then a process's lock: the one order), a
@@ -363,7 +364,6 @@ func typeString[M proto.Message]() string {
 func (p *proc) run(fn func() error) {
 	defer p.n.wg.Done()
 	pprof.SetGoroutineLabels(p.ctx)
-	p.setState(StateRunning)
 	err := errGoexit // what fn leaves when it neither returns nor panics
 	defer func() { p.terminate(p.exitReason(err)) }()
 	defer func() {

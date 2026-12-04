@@ -542,6 +542,104 @@ func TestProcessCountsItsSendsAndCalls(t *testing.T) {
 	})
 }
 
+// A call made as the process from another goroutine shows it waiting on a
+// reply until every such call has returned, and then where its own
+// goroutine is: idle in Receive.
+func TestCallsFromOtherGoroutinesLeaveTheStateAsItWas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		answers := []chan struct{}{make(chan struct{}), make(chan struct{})}
+		var callees []proc.Addr[*testpb.Ping]
+		for _, answer := range answers {
+			callee, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				<-answer
+				return m.Reply(&testpb.Pong{}, nil)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			callees = append(callees, callee)
+		}
+		caller, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for _, callee := range callees {
+				go func() { _, _ = callee.Call[*testpb.Pong](context.Background(), p, &testpb.Ping{}) }()
+			}
+			_, err := p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(state proc.State, inFlight uint32) {
+			t.Helper()
+			synctest.Wait()
+			if info, _ := n.Process(caller.PID()); info.State != state || info.CallsInFlight != inFlight {
+				t.Fatalf("state %v with %d calls in flight, want %v with %d", info.State, info.CallsInFlight, state, inFlight)
+			}
+		}
+		check(proc.StateWaitingReply, 2)
+		close(answers[0])
+		check(proc.StateWaitingReply, 1)
+		close(answers[1])
+		check(proc.StateIdle, 0)
+	})
+}
+
+type stateHooks struct {
+	proc.NopHooks
+	spawned, exited chan proc.Info
+}
+
+func (h stateHooks) OnSpawn(i proc.Info)          { h.spawned <- i }
+func (h stateHooks) OnExit(i proc.Info, _ string) { h.exited <- i }
+
+// A process is running from its spawn, not idle: it is not in Receive. One
+// exiting stays exiting while a call it made from another goroutine waits.
+func TestStateFromSpawnToExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := stateHooks{spawned: make(chan proc.Info, 2), exited: make(chan proc.Info, 2)}
+		n := lone(t, proc.Config{Hooks: h})
+		answer := make(chan struct{})
+		defer close(answer)
+		callee, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			<-answer
+			return m.Reply(&testpb.Pong{}, nil)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := <-h.spawned; i.State != proc.StateRunning {
+			t.Fatalf("spawned %v", i.State)
+		}
+		calling := make(chan struct{})
+		if _, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			go func() { _, _ = callee.Call[*testpb.Pong](context.Background(), p, &testpb.Ping{}) }()
+			for {
+				if info, _ := n.Process(p.PID()); info.CallsInFlight == 1 {
+					close(calling)
+					return nil
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		<-h.spawned
+		<-calling
+		if i := <-h.exited; i.State != proc.StateExiting || i.CallsInFlight != 1 {
+			t.Fatalf("exited %v with %d calls in flight", i.State, i.CallsInFlight)
+		}
+	})
+}
+
 // LastMessage names the type of the last message the process took.
 func TestLastMessageIsTheLastTaken(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
