@@ -696,13 +696,20 @@ it; an event that changes nothing announces nothing.
 ## I33 A frame handed to gRPC is not changed after
 
 A frame the writer hands gRPC, and the envelopes it holds, stay as they
-were written: gRPC may read a message after `Send` returns.
+were written: gRPC may read a message after `Send` returns. An envelope's
+metadata is its own, not a map the application may change once `Send` or
+`Call` has returned.
 
 - **Enforced by:** `drain` hands each batch to the writer, never to be
-  reused; `putBack` copies what it puts back
-- **Guards:** TestAWrittenFrameKeepsItsEnvelopes
+  reused; `putBack` copies what it puts back; `send` and `callRemote`
+  copy the metadata into the envelope before they check it
+- **Guards:** TestAWrittenFrameKeepsItsEnvelopes,
+  TestAWrittenFrameKeepsItsMetadata
 - **Broken on purpose:** `drain` reused its buffer, cleared and refilled by
-  the next batch: TestAWrittenFrameKeepsItsEnvelopes was written.
+  the next batch: TestAWrittenFrameKeepsItsEnvelopes was written. `send`
+  and `callRemote` put the caller's map in the envelope, as they did until
+  2026-12-04: nothing failed; TestAWrittenFrameKeepsItsMetadata was
+  written, and its send, call and OnSend cases fail.
 
 ## What this map leaves open
 

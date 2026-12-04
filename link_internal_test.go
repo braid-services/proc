@@ -186,3 +186,45 @@ func TestTheReaderStopsOnceItsLinkIsClosed(t *testing.T) {
 		}
 	})
 }
+
+// mdHooks returns, from OnSend, a map of its own, which it changes later.
+type mdHooks struct {
+	NopHooks
+	md Metadata
+}
+
+func (h *mdHooks) OnSend(SendInfo, Metadata) (Metadata, Done) { return h.md, nil }
+
+// An envelope to a peer holds metadata of its own: a map the application
+// changes once Send or Call has returned, the ctx's or the one OnSend
+// returned, leaves a frame already written as it was.
+// Guards I33.
+func TestAWrittenFrameKeepsItsMetadata(t *testing.T) {
+	for _, via := range []string{"send", "call", "hook"} {
+		t.Run(via, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				md := Metadata{"k": "first"}
+				var hooks []Hooks
+				ctx := WithMetadata(t.Context(), md)
+				if via == "hook" {
+					hooks, ctx = []Hooks{&mdHooks{md: md}}, t.Context()
+				}
+				l := queuedLink(t, newTestNode(t, "a", hooks...), NodeID{Name: "b", Incarnation: 1})
+				frames := make(chan *procv1.Frame, 1)
+				l.stream = recordingClientStream{frames: frames}
+				go l.writeLoop()
+				to := AddrOf[*procv1.Hello](PID{Node: "b", Incarnation: 1, ID: 1})
+				if via == "call" {
+					go func() { _, _ = to.Call[*procv1.Hello](ctx, l.node, &procv1.Hello{}) }()
+				} else if err := to.Send(ctx, l.node, &procv1.Hello{}); err != nil {
+					t.Fatal(err)
+				}
+				f := <-frames
+				md["k"] = "second"
+				if got := f.GetEnvelopes()[0].GetMetadata()["k"]; got != "first" {
+					t.Fatalf("the written frame's metadata says %q", got)
+				}
+			})
+		})
+	}
+}

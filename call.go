@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -165,7 +166,7 @@ func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req pro
 func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata) callResult {
 	ref := n.nextRef.Add(1)
 	env := wire(procv1.Kind_KIND_CALL, from, to, name)
-	env.Ref, env.Metadata = ref, md
+	env.Ref, env.Metadata = ref, maps.Clone(md) // the frame's own (I33)
 	if err := n.encode(env, req); err != nil {
 		return callResult{err: err}
 	}

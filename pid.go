@@ -102,7 +102,14 @@ type Exited struct {
 // Metadata is propagated with every message and call, unchanged by proc:
 // trace context, tenant, anything the application's interceptors would
 // carry. A send or call to a peer fails if a key or value is not valid
-// UTF-8.
+// UTF-8. A send or call to a peer copies the map before it checks it, so
+// the frame has its own. One to a process of this node hands it, as it
+// hands the message, the map the send resolved, uncopied: the ctx's, which
+// is the map given to WithMetadata when the ctx carried none, the one
+// Hooks.OnSend returned, the one the sending process inherited, or a merge
+// of the ctx's over that. Hooks.OnReceive is given that map, and
+// Msg.Metadata is the one it returned: neither sender nor receiver may
+// change one once sent.
 type Metadata map[string]string
 
 // The reasons proc itself gives: for an exit, in a Down, an Exited or

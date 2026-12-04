@@ -3,6 +3,7 @@ package proc
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -38,7 +39,7 @@ func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body p
 		return nil
 	}
 	env := wire(procv1.Kind_KIND_SEND, from, pid, name)
-	env.Metadata = md
+	env.Metadata = maps.Clone(md) // the frame's own (I33)
 	if err := n.encode(env, body); err != nil {
 		return err
 	}
