@@ -73,6 +73,7 @@ type spawnOpts struct {
 	label                 string
 	inspect               func() map[string]string
 	linkParent, linkChild bool
+	monitor               bool // the parent monitors the child from before it runs (SpawnMonitor)
 	mailboxLimit          int
 }
 
@@ -165,7 +166,7 @@ type Process[M proto.Message] struct{ *proc }
 //     travel, a negative [WithMailboxLimit], or [LinkParent] or [LinkChild],
 //     which need a parent.
 func (n *Node) Spawn[M proto.Message](fn func(*Process[M]) error, opts ...SpawnOption) (Addr[M], error) {
-	a, _, err := spawn(n, fn, opts, nil, false)
+	a, _, err := spawn(n, fn, spawnOpts{}, opts, nil)
 	return a, err
 }
 
@@ -175,7 +176,7 @@ func (n *Node) Spawn[M proto.Message](fn func(*Process[M]) error, opts ...SpawnO
 // LinkParent or LinkChild links them. A process that has exited spawns
 // nothing: the error is ErrNoProc. Otherwise it fails as Node.Spawn does.
 func (p *Process[M]) Spawn[N proto.Message](fn func(*Process[N]) error, opts ...SpawnOption) (Addr[N], error) {
-	a, _, err := spawn(p.n, fn, opts, p.proc, false)
+	a, _, err := spawn(p.n, fn, spawnOpts{}, opts, p.proc)
 	return a, err
 }
 
@@ -185,14 +186,14 @@ func (p *Process[M]) Spawn[N proto.Message](fn func(*Process[N]) error, opts ...
 // A process that has exited spawns nothing: the error is ErrNoProc.
 // Otherwise it fails as Node.Spawn does.
 func (p *Process[M]) SpawnMonitor[N proto.Message](fn func(*Process[N]) error, opts ...SpawnOption) (Addr[N], Ref, error) {
-	return spawn(p.n, fn, opts, p.proc, true)
+	return spawn(p.n, fn, spawnOpts{monitor: true}, opts, p.proc)
 }
 
-// spawn starts fn on n. parent, when set, is recorded as the child's parent,
-// and monitors the child from before it runs if monitor is set, which only
-// a parent sets; so are the links LinkParent and LinkChild ask for.
-func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOption, parent *proc, monitor bool) (Addr[M], Ref, error) {
-	var o spawnOpts
+// spawn starts fn on n, with o as opts complete it. parent, when set, is
+// recorded as the child's parent, and monitors the child from before it runs
+// if o.monitor is set, which only a parent sets; so are the links LinkParent
+// and LinkChild ask for.
+func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, o spawnOpts, opts []SpawnOption, parent *proc) (Addr[M], Ref, error) {
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -205,7 +206,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		return Addr[M]{}, Ref{}, errBadName
 	}
 	p := newProc[M](n, o, parent)
-	ref, err := n.admitChild(p, parent, o, monitor)
+	ref, err := n.admitChild(p, parent, o)
 	if err != nil {
 		p.cancel(nil)
 		return Addr[M]{}, Ref{}, err
@@ -253,14 +254,13 @@ func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 	return p
 }
 
-// admitChild registers p, with the monitor (if monitor is set) and the links
-// o asks of parent, and returns the monitor's Ref. It does it all in one
-// critical section: under n.mu, with the parent's lock inside it (n.mu
-// first, then a process's lock: the one order), a parent's exit either
-// precedes the spawn, which then fails, or finds the child registered and its
-// monitor and links in place. They exist before the child runs, so no exit
-// on either side is missed.
-func (n *Node) admitChild(p, parent *proc, o spawnOpts, monitor bool) (Ref, error) {
+// admitChild registers p, with the monitor and the links o asks of parent,
+// and returns the monitor's Ref. It does it all in one critical section:
+// under n.mu, with the parent's lock inside it (n.mu first, then a process's
+// lock: the one order), a parent's exit either precedes the spawn, which then
+// fails, or finds the child registered and its monitor and links in place.
+// They exist before the child runs, so no exit on either side is missed.
+func (n *Node) admitChild(p, parent *proc, o spawnOpts) (Ref, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if parent != nil {
@@ -277,7 +277,7 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts, monitor bool) (Ref, erro
 	}
 	// Only a parent asks for these (see spawn).
 	var ref Ref
-	if monitor {
+	if o.monitor {
 		ref = n.spawnWatch(p, parent, &parent.monitors)
 	}
 	if o.linkChild {
