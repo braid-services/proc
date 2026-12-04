@@ -374,6 +374,8 @@ func (c *Cluster) start(name string) *proc.Node {
 	cfg.Hooks = proc.JoinHooks(cfg.Hooks, linkDowns{c: c, m: m})
 	node, err := proc.NewNode(cfg)
 	if err != nil {
+		srv.Stop()
+		_ = ln.Close()
 		c.t.Fatal(err)
 	}
 	node.Register(srv)
