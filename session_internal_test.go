@@ -35,7 +35,7 @@ func TestLinkFromAPeerThatEndedItsSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		n.mu.Lock()
-		n.newest["b"] = 2
+		n.record("b").newest = 2
 		n.mu.Unlock()
 		queuedLink(t, n, NodeID{Name: "b", Incarnation: 2})
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
@@ -56,7 +56,7 @@ func TestLinkFromAPeerThatEndedItsSession(t *testing.T) {
 		}
 		synctest.Wait()
 		n.mu.Lock()
-		epoch, in := n.epochs["b"], n.in["b"]
+		epoch, in := n.known("b").epochs, n.known("b").in
 		n.mu.Unlock()
 		if epoch != 3 || in == nil {
 			t.Fatalf("epoch %d, inbound link %v", epoch, in)
@@ -86,7 +86,7 @@ func TestAHeldLinkOfAReplacedIncarnationStaysFenced(t *testing.T) {
 				e := newSettleEnv(t)
 				close(e.h.release) // no dead letter is held
 				e.n.mu.Lock()
-				e.n.settling["b"]++ // a change to b's links is under way
+				e.n.record("b").settling++ // a change to b's links is under way
 				e.n.mu.Unlock()
 				_, served := e.stream(t, "1") // b#1's link: its Hello sent, it waits
 				synctest.Wait()
@@ -99,12 +99,12 @@ func TestAHeldLinkOfAReplacedIncarnationStaysFenced(t *testing.T) {
 				}
 				tc.drop(e.n)
 				e.n.mu.Lock()
-				ended := e.n.epochs["b"]
+				ended := e.n.known("b").epochs
 				e.n.mu.Unlock()
 				e.n.settle("b") // the change is done: the held link wakes
 				synctest.Wait()
 				e.n.mu.Lock()
-				in, epoch, newest := e.n.in["b"], e.n.epochs["b"], e.n.newest["b"]
+				in, epoch, newest := e.n.known("b").in, e.n.known("b").epochs, e.n.known("b").newest
 				e.n.mu.Unlock()
 				var err error
 				select {

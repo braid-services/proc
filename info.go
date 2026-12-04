@@ -189,27 +189,28 @@ func (n *Node) Info() NodeInfo {
 	if s := n.started.Load(); s != 0 {
 		info.StartedAt = time.Unix(0, s)
 	}
-	for _, l := range n.out {
-		li := l.info()
-		li.Sessions = n.epochs[l.peer.Name]
-		info.Links = append(info.Links, li)
-	}
-	for peer := range n.backoff {
-		if r := n.backedOff(peer); r != nil {
+	for name, p := range n.peers {
+		if p.out != nil {
+			li := p.out.info()
+			li.Sessions = p.epochs
+			info.Links = append(info.Links, li)
+		}
+		if r := n.backedOff(name); r != nil {
 			info.Links = append(info.Links, LinkInfo{
-				Peer: NodeID{Name: peer}, Outbound: true, State: LinkDown,
-				Reconnects: n.dials[peer], LastError: r.why, RetryAt: r.at, Sessions: n.epochs[peer],
+				Peer: NodeID{Name: name}, Outbound: true, State: LinkDown,
+				Reconnects: p.dials, LastError: r.why, RetryAt: r.at, Sessions: p.epochs,
 			})
 		}
-	}
-	for _, l := range n.in {
-		li := l.info()
-		li.Sessions = n.epochs[l.peer.Name]
-		info.Links = append(info.Links, li)
+		if p.in != nil {
+			li := p.in.info()
+			li.Sessions = p.epochs
+			info.Links = append(info.Links, li)
+		}
+		n.prune(name)
 	}
 	n.mu.Unlock()
-	// Outbound links were collected first, so a stable sort by peer keeps
-	// each peer's outbound link ahead of its inbound one.
+	// Each peer's outbound link was collected ahead of its inbound one, and
+	// a stable sort by peer keeps them so.
 	slices.SortStableFunc(info.Links, func(a, b LinkInfo) int { return cmp.Compare(a.Peer.Name, b.Peer.Name) })
 	return info
 }

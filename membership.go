@@ -108,7 +108,7 @@ func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if ev.Up && m.Incarnation != 0 && m.Incarnation < n.newest[m.Name] {
+	if ev.Up && m.Incarnation != 0 && m.Incarnation < n.known(m.Name).newest {
 		return Member{}, false, false // no link with it would go in
 	}
 	kept, ok := n.members[m.Name]
@@ -169,7 +169,7 @@ func (n *Node) memberEvent(ev MemberEvent) {
 	n.mu.Lock()
 	var cause error
 	restarted := false
-	switch newest := n.newest[peer.Name]; {
+	switch newest := n.known(peer.Name).newest; {
 	case !ev.Up:
 		// The links with a peer are with its newest incarnation.
 		if peer.Incarnation == newest || peer.Incarnation == 0 {
@@ -195,7 +195,7 @@ func (n *Node) memberEvent(ev MemberEvent) {
 		out, in = n.takeLinks(peer.Name)
 	}
 	if restarted {
-		delete(n.epochs, peer.Name) // a new incarnation counts from 0
+		n.record(peer.Name).epochs = 0 // a new incarnation counts from 0
 	}
 	n.mu.Unlock()
 	if out != nil || in != nil {

@@ -90,7 +90,7 @@ func (n *Node) routeOrCut(node string, env *procv1.Envelope, via *inLink, dispat
 	var err error
 	if dispatching {
 		n.mu.Lock()
-		l := n.out[node]
+		l := n.known(node).out
 		if l == nil && !n.stopped {
 			var d *dialOp
 			if d, err = n.dialFor(node); err == nil {

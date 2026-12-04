@@ -56,7 +56,7 @@ type linkStats struct {
 	reconnects      uint64
 }
 
-// fill reports a link that is up: a link leaves n.out or n.in, under n.mu,
+// fill reports a link that is up: a link leaves its peerState, under n.mu,
 // before it closes, and Info reads only those.
 func (s *linkStats) fill(li *LinkInfo) {
 	li.State = LinkUp
@@ -371,11 +371,12 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	// peer's count if it is larger, which this node takes (see supersede).
 	n.mu.RLock()
 	err = n.stale(peer)
-	ours := n.epochs[peer.Name]
-	if peer.Incarnation > n.newest[peer.Name] {
+	known := n.known(peer.Name)
+	n.mu.RUnlock()
+	ours := known.epochs
+	if peer.Incarnation > known.newest {
 		ours = 0 // a new incarnation counts from 0
 	}
-	n.mu.RUnlock()
 	if err != nil {
 		return n.refuse(peer, err)
 	}
@@ -399,16 +400,16 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 			n.mu.Unlock()
 			return status.Error(codes.Unavailable, ErrNodeStopped.Error())
 		}
-		if n.settling[peer.Name] > 0 {
+		if n.known(peer.Name).settling > 0 {
 			n.settled.Wait()
 			continue
 		}
-		if last := n.lastIn[peer.Name]; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { //nomutant:conditionals-boundary Hello numbers are unique: last.n is never no.n
+		if last := n.known(peer.Name).lastIn; last.incarnation == no.incarnation && last.n > no.n && n.stale(peer) == nil { //nomutant:conditionals-boundary Hello numbers are unique: last.n is never no.n
 			// Given up for the later link: unread, and in a session still on,
 			// perhaps waited on, as a link that broke would be.
 			var out *outLink
 			var in *inLink
-			if n.in[peer.Name] != nil && n.epochs[peer.Name] == hello {
+			if p := n.known(peer.Name); p.in != nil && p.epochs == hello {
 				out, in = n.takeLinks(peer.Name)
 			}
 			n.mu.Unlock()
@@ -429,17 +430,18 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 			break
 		}
 	}
-	began := n.out[peer.Name] == nil
+	p := n.record(peer.Name)
+	began := p.out == nil
 	if began {
-		n.announcing[peer.Name]++
+		p.announcing++
 	}
-	n.in[peer.Name], n.lastIn[peer.Name] = l, no
-	n.settling[peer.Name]++ // until it is announced
+	p.in, p.lastIn = l, no
+	p.settling++ // until it is announced
 	// The peer reached this node, which shows it is up, not that this node
 	// can reach it: the next send dials it at once, and the wait keeps
 	// doubling if that fails too.
-	if r := n.backoff[peer.Name]; r != nil {
-		n.backoff[peer.Name] = &redial{at: time.Now(), wait: r.wait, err: r.err, why: r.why}
+	if r := p.backoff; r != nil {
+		p.backoff = &redial{at: time.Now(), wait: r.wait, err: r.err, why: r.why}
 	}
 	n.mu.Unlock()
 	func() {

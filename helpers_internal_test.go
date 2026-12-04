@@ -77,11 +77,11 @@ func testOutLink(t *testing.T, n *Node, peer NodeID) *outLink {
 func queuedLink(t *testing.T, n *Node, peer NodeID) *outLink {
 	l := testOutLink(t, n, peer)
 	n.mu.Lock()
-	n.out[peer.Name] = l
+	n.record(peer.Name).out = l
 	n.mu.Unlock()
 	t.Cleanup(func() {
 		n.mu.Lock()
-		delete(n.out, peer.Name)
+		n.record(peer.Name).out = nil
 		n.mu.Unlock()
 		l.close(nil)
 	})

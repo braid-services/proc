@@ -205,13 +205,13 @@ func TestALinkWhoseProcessExitedDuringTheDialPlacesNothing(t *testing.T) {
 }
 
 // cutLinks are an inbound link from b that a request came by, and the one
-// that has replaced it since, which is n.in["b"].
+// that has replaced it since, b's inbound link now.
 func cutLinks(n *Node) (old, replaced *inLink) {
 	peer := NodeID{Name: "b", Incarnation: 1}
 	old = &inLink{peer: peer, done: make(chan struct{})}
 	replaced = &inLink{peer: peer, done: make(chan struct{})}
 	n.mu.Lock()
-	n.in["b"] = replaced
+	n.record("b").in = replaced
 	n.mu.Unlock()
 	return old, replaced
 }
@@ -238,7 +238,7 @@ func TestADispatchedAnswerCutsOnlyTheLinkItCameBy(t *testing.T) {
 		default:
 		}
 		n.mu.Lock()
-		delete(n.in, "b")
+		n.record("b").in = nil
 		n.mu.Unlock()
 	})
 }
@@ -260,7 +260,7 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 		env.Ref = 1
 		n.dispatch(old, "b", nil, env)
 		n.mu.Lock()
-		n.backoff["b"] = &redial{at: time.Now().Add(time.Hour), err: errors.New("unreachable")}
+		n.record("b").backoff = &redial{at: time.Now().Add(time.Hour), err: errors.New("unreachable")}
 		n.mu.Unlock()
 		if err := n.Exit(t.Context(), addr.PID(), "killed"); err != nil {
 			t.Fatal(err)
@@ -277,7 +277,7 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 			t.Fatal("the link the watch came by was not cut")
 		}
 		n.mu.Lock()
-		delete(n.in, "b")
+		n.record("b").in = nil
 		n.mu.Unlock()
 	})
 }
@@ -316,8 +316,8 @@ func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 		old.close()
 		replaced := &inLink{peer: peer, done: make(chan struct{})}
 		n.mu.Lock()
-		n.in["b"] = replaced
-		n.backoff["b"] = &redial{at: time.Now().Add(time.Hour), err: errors.New("unreachable")}
+		n.record("b").in = replaced
+		n.record("b").backoff = &redial{at: time.Now().Add(time.Hour), err: errors.New("unreachable")}
 		n.mu.Unlock()
 		if err := m.Reply(&testpb.Ping{}, nil); !errors.Is(err, ErrNoConnection) {
 			t.Fatalf("the answer went: %v", err)
@@ -328,7 +328,7 @@ func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 		default:
 		}
 		n.mu.Lock()
-		delete(n.in, "b")
+		n.record("b").in = nil
 		n.mu.Unlock()
 	})
 }
@@ -486,7 +486,7 @@ func TestACutStopFailsAQueuedCallAsUnsent(t *testing.T) {
 		}
 		l := testOutLink(t, n, NodeID{Name: "b", Incarnation: 1}) // no writer: the call stays queued
 		n.mu.Lock()
-		n.out["b"] = l
+		n.record("b").out = l
 		n.mu.Unlock()
 		called := make(chan error, 1)
 		go func() {
@@ -517,7 +517,7 @@ func TestStopLeavesATeardownsQueuedCallUnsent(t *testing.T) {
 		peer := NodeID{Name: "b", Incarnation: 1}
 		l := testOutLink(t, n, peer) // no writer: what it is sent stays queued
 		n.mu.Lock()
-		n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
+		n.record("b").out, n.record("b").in = l, &inLink{peer: peer, done: make(chan struct{})}
 		n.mu.Unlock()
 		to := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1})
 		if err := to.Send(t.Context(), n, &testpb.Ping{}); err != nil {
@@ -627,7 +627,7 @@ func TestStopWaitsForALostLinksDeadLetters(t *testing.T) {
 		peer := NodeID{Name: "b", Incarnation: 1}
 		l := testOutLink(t, n, peer)
 		n.mu.Lock()
-		n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
+		n.record("b").out, n.record("b").in = l, &inLink{peer: peer, done: make(chan struct{})}
 		n.mu.Unlock()
 		if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
@@ -649,7 +649,7 @@ func TestStopLeavesALinksCloseToItsContext(t *testing.T) {
 		n := newTestNode(t, "a", h)
 		l := testOutLink(t, n, NodeID{Name: "b", Incarnation: 1}) // no writer: what it is sent stays queued
 		n.mu.Lock()
-		n.out["b"] = l
+		n.record("b").out = l
 		n.mu.Unlock()
 		if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
@@ -719,7 +719,7 @@ func TestStopWaitsForAWritersDeadLetters(t *testing.T) {
 				l := testOutLink(t, n, peer)
 				l.stream, l.cancel, l.written = s, sync.OnceFunc(func() { close(s.cancelled) }), make(chan struct{})
 				n.mu.Lock()
-				n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
+				n.record("b").out, n.record("b").in = l, &inLink{peer: peer, done: make(chan struct{})}
 				n.mu.Unlock()
 				l.start()
 				if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); err != nil {

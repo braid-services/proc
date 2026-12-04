@@ -113,7 +113,7 @@ func TestAPeerOfIncarnationZeroReportedGoneLosesItsSession(t *testing.T) {
 			t.Fatal("the monitor did not fire")
 		}
 		n.mu.RLock()
-		out, in := n.out["z"], n.in["z"]
+		out, in := n.known("z").out, n.known("z").in
 		n.mu.RUnlock()
 		if out != nil || in != nil {
 			t.Fatal("links left")

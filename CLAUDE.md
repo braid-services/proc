@@ -21,8 +21,9 @@ The package: `node.go` (`Config`, `Node` and its lock order, `NewNode`,
 static forms, `Members`, `recordMember`, `memberEvent`), `link.go`
 (`protoVersion` and the handshake's metadata keys, `outLink` and its writer,
 `inLink` and `serveLink`, which reads it), `dial.go` (`getOut`, `dialFor`, the
-backoff, `finishDial`, `dial`, `handshake`), `session.go` (`stale`, `meet`,
-`supersede`, `admit`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
+backoff, `finishDial`, `dial`, `handshake`), `session.go` (`peerState`,
+the per-peer record under `n.mu`, with `record`, `known` and `prune`; `stale`,
+`meet`, `supersede`, `admit`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
 `linkUp`, `linkDown`), `send.go` (`send`, `exit`, `route`, `routeOrCut`),
 `dispatch.go` (`deliver`, `dispatch`), `call.go` (calls both ways: a pending
 call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
@@ -134,7 +135,7 @@ dispatched, or when there is none (`inLost`, `peerDown`). A per-link lock
 held while dispatching and while closing means nothing from a closed link
 is dispatched after its `Down{noconnection}`.
 
-**Sessions are counted on both ends.** `Node.epochs` counts, per peer, the
+**Sessions are counted on both ends.** `peerState.epochs` counts, per peer, the
 sessions with it that ended. The dialer sends its count in metadata
 (`braid-session`); the server answers in its `Hello` with the larger of
 its own and the dialer's, its own taken as 0 for an incarnation it has not
@@ -168,7 +169,7 @@ writer quiet (`closed`, `quiet`), which only `Stop` waits for. A new link either
 way waits on `settled` until none is under way — `serveLink` before it goes
 in, a dial in `admit` — so nothing the new session carries overtakes the old
 session's `Down`s, and the old session's end fails nothing that went on the
-new one. Every `settling[peer]++` has its `settle(peer)`, or the peer's next
+new one. Every `settling++` of a peer has its `settle(peer)`, or the peer's next
 link waits for ever.
 
 **A call or a watch of a peer's process is recorded once its link is
@@ -225,7 +226,7 @@ up.
 **An answer that cannot go back cuts the link its request came by.** A
 peer's call carries `via`, the inbound link it arrived on, into its open
 call (`answerTo.via`), and a watch into the watched process's `watchers`;
-`routeOrCut` aborts that link, never `n.in[peer]`, which may belong to a
+`routeOrCut` aborts that link, never the peer's current `in`, which may belong to a
 newer session that is owed nothing. The inbound handler never selects on the
 stream's context: it reads until `Recv` fails. A half-closed stream, as
 `Stop` leaves, ends with EOF after every frame; a cancelled one may lose
@@ -278,7 +279,7 @@ most easily broken:
   release and this one can share a cluster. Until v0.1.0 no release speaks
   version 1, so a change replaces its hash instead (D8).
 - No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`
-  (I23); every `settling[peer]++` has its `settle(peer)` (I05).
+  (I23); every `settling++` of a peer has its `settle(peer)` (I05).
 - A peer is declared down from its inbound link, never from an outbound
   failure (I07); `epochs` is taken, not incremented, on a larger count, and
   nothing forgets `newest` (I08, I09).
@@ -327,7 +328,7 @@ most easily broken:
   new branch with no test is a branch nobody has read.
 - **Mutation testing checks that a test fails when the code changes**, which
   coverage cannot: a line that runs but whose effect nothing checks, such as
-  a dropped `n.mu.Unlock()`, `close(ch)` or `n.settling[peer]++`. Weekly
+  a dropped `n.mu.Unlock()`, `close(ch)` or `p.settling++`. Weekly
   (`mutation.yml`), over the package: gremlins flips arithmetic (`+` and
   `-`, `*` and `/`, `%` to `*`), comparisons (`<` to `<=` or `>=`, `==` to
   `!=`, ...) and `++`/`--`, and drops a unary minus; `scripts/mutate.sh` runs

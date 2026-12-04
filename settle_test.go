@@ -75,7 +75,7 @@ func (e settleEnv) links(t *testing.T, inc uint64) *inLink {
 	offerUnbounded(out.q, env)
 	in := &inLink{peer: NodeID{Name: "b", Incarnation: inc}, done: make(chan struct{})}
 	e.n.mu.Lock()
-	e.n.out["b"], e.n.in["b"] = out, in
+	e.n.record("b").out, e.n.record("b").in = out, in
 	e.n.mu.Unlock()
 	return in
 }
@@ -181,7 +181,7 @@ func TestNewStreamsSettleInOrder(t *testing.T) {
 		synctest.Wait()
 		got := e.h.log()
 		e.n.mu.Lock()
-		up := e.n.in["b"]
+		up := e.n.known("b").in
 		e.n.mu.Unlock()
 		want := []string{"link-down b#2", "link-up b#3", "link-down b#3", "link-up b#3"}
 		select {
@@ -216,8 +216,8 @@ func TestOldDispatchDoesNotCutTheNewLink(t *testing.T) {
 	func() {
 		e := newSettleEnv(t)
 		e.n.mu.Lock()
-		e.n.backoff["b"] = &redial{at: time.Now().Add(time.Hour), wait: time.Second, err: errors.New("boom"), why: "boom"}
-		e.n.dialing["b"] = &dialOp{done: make(chan struct{})}
+		e.n.record("b").backoff = &redial{at: time.Now().Add(time.Hour), wait: time.Second, err: errors.New("boom"), why: "boom"}
+		e.n.record("b").dialing = &dialOp{done: make(chan struct{})}
 		e.n.mu.Unlock()
 		fs1, served1 := e.stream(t, "2")
 		// A call to a process that does not exist: dispatch dead-letters it (the
@@ -230,12 +230,12 @@ func TestOldDispatchDoesNotCutTheNewLink(t *testing.T) {
 		fs1.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{call}}
 		<-e.h.entered
 		e.n.mu.Lock()
-		first := e.n.in["b"]
+		first := e.n.known("b").in
 		e.n.mu.Unlock()
 		_, served2 := e.stream(t, "2")
 		for { // the new stream has taken the old link
 			e.n.mu.Lock()
-			cur := e.n.in["b"]
+			cur := e.n.known("b").in
 			e.n.mu.Unlock()
 			if cur != first {
 				break
@@ -250,7 +250,7 @@ func TestOldDispatchDoesNotCutTheNewLink(t *testing.T) {
 				t.Fatal("the new link never went in")
 			}
 			e.n.mu.Lock()
-			second = e.n.in["b"]
+			second = e.n.known("b").in
 			e.n.mu.Unlock()
 		}
 		select {
@@ -274,7 +274,7 @@ func TestReplacedLinkDownsFirst(t *testing.T) {
 		e.p.monitors = map[Ref]monitorTarget{{Node: "a", ID: 1}: {pid: r}}
 		e.p.mu.Unlock()
 		e.n.mu.Lock()
-		e.n.in["b"] = &inLink{peer: NodeID{Name: "b", Incarnation: 2}, done: make(chan struct{})}
+		e.n.record("b").in = &inLink{peer: NodeID{Name: "b", Incarnation: 2}, done: make(chan struct{})}
 		e.n.mu.Unlock()
 		fs, _ := e.stream(t, "2")
 		send := wire(procv1.Kind_KIND_SEND, r, e.p.pid, "")
@@ -318,7 +318,7 @@ func TestFailedDialCutsOnlyTheLinksItAnswers(t *testing.T) {
 		fs1.recv <- &procv1.Frame{} // dispatched: its noproc waits on a dial
 		<-entered
 		n.mu.Lock()
-		old, d := n.in["b"], n.dialing["b"]
+		old, d := n.known("b").in, n.known("b").dialing
 		n.mu.Unlock()
 		serveStream(t, n, "3") // b restarted
 		<-served1              //nolint:errcheck // waited for, not judged
@@ -326,7 +326,7 @@ func TestFailedDialCutsOnlyTheLinksItAnswers(t *testing.T) {
 		for cur == nil || cur == old {
 			time.Sleep(time.Millisecond)
 			n.mu.Lock()
-			cur = n.in["b"]
+			cur = n.known("b").in
 			n.mu.Unlock()
 		}
 		close(release)
@@ -358,7 +358,7 @@ func TestLinkUpPanicSettles(t *testing.T) {
 		}
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		if s := n.settling["b"]; s != 0 {
+		if s := n.known("b").settling; s != 0 {
 			t.Fatalf("b's links still settling: %d", s)
 		}
 	})

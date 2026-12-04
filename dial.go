@@ -22,7 +22,7 @@ func (n *Node) outTo(peer string) (*outLink, error) {
 	if n.stopped {
 		return nil, ErrNodeStopped
 	}
-	return n.out[peer], nil
+	return n.known(peer).out, nil
 }
 
 type dialOp struct {
@@ -94,7 +94,7 @@ func (n *Node) getOutOnce(ctx context.Context, peer string) (*outLink, error) {
 // why sends to peer fail at once. Called with n.mu held, while the node is
 // not stopped and has no link to peer.
 func (n *Node) dialFor(peer string) (*dialOp, error) {
-	d := n.dialing[peer]
+	d := n.known(peer).dialing
 	// While dials to peer fail, sends fail at once rather than wait for one.
 	// The first send after the wait starts the next dial, and waits for it
 	// alone: a hung peer then holds one sender at a time, not all of them.
@@ -108,7 +108,7 @@ func (n *Node) dialFor(peer string) (*dialOp, error) {
 	}
 	if d == nil {
 		d = &dialOp{done: make(chan struct{})}
-		n.dialing[peer] = d
+		n.record(peer).dialing = d
 		// Under n.mu, and only while not stopped: Stop's Wait sees every Add.
 		// A sender starts the dial, and the link it makes is no process's.
 		n.dialWG.Go(unlabelled(func() { n.finishDial(peer, d) }))
@@ -138,14 +138,18 @@ func (e *dialFailed) Unwrap() error { return e.err }
 
 // backedOff returns peer's backoff, or nil. One whose wait ended more than
 // DialBackoff ago is forgotten: nothing has been sent to the peer for that
-// long, so its next failure starts the doubling afresh. Called with n.mu held.
+// long, so its next failure starts the doubling afresh. Called with n.mu
+// held, not shared: a caller that sets neither dialing nor backoff after it,
+// as Info, prunes.
 func (n *Node) backedOff(peer string) *redial {
-	r := n.backoff[peer]
-	if r != nil && time.Since(r.at) > n.cfg.DialBackoff {
-		delete(n.backoff, peer)
+	p := n.peers[peer]
+	if p == nil {
 		return nil
 	}
-	return r
+	if p.backoff != nil && time.Since(p.backoff.at) > n.cfg.DialBackoff {
+		p.backoff = nil
+	}
+	return p.backoff
 }
 
 // failedDial backs off from peer after a dial to it failed, or a link to it
@@ -170,16 +174,19 @@ func (n *Node) failedDial(peer string, err error, why string, prev time.Duration
 	// Up to a fifth shorter, so that nodes that lost the same peer do not
 	// all dial it again at the same moment.
 	jittered := wait - time.Duration(rand.Float64()*float64(wait)/5)
-	n.backoff[peer] = &redial{at: time.Now().Add(jittered), wait: wait, err: err, why: why}
+	n.record(peer).backoff = &redial{at: time.Now().Add(jittered), wait: wait, err: err, why: why}
 }
 
 // forget ends the backoff from peer, for Disconnect or Membership reporting
 // the peer up. A dial under way that fails anyway starts none, since it began
 // before the news. Called with n.mu held.
 func (n *Node) forget(peer string) {
-	delete(n.backoff, peer)
-	if d := n.dialing[peer]; d != nil {
-		d.forgotten = true
+	if p := n.peers[peer]; p != nil {
+		p.backoff = nil
+		if p.dialing != nil {
+			p.dialing.forgotten = true
+		}
+		n.prune(peer)
 	}
 }
 
@@ -203,14 +210,14 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 			// it: the peer may have ended its side already, and what went
 			// over it would be lost unseen.
 			discard, l, err = l, nil, errDisconnected
-		} else if l.session < n.epochs[peer] {
+		} else if l.session < n.known(peer).epochs {
 			// This node ended its session with the peer while it dialed:
 			// the link was opened in that session, which the peer may still
 			// hold, watches and all. The next dial opens the new one.
 			discard, l, err = l, nil, errSessionEnded
 		}
 	}
-	delete(n.dialing, peer)
+	n.record(peer).dialing = nil
 	answers, cut := d.answers, d.cut
 	d.answers, d.cut = nil, nil
 	if err != nil {
@@ -223,7 +230,8 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 		if r := n.backedOff(peer); r != nil {
 			l.wait = r.wait
 		}
-		delete(n.backoff, peer)
+		p := n.record(peer)
+		p.backoff = nil
 		if n.stopped {
 			discard, l, err = l, nil, ErrNodeStopped
 		} else {
@@ -232,15 +240,16 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 			for _, env := range answers {
 				_ = l.send(env)
 			}
-			l.reconnects = n.dials[peer]
-			n.dials[peer]++
-			began = n.in[peer] == nil
+			l.reconnects = p.dials
+			p.dials++
+			began = p.in == nil
 			if began {
-				n.announcing[peer]++
+				p.announcing++
 			}
-			n.out[peer] = l
+			p.out = l
 		}
 	}
+	n.prune(peer)
 	// Answers that will not go: the peer waits for them over its links to
 	// this node they answer, which are cut, as routeOrCut does. Not a link
 	// that has replaced them since: its session is owed nothing.
@@ -289,7 +298,7 @@ func (n *Node) dial(peer string) (*outLink, error) {
 	// deliver their Down{shutdown}. Stop closes it after they are gone.
 	sctx, scancel := context.WithCancel(context.Background())
 	n.mu.RLock()
-	session := n.epochs[peer]
+	session := n.known(peer).epochs
 	n.mu.RUnlock()
 	sctx = metadata.AppendToOutgoingContext(sctx,
 		mdNode, n.id.Name,

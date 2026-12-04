@@ -138,7 +138,7 @@ func TestOutboundWriteFailure(t *testing.T) {
 				}
 			}}
 			n.mu.Lock()
-			n.out["b"] = l
+			n.record("b").out = l
 			n.mu.Unlock()
 			written, unwritten := &pendingCall{node: "b", ch: make(chan callResult, 1)}, &pendingCall{node: "b", ch: make(chan callResult, 1)}
 			n.pendingMu.Lock()
@@ -168,7 +168,7 @@ func TestOutboundWriteFailure(t *testing.T) {
 					t.Fatalf("the call being written: %v", le)
 				}
 				n.mu.Lock()
-				_, still := n.out["b"]
+				still := n.known("b").out != nil
 				n.mu.Unlock()
 				if still {
 					t.Fatal("link still registered")
@@ -200,7 +200,7 @@ func TestAStreamThatEndedUnderAWriteEndsAsRecvSays(t *testing.T) {
 		l := testOutLink(t, n, NodeID{Name: "b"})
 		l.stream = &fakeClientStream{sendErr: io.EOF, recv: recv}
 		n.mu.Lock()
-		n.out["b"] = l
+		n.record("b").out = l
 		n.mu.Unlock()
 		_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_SEND})
 		l.start()
@@ -264,14 +264,14 @@ func TestOutboundLostWhileInboundAlive(t *testing.T) {
 			cancel: func() {}}
 		out.once.Do(func() {})
 		in := &inLink{peer: NodeID{Name: "b"}, done: make(chan struct{})}
-		n.out["b"], n.in["b"] = out, in
+		n.record("b").out, n.record("b").in = out, in
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pending[1] = pc
 		n.outLost(out, io.EOF)
-		if _, ok := n.in["b"]; !ok {
+		if n.known("b").in == nil {
 			t.Fatal("inbound link must survive an outbound failure")
 		}
-		if _, ok := n.out["b"]; ok {
+		if n.known("b").out != nil {
 			t.Fatal("outbound link must be dropped")
 		}
 		select {
@@ -464,8 +464,17 @@ func TestDialSharingAndStopWhileDialing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if len(n.dials) != 1 || n.dials["b"] != 1 {
-			t.Fatalf("dials %v", n.dials)
+		n.mu.RLock()
+		dialed := 0
+		for _, p := range n.peers {
+			if p.dials != 0 {
+				dialed++
+			}
+		}
+		d := n.known("b").dials
+		n.mu.RUnlock()
+		if dialed != 1 || d != 1 {
+			t.Fatalf("%d dials to b, of %d peers dialed", d, dialed)
 		}
 		// Stop while a dial is in flight: the link is discarded.
 		n.Disconnect("b")
@@ -526,7 +535,7 @@ func TestFailedDialBackoff(t *testing.T) {
 		fail := func() (r *redial) {
 			locked(func() {
 				n.failedDial("b", boom, "boom", 0)
-				r = n.backoff["b"]
+				r = n.known("b").backoff
 			})
 			return r
 		}
@@ -543,7 +552,7 @@ func TestFailedDialBackoff(t *testing.T) {
 
 		locked(func() {
 			n.cfg.DialBackoff = math.MaxInt64
-			delete(n.backoff, "b")
+			n.record("b").backoff = nil
 		})
 		var r *redial
 		for range 40 {
@@ -555,7 +564,7 @@ func TestFailedDialBackoff(t *testing.T) {
 
 		locked(func() {
 			n.cfg.DialBackoff = time.Second
-			n.backoff["c"] = &redial{at: time.Now().Add(-2 * time.Second), err: boom, why: "boom"}
+			n.record("c").backoff = &redial{at: time.Now().Add(-2 * time.Second), err: boom, why: "boom"}
 		})
 		for _, l := range n.Info().Links {
 			if l.Peer.Name == "c" {
@@ -563,9 +572,9 @@ func TestFailedDialBackoff(t *testing.T) {
 			}
 		}
 		var kept bool
-		locked(func() { _, kept = n.backoff["c"] })
+		locked(func() { _, kept = n.peers["c"] })
 		if kept {
-			t.Fatal("stale backoff kept")
+			t.Fatal("stale backoff kept, or the record it left")
 		}
 	})
 }
@@ -585,10 +594,10 @@ func (c errHook) Err() error { c.f(); return nil }
 func TestGetOutLooksAgainBeforeDialing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		unlink := func() { n.mu.Lock(); delete(n.out, "b"); n.mu.Unlock() }
+		unlink := func() { n.mu.Lock(); n.record("b").out = nil; n.mu.Unlock() }
 		t.Cleanup(unlink) // before the node's Stop, which would flush the stand-in link
 		l := &outLink{peer: NodeID{Name: "b"}}
-		up := errHook{t.Context(), func() { n.mu.Lock(); n.out["b"] = l; n.mu.Unlock() }}
+		up := errHook{t.Context(), func() { n.mu.Lock(); n.record("b").out = l; n.mu.Unlock() }}
 		if got, err := n.getOut(up, "b"); got != l || err != nil {
 			t.Fatalf("got %p, %v", got, err)
 		}
@@ -619,7 +628,7 @@ func TestStopFlushesEveryLinkAtOnce(t *testing.T) {
 				mu.Unlock()
 			}}
 			n.mu.Lock()
-			n.out[peer] = l
+			n.record(peer).out = l
 			n.mu.Unlock()
 			links = append(links, l)
 			go l.writeLoop()
@@ -676,6 +685,41 @@ func TestPeerTextThatCannotTravel(t *testing.T) {
 		info := n.Info()
 		if len(info.Links) != 1 || !utf8.ValidString(info.Links[0].LastError) || !strings.Contains(info.Links[0].LastError, "no address for �") {
 			t.Fatalf("links %+v", info.Links)
+		}
+	})
+}
+
+// A peer never met keeps no record once its dial has failed and nothing
+// backs off from it: not when the node does not back off, nor once
+// Disconnect has forgotten the backoff.
+func TestARecordOfAPeerNeverMetGoes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		records := func() int {
+			n.mu.RLock()
+			defer n.mu.RUnlock()
+			return len(n.peers)
+		}
+		send := func() {
+			t.Helper()
+			if err := Named[*testpb.Ping]("nowhere", "x").Send(t.Context(), n, &testpb.Ping{}); !errors.Is(err, ErrNoConnection) {
+				t.Fatalf("sent to nowhere: %v", err)
+			}
+		}
+		send()
+		if r := records(); r != 1 {
+			t.Fatalf("%d records while dials to nowhere back off", r)
+		}
+		n.Disconnect("nowhere")
+		if r := records(); r != 0 {
+			t.Fatalf("%d records once Disconnect forgot the backoff", r)
+		}
+		n.mu.Lock()
+		n.cfg.DialBackoff = -1
+		n.mu.Unlock()
+		send()
+		if r := records(); r != 0 {
+			t.Fatalf("%d records after a dial that failed, with no backoff", r)
 		}
 	})
 }

@@ -91,12 +91,12 @@ func TestEachSettleUndoesOneChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		n.mu.Lock()
-		n.settling["b"] += 2
+		n.record("b").settling += 2
 		n.mu.Unlock()
 		settled := make(chan struct{})
 		go func() { // as serveLink and admit wait
 			n.mu.Lock()
-			for n.settling["b"] > 0 {
+			for n.known("b").settling > 0 {
 				n.settled.Wait()
 			}
 			n.mu.Unlock()
@@ -113,7 +113,7 @@ func TestEachSettleUndoesOneChange(t *testing.T) {
 		<-settled
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		if left, ok := n.settling["b"]; ok {
+		if left := n.known("b").settling; left != 0 {
 			t.Fatalf("settling keeps %d for b", left)
 		}
 	})
@@ -162,7 +162,7 @@ func TestABackedOffSendFormatsNoErrorUnderALock(t *testing.T) {
 			synctest.Wait()
 		}
 		n.mu.Lock()
-		_, backoff := n.backoff["b"]
+		backoff := n.known("b").backoff != nil
 		n.mu.Unlock()
 		if !backoff {
 			t.Fatal("dials to b do not back off")

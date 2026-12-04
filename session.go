@@ -20,6 +20,75 @@ var (
 	errUnread = errors.New("a link from it came after its next one, unread")
 )
 
+// peerState is what this node holds of one peer name, under n.mu. A peer
+// with a link that went in keeps it for as long as the node runs, which its
+// dials or lastIn keep from being empty; one never linked has it only while
+// a dial to it is under way or backs off (see prune).
+type peerState struct {
+	out     *outLink // the link this node sends on
+	in      *inLink  // the link the peer sends this node on (see serveLink)
+	dialing *dialOp  // the dial under way, which its senders share
+	backoff *redial  // while its last dial failed or its link ended young
+	dials   uint64   // the dialed links that went in (LinkInfo.Reconnects)
+	newest  uint64   // the newest incarnation seen, never forgotten (see stale)
+	epochs  uint64   // the sessions with it that ended (see supersede)
+	lastIn  helloNo  // the inbound link that went in last (see serveLink)
+	// settling counts the changes to its links that were decided under
+	// n.mu and are still being carried out: a teardown until the peer is
+	// declared down, a new inbound link until it is announced. A new link
+	// waits for none to be under way (n.settled), an inbound one in
+	// serveLink and a dialed one in admit, so nothing the new session
+	// carries overtakes the old session's Downs, and the old session's end
+	// fails nothing that went on the new one.
+	settling int
+	// announcing counts the sessions with the peer that began (see linkUp)
+	// and are still being announced: the end of one is announced only after
+	// it, so the peer's link events come up, down, in that order.
+	announcing int
+}
+
+// record returns name's peerState, made if it has none. Called with n.mu
+// held, not shared.
+func (n *Node) record(name string) *peerState {
+	p := n.peers[name]
+	if p == nil {
+		p = &peerState{}
+		n.peers[name] = p
+	}
+	return p
+}
+
+// known returns a copy of name's peerState, to read: empty if it has none.
+// Called with n.mu held, shared or not.
+func (n *Node) known(name string) peerState {
+	if p := n.peers[name]; p != nil {
+		return *p
+	}
+	return peerState{}
+}
+
+// prune drops name's peerState once it holds nothing, as when a dial to a
+// peer never met has ended and its backoff with it. Called with n.mu held,
+// not shared, at the end of what emptied it: a caller may hold the
+// peerState until then.
+func (n *Node) prune(name string) {
+	if p := n.peers[name]; p != nil && *p == (peerState{}) {
+		delete(n.peers, name)
+	}
+}
+
+// unsettled reports whether a change to any peer's links, or the
+// announcement of a session's start, is under way: a count below zero, a
+// settle with no change, is one that never settles. Called with n.mu held.
+func (n *Node) unsettled() bool {
+	for _, p := range n.peers {
+		if p.settling != 0 || p.announcing != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // stale refuses peer, an incarnation of a node this node is to link with,
 // if it has seen a newer one of that node: an instance that was replaced and
 // still runs, a partition healed after failover or two processes given one
@@ -29,7 +98,7 @@ var (
 // gone: an incarnation linking after that would count as restarted, and
 // take back the session count. Called with n.mu held, shared or not.
 func (n *Node) stale(peer NodeID) error {
-	if newest := n.newest[peer.Name]; peer.Incarnation < newest {
+	if newest := n.known(peer.Name).newest; peer.Incarnation < newest {
 		return fmt.Errorf("proc: %v is an old incarnation: %s has seen %v", peer, n.id.Name, NodeID{Name: peer.Name, Incarnation: newest})
 	}
 	return nil
@@ -43,8 +112,8 @@ func (n *Node) meet(peer NodeID) (why, stale error) {
 	if err := n.stale(peer); err != nil {
 		return nil, err
 	}
-	if peer.Incarnation > n.newest[peer.Name] {
-		n.newest[peer.Name] = peer.Incarnation
+	if peer.Incarnation > n.known(peer.Name).newest {
+		n.record(peer.Name).newest = peer.Incarnation
 		return errors.New("restarted as incarnation " + itoa(peer.Incarnation)), nil
 	}
 	return nil, nil
@@ -57,7 +126,7 @@ func (n *Node) meet(peer NodeID) (why, stale error) {
 // reports whether it dropped any; it lets go of n.mu while it does, so the
 // caller then judges afresh. Called with n.mu held.
 //
-// Each node counts, per peer, the sessions with it that ended (n.epochs):
+// Each node counts, per peer, the sessions with it that ended (epochs):
 // one more each time it declares the peer down, and each link says how many,
 // the dialer in its metadata and the server in its Hello. The peer ends its
 // session when its link from this node ends, or it declares this node down
@@ -74,11 +143,11 @@ func (n *Node) supersede(peer NodeID, session uint64, replace bool) (dropped boo
 		return false, err
 	}
 	restarted := why != nil
-	ended := !restarted && session > n.epochs[peer.Name]
+	ended := !restarted && session > n.known(peer.Name).epochs
 	switch {
 	case ended:
 		why = errors.New("it ended its session with " + n.id.Name)
-	case why == nil && replace && n.in[peer.Name] != nil:
+	case why == nil && replace && n.known(peer.Name).in != nil:
 		why = errors.New("replaced by a new link")
 	}
 	var out *outLink
@@ -88,7 +157,7 @@ func (n *Node) supersede(peer NodeID, session uint64, replace bool) (dropped boo
 	}
 	if restarted || ended {
 		// Taken, not counted: a new incarnation counts its own, from 0.
-		n.epochs[peer.Name] = session
+		n.record(peer.Name).epochs = session
 	}
 	if out == nil && in == nil {
 		return false, nil
@@ -107,7 +176,7 @@ func (n *Node) supersede(peer NodeID, session uint64, replace bool) (dropped boo
 // lets go of while it waits and while it drops links.
 func (n *Node) admit(peer NodeID, session uint64) error {
 	for {
-		for n.settling[peer.Name] > 0 && !n.stopped {
+		for n.known(peer.Name).settling > 0 && !n.stopped {
 			n.settled.Wait()
 		}
 		if dropped, err := n.supersede(peer, session, false); !dropped {
@@ -141,12 +210,12 @@ func (n *Node) outLost(l *outLink, err error) {
 		why = wireText(ended.Error())
 	}
 	n.mu.Lock()
-	current := n.out[peer] == l
-	in := n.in[peer]
-	down := current && in == nil
+	p := n.record(peer)
+	current := p.out == l
+	down := current && p.in == nil
 	backOff := current && young && n.cfg.DialBackoff >= 0 //nomutant:conditionals-boundary DialBackoff is never 0: NewNode makes it 5s
 	if current {
-		delete(n.out, peer)
+		p.out = nil
 	}
 	if backOff {
 		n.failedDial(peer, ended, why, l.wait)
@@ -155,8 +224,8 @@ func (n *Node) outLost(l *outLink, err error) {
 		n.closing++
 	}
 	if down {
-		n.epochs[peer]++
-		n.settling[peer]++
+		p.epochs++
+		p.settling++
 	}
 	n.mu.Unlock()
 	if current {
@@ -182,7 +251,7 @@ func (n *Node) outLost(l *outLink, err error) {
 func (n *Node) inLost(l *inLink, err error) {
 	peer := l.peer.Name
 	n.mu.Lock()
-	current := n.in[peer] == l
+	current := n.known(peer).in == l
 	var out *outLink
 	if current {
 		out, _ = n.takeLinks(peer)
@@ -199,14 +268,15 @@ func (n *Node) inLost(l *inLink, err error) {
 // judged them. If it took any, the session with the peer has ended (see
 // supersede), and the peer's links are settling until linksLost has
 // declared it down. Called with n.mu held.
-func (n *Node) takeLinks(peer string) (*outLink, *inLink) {
-	out, in := n.out[peer], n.in[peer]
-	if out != nil || in != nil {
-		delete(n.out, peer)
-		delete(n.in, peer)
-		n.settling[peer]++
-		n.epochs[peer]++
+func (n *Node) takeLinks(peer string) (out *outLink, in *inLink) {
+	p := n.peers[peer]
+	if p == nil || p.out == nil && p.in == nil {
+		return nil, nil
 	}
+	out, in = p.out, p.in
+	p.out, p.in = nil, nil
+	p.settling++
+	p.epochs++
 	return out, in
 }
 
@@ -254,9 +324,7 @@ func (n *Node) closed(l *outLink) {
 // settle ends a change to peer's links begun under n.mu (see settling).
 func (n *Node) settle(peer string) {
 	n.mu.Lock()
-	if n.settling[peer]--; n.settling[peer] == 0 {
-		delete(n.settling, peer)
-	}
+	n.record(peer).settling--
 	n.mu.Unlock()
 	n.settled.Broadcast()
 }
@@ -307,14 +375,12 @@ func (n *Node) nodeDown(peer string, err error) {
 // linkUp announces that a session with peer began: its first link, either
 // way, came up. Its end is announced once (linkDown), when the peer is
 // declared down; a link that breaks and comes back within the session is
-// neither. The caller counted it in n.announcing, under n.mu, in the
+// neither. The caller counted it in announcing, under n.mu, in the
 // critical section that installed the link.
 func (n *Node) linkUp(peer NodeID) {
 	defer func() { // even if a hook panics
 		n.mu.Lock()
-		if n.announcing[peer.Name]--; n.announcing[peer.Name] == 0 {
-			delete(n.announcing, peer.Name)
-		}
+		n.record(peer.Name).announcing--
 		n.mu.Unlock()
 		n.settled.Broadcast()
 	}()
@@ -327,7 +393,7 @@ func (n *Node) linkUp(peer NodeID) {
 // that is still being announced.
 func (n *Node) linkDown(peer NodeID, err error) {
 	n.mu.Lock()
-	for n.announcing[peer.Name] > 0 {
+	for n.known(peer.Name).announcing > 0 {
 		n.settled.Wait()
 	}
 	n.mu.Unlock()

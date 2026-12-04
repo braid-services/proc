@@ -42,8 +42,8 @@ alike, and a behaviour with the roles swapped is the mirror of one checked.
 | `Dial(n)` | `getOut`, `dialFor` and `dial`: a send with no link starts a dial, whose metadata carries the count |
 | `ServeHello(m, k)` | `serveLink` up to its `Hello`: `stale`, the `Hello`'s count (the larger, its own taken as 0 for an incarnation not met), `n.hellos` |
 | `ServeHelloFails(m, k)` | `serveLink` returning when `stream.Send` of its `Hello` fails: the stream broke, or its dialer gave up, first; its server end closes |
-| `ServeInstall(m, k)` | one turn of `serveLink`'s loop: the wait for `settling`, the `lastIn` refusal and its session end (`errUnread`), `stale`, `supersede` with `replace`, which, if it took links, sends the link round again; then `n.in`, `lastIn` |
-| `FinishDial(n)` | `finishDial`: one turn of `admit` (the wait for `settling`, `supersede`), then `dialOp.disconnected`, `errSessionEnded`, `n.out` |
+| `ServeInstall(m, k)` | one turn of `serveLink`'s loop: the wait for `settling`, the `lastIn` refusal and its session end (`errUnread`), `stale`, `supersede` with `replace`, which, if it took links, sends the link round again; then the peer's `in` and `lastIn` |
+| `FinishDial(n)` | `finishDial`: one turn of `admit` (the wait for `settling`, `supersede`), then `dialOp.disconnected`, `errSessionEnded`, the peer's `out` |
 | `DialFail(n)` | `dial` failing: refused before the `Hello`, or the stream broke |
 | `Break(k)` | a partition or a transport error under one stream |
 | `OutNotice(n)` | `outLost`: the peer is declared down only with no inbound link left |
@@ -98,7 +98,7 @@ Each is an invariant of every reachable state; `Safety` is all of them.
 | Property | ID | Says |
 |---|---|---|
 | `Agreement` | I08 | whenever the session is quiet (both links up at both ends, no dial), the two ends' counts are equal |
-| `Consistent` | | `n.out` and `n.in` hold open ends of streams the node and its peer dialed, and a stream open at both ends joins the two nodes' current incarnations |
+| `Consistent` | | the peers' `out` and `in` hold open ends of streams the node and its peer dialed, and a stream open at both ends joins the two nodes' current incarnations |
 | `NoStaleOut` | I08 | no node keeps an outbound link whose server end the peer closed while it reads a live inbound link from the peer |
 | `Fenced` | I09 | a node's links are with the newest incarnation of the peer it has seen |
 | `NoLostDown` | I21 | a monitor whose request or `Down` is on a link never read again, or whose watcher B dropped, is never left with A's session `Stuck`: it fires when the session ends |

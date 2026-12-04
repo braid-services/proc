@@ -111,7 +111,7 @@ The package's files, each one concern:
 | `membership.go` | `Resolver`, `Membership` and their static forms, `Members`, and what a node does with the `Membership`'s events |
 | `link.go` | `protoVersion` and the handshake's metadata keys, the outbound link and its writer, the inbound link and `serveLink`, which reads it |
 | `dial.go` | `getOut`, the backoff, `finishDial`, `dial` and `handshake` |
-| `session.go` | the fence (`stale`, `meet`), `supersede`, `admit`, a link's loss either way, `settling`, a peer declared down, the link events |
+| `session.go` | `peerState`, what the node holds of each peer name; the fence (`stale`, `meet`), `supersede`, `admit`, a link's loss either way, `settling`, a peer declared down, the link events |
 | `send.go` | sends and exits, and the routing of answers (`routeOrCut`) |
 | `dispatch.go` | what arrives: `deliver`, and `dispatch` of a peer's envelopes |
 | `call.go` | calls both ways: a pending call, an open call, `Reply` |

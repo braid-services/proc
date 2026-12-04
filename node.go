@@ -175,22 +175,15 @@ type Node struct {
 	// before a link closes or a peer is declared down. Deliveries, and sends
 	// over a live link, only read, so they take mu shared.
 	mu       sync.RWMutex
-	procs    map[uint64]*proc    // this node's processes, by ID
-	names    map[string]*proc    // this node's processes, by name (WithName)
-	out      map[string]*outLink // per peer, the link this node sends on
-	in       map[string]*inLink  // per peer, the link it sends this node on (see serveLink)
-	dialing  map[string]*dialOp  // per peer, the dial under way, which its senders share
-	backoff  map[string]*redial  // per peer whose last dial failed or link ended young
-	dials    map[string]uint64   // per peer, the dialed links that went in (LinkInfo.Reconnects)
-	newest   map[string]uint64   // per peer, the newest incarnation seen, never forgotten (see stale)
-	epochs   map[string]uint64   // per peer, the sessions with it that ended (see supersede)
-	lastIn   map[string]helloNo  // per peer, the inbound link that went in last (see serveLink)
-	hellos   atomic.Uint64       // numbers the Hellos of inbound links
-	members  map[string]Member   // what Membership reports up, by name (see Members)
-	watched  chan struct{}       // closed once the Membership's watch ends; nil before Start
-	stopping bool                // Stop began: no new processes
-	stopped  bool                // links closed: no new links
-	halted   chan struct{}       // closed once the first Stop returns
+	procs    map[uint64]*proc      // this node's processes, by ID
+	names    map[string]*proc      // this node's processes, by name (WithName)
+	peers    map[string]*peerState // per peer name, its links, its dial and its sessions (see peerState)
+	hellos   atomic.Uint64         // numbers the Hellos of inbound links
+	members  map[string]Member     // what Membership reports up, by name (see Members)
+	watched  chan struct{}         // closed once the Membership's watch ends; nil before Start
+	stopping bool                  // Stop began: no new processes
+	stopped  bool                  // links closed: no new links
+	halted   chan struct{}         // closed once the first Stop returns
 	// The work the first Stop begins (tearDown), which every Stop waits for,
 	// each until its own ctx is done: each channel is closed once its part
 	// is done, quiet and dialed only once the links are closed.
@@ -198,18 +191,6 @@ type Node struct {
 	gone   chan struct{} // the processes have exited
 	quiet  chan struct{} // no change to links is under way, and the writers of the links Stop closed are quiet
 	dialed chan struct{} // no dial is under way, and the calls still waiting have failed
-	// settling counts, per peer, the changes to its links that were decided
-	// under mu and are still being carried out: a teardown until the peer is
-	// declared down, a new inbound link until it is announced. A new link
-	// waits for none to be under way (settled, on mu), an inbound one in
-	// serveLink and a dialed one in admit, so nothing the new session carries
-	// overtakes the old session's Downs, and the old session's end fails
-	// nothing that went on the new one.
-	settling map[string]int
-	// announcing counts, per peer, the sessions with it that began (see
-	// linkUp) and are still being announced: the end of one is announced
-	// only after it, so a peer's link events come up, down, in that order.
-	announcing map[string]int
 	// closing counts the outbound links outLost or a teardown dropped,
 	// until each is closed and its writer quiet (closed): Stop waits for
 	// their dead letters, which no new link does.
@@ -261,24 +242,14 @@ func NewNode(cfg Config) (*Node, error) {
 		names:    map[string]*proc{},
 		pending:  map[uint64]*pendingCall{},
 		waiters:  map[uint64]chan<- string{},
-		out:      map[string]*outLink{},
-		in:       map[string]*inLink{},
-		dialing:  map[string]*dialOp{},
-		backoff:  map[string]*redial{},
-		dials:    map[string]uint64{},
-		newest:   map[string]uint64{},
-		epochs:   map[string]uint64{},
-		lastIn:   map[string]helloNo{},
+		peers:    map[string]*peerState{},
 		members:  map[string]Member{},
-		settling: map[string]int{},
 		starting: make(chan struct{}, 1),
 		halted:   make(chan struct{}),
 		taken:    make(chan struct{}),
 		gone:     make(chan struct{}),
 		quiet:    make(chan struct{}),
 		dialed:   make(chan struct{}),
-
-		announcing: map[string]int{},
 	}
 	n.settled = sync.NewCond(&n.mu)
 	n.linkBound = bound{items: int64(cfg.MaxQueued), bytes: int64(cfg.MaxQueuedBytes)}
@@ -475,7 +446,7 @@ func (n *Node) tearDown(gaveUp context.Context) {
 	// change to links begins: the node has none.
 	go unlabelled(func() {
 		n.mu.Lock()
-		for len(n.announcing) > 0 || len(n.settling) > 0 || n.closing > 0 {
+		for n.unsettled() || n.closing > 0 {
 			n.settled.Wait()
 		}
 		n.mu.Unlock()
@@ -502,8 +473,17 @@ func (n *Node) tearDown(gaveUp context.Context) {
 func (n *Node) closeLinks(gaveUp context.Context) (shut []<-chan struct{}) {
 	n.mu.Lock()
 	n.stopped = true
-	outs, ins := n.out, n.in
-	n.out, n.in = map[string]*outLink{}, map[string]*inLink{}
+	var outs []*outLink
+	var ins []*inLink
+	for _, p := range n.peers {
+		if p.out != nil {
+			outs = append(outs, p.out)
+		}
+		if p.in != nil {
+			ins = append(ins, p.in)
+		}
+		p.out, p.in = nil, nil
+	}
 	n.mu.Unlock()
 	close(n.taken)
 	n.settled.Broadcast() // a dial or a link waiting for a peer's links to settle gives up
@@ -566,7 +546,7 @@ func (n *Node) Whereis(name string) (PID, bool) {
 func (n *Node) Disconnect(peer string) bool {
 	n.mu.Lock()
 	n.forget(peer)
-	if d := n.dialing[peer]; d != nil {
+	if d := n.known(peer).dialing; d != nil {
 		d.disconnected = true
 	}
 	out, in := n.takeLinks(peer)
