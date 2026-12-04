@@ -10,8 +10,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
@@ -68,29 +66,9 @@ func TestMailboxLimit(t *testing.T) {
 				t.Fatalf("call from %s: %v", from.ID().Name, err)
 			}
 		}
-		// A refused CallMonitor leaves no monitor behind.
-		called := make(chan error, 1)
-		watched := make(chan proc.Msg[proto.Message], 4)
-		_, err = a.Spawn(func(p *proc.Process[proto.Message]) error {
-			_, _, err := gated.CallMonitor[*testpb.Pong](ctx(t), p, &testpb.Ping{N: 14})
-			called <- err
-			for {
-				m, err := p.Receive()
-				if err != nil {
-					return err
-				}
-				watched <- m
-			}
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := within(t, called, "CallMonitor's answer"); !errors.Is(err, proc.ErrMailboxFull) {
-			t.Fatalf("CallMonitor: %v", err)
-		}
 		synctest.Wait()
-		if got := b.Info().DeadLetters; got != 5 {
-			t.Fatalf("dead letters = %d, want 5", got)
+		if got := b.Info().DeadLetters; got != 4 {
+			t.Fatalf("dead letters = %d, want 4", got)
 		}
 		if r := h.lastDead.Load(); r == nil || *r != proc.ReasonMailboxFull {
 			t.Fatalf("reason %v", r)
@@ -119,7 +97,6 @@ func TestMailboxLimit(t *testing.T) {
 		}
 		recv(t, got)
 		noMore(t, got)
-		noMore(t, watched)
 	})
 }
 

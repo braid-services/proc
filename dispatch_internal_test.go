@@ -152,9 +152,8 @@ func TestAnAnswerOnceStoppedDialsNoOne(t *testing.T) {
 }
 
 // An answer counts only from the peer its request went to: a reply or a
-// Down from another peer, with the same ref, answers no call, records no
-// watched process, and fires no monitor, link or call's watch; the same
-// answer from the peer the request went to does.
+// Down from another peer, with the same ref, answers no call and fires no
+// monitor or link; the same answer from the peer the request went to does.
 // Guards I17, I21, I30, I31.
 func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -167,33 +166,31 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		n.mu.Unlock()
 		t.Cleanup(func() { n.mu.Lock(); delete(n.procs, 5); n.mu.Unlock() })
 		watched := PID{Node: "b", Incarnation: 2, ID: 7}
-		reply := func(ref, id uint64) *procv1.Envelope {
-			return &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, FromIncarnation: 2, ToIncarnation: 1, ToId: 5,
-				Ref: ref, Status: procv1.Status_STATUS_OK, WatchedId: id}
+		reply := func(ref uint64) *procv1.Envelope {
+			return &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, ToId: 5,
+				Ref: ref, Status: procv1.Status_STATUS_OK}
 		}
 		down := func(ref uint64) *procv1.Envelope {
 			return &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 2, FromId: 7, ToIncarnation: 1, ToId: 5,
 				Ref: ref, Reason: "gone"}
 		}
 
-		// A CallMonitor to b, whose watch waits for its answer.
+		// A call to b.
 		call := Ref{Node: "a", ID: 11}
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pendingMu.Lock()
 		n.pending[call.ID] = pc
 		n.pendingMu.Unlock()
-		p.awaitWatch(call, "b", false)
-		n.dispatch(nil, "c", nil, down(call.ID))
-		n.dispatch(nil, "c", nil, reply(call.ID, 9))
+		n.dispatch(nil, "c", nil, reply(call.ID))
 		n.pendingMu.Lock()
 		pending := n.pending[call.ID] == pc
 		n.pendingMu.Unlock()
-		if a := p.awaiting[call]; !pending || len(pc.ch) != 0 || !a.watched.IsZero() || a.down {
-			t.Fatalf("c's answers took b's call: pending %v, %d answers, %+v", pending, len(pc.ch), *a)
+		if !pending || len(pc.ch) != 0 {
+			t.Fatalf("c's reply took b's call: pending %v, %d answers", pending, len(pc.ch))
 		}
-		n.dispatch(nil, "b", nil, reply(call.ID, 7))
-		if a := p.awaiting[call]; len(pc.ch) != 1 || a.watched != watched {
-			t.Fatalf("b's answer: %d answers, %+v", len(pc.ch), *a)
+		n.dispatch(nil, "b", nil, reply(call.ID))
+		if len(pc.ch) != 1 {
+			t.Fatalf("b's reply: %d answers", len(pc.ch))
 		}
 
 		// A monitor and a link of b's process.
@@ -209,6 +206,21 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		n.dispatch(nil, "b", nil, down(link.ID))
 		if p.mbox.len() != 2 || len(p.monitors) != 0 || len(p.links) != 0 {
 			t.Fatalf("b's Downs: %d delivered", p.mbox.len())
+		}
+	})
+}
+
+// A Down for a watch p does not hold, one taken back before it came, ends
+// nothing, from no node too: a ref p holds no watch under reads as the zero
+// target, whose node is "".
+func TestADownForAWatchTakenBackEndsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		for _, node := range []string{"", "b"} {
+			if _, _, ok := p.dropWatch(Ref{Node: "a", ID: 1}, node); ok {
+				t.Fatalf("a Down from %q ended a watch p does not hold", node)
+			}
 		}
 	})
 }

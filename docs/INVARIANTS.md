@@ -111,13 +111,12 @@ went on the new one.
   TestAHeldLinkOfAReplacedIncarnationStaysFenced,
   TestLinkRefusedWhenANewerIncarnationCameMeanwhile,
   TestALateSessionEndSparesTheNextSessionsCall,
-  TestALateSessionEndSparesTheNextSessionsMonitor,
-  TestALateSessionEndSparesTheNextSessionsCallMonitor
+  TestALateSessionEndSparesTheNextSessionsMonitor
 - **Broken on purpose:** `serveLink` went in without waiting for `settling`:
   TestNewSessionWaitsForTheOldOnesDown, TestNewStreamsSettleInOrder,
   TestAHeldLinkOfAReplacedIncarnationStaysFenced,
   TestLinkRefusedWhenANewerIncarnationCameMeanwhile. `admit` did not wait:
-  TestALateSessionEndSparesTheNextSessions{Call,Monitor,CallMonitor},
+  TestALateSessionEndSparesTheNextSessions{Call,Monitor},
   TestACallJoiningAStaleDialIsDialedAgain.
 
 ## I05 Each change counted in settling is settled once
@@ -240,20 +239,16 @@ A call to a peer's process, or a watch of one, is recorded only once the
 link it goes on is known: the end of a session it never went on neither
 fails nor fires it.
 
-- **Enforced by:** `callRemote` (`pending` after `getOut`), `placeWatch`, a
-  CallMonitor's `await`, `getOut` dialing again on `errSessionEnded`
+- **Enforced by:** `callRemote` (`pending` after `getOut`), `placeWatch`,
+  `getOut` dialing again on `errSessionEnded`
 - **Guards:** TestALateSessionEndSparesTheNextSessionsCall,
   TestALateSessionEndSparesTheNextSessionsMonitor,
-  TestALateSessionEndSparesTheNextSessionsCallMonitor,
   TestACallJoiningAStaleDialIsDialedAgain
 - **Broken on purpose:** `callRemote` put the call in `pending` before
   `getOut`: TestALateSessionEndSparesTheNextSessionsCall,
-  TestALateSessionEndSparesTheNextSessionsCallMonitor,
   TestACallJoiningAStaleDialIsDialedAgain. `getOut` did not dial again on
   `errSessionEnded`: TestACallJoiningAStaleDialIsDialedAgain. `placeWatch`
   recorded before `getOut`: TestALateSessionEndSparesTheNextSessionsMonitor.
-  `await` ran before `getOut`:
-  TestALateSessionEndSparesTheNextSessionsCallMonitor.
 
 ## I11 Link events in order, and no hook after Stop
 
@@ -454,11 +449,9 @@ not exist, or cannot be reached.
 - **Enforced by:** `dropWatch` takes the monitor as it fires, for a `Down`
   from its target's node only; `terminate`
   sends each watcher its `Down`; `deliverMonitor` answers noproc;
-  `nodeDown`/`proc.peerDown` fire noconnection; `settleWatch` delivers a
-  `Down` that came before its call's answer, whatever its reason
+  `nodeDown`/`proc.peerDown` fire noconnection
 - **Guards:** TestSpawnMonitorSeesInstantExit, TestMonitorReasons,
-  TestCallMonitor, TestReplacedLinkDownsFirst, TestLinkToNothing,
-  FuzzScenario, TestAWatchedExitWithAnEmptyReason,
+  TestReplacedLinkDownsFirst, TestLinkToNothing, FuzzScenario,
   TestAnAnswerCountsOnlyFromItsPeer
 - **FuzzScenario:** a monitor fires at most once, for its target, and
   exactly once for a target that ended
@@ -466,14 +459,11 @@ not exist, or cannot be reached.
   not "at most once"
 - **Broken on purpose:** `dropWatch` left the monitor in place:
   TestSpawnMonitorSeesInstantExit, TestSpawnLinks. `terminate` sent no
-  `Down` to a peer's watchers: TestMonitorReasons, TestCallMonitor,
-  FuzzScenario and a dozen more; none to this node's: TestCallMonitor,
-  TestCallLink, TestExitReportedBeforeItsConsequences. `nodeDown` fired no
-  monitor: TestReplacedLinkDownsFirst, TestMonitorReasons,
-  TestKillAndRestart and more. `deliverMonitor` answered no noproc:
-  TestMonitorReasons, TestLinkToNothing, FuzzScenario. `settleWatch` took
-  a `Down` with an empty reason, from a process that returned an error with
-  no text, for none: TestAWatchedExitWithAnEmptyReason was written.
+  `Down` to a peer's watchers: TestMonitorReasons, FuzzScenario and a
+  dozen more; none to this node's: TestExitReportedBeforeItsConsequences.
+  `nodeDown` fired no monitor: TestReplacedLinkDownsFirst,
+  TestMonitorReasons, TestKillAndRestart and more. `deliverMonitor`
+  answered no noproc: TestMonitorReasons, TestLinkToNothing, FuzzScenario.
   `dropWatch` ended a monitor on a `Down` from any peer:
   TestAnAnswerCountsOnlyFromItsPeer was written.
 
@@ -493,8 +483,8 @@ process of a later one.
 
 No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`,
 the `mu` of an exiting process included. Locks go in one order: an inbound
-link's `mu`, `n.mu`, a process's `mu` (two processes' only under `n.mu` held
-exclusively); `pendingMu` and `waitersMu` are leaves.
+link's `mu`, `n.mu`, a process's `mu` (one at a time); `pendingMu` and
+`waitersMu` are leaves.
 
 - **Enforced by:** `spawn`, `terminate`, `took`, `deadLetter`, `linkUp`,
   `linkDown`, `memberChanged` call hooks with no lock held; `supersede` lets
@@ -629,7 +619,7 @@ A call is answered once, with the answer to its own request or an error.
 - **Broken on purpose:** `dispatch` took a reply to an earlier incarnation's
   call: TestReplyToAnEarlierIncarnationIsDropped, TestDispatchMalformed.
   `takePending` left the call pending, for a second answer:
-  TestLostEnvelopes. `outcome` dropped a handler's error: TestCallMonitor,
+  TestLostEnvelopes. `outcome` dropped a handler's error:
   TestRemoteByPIDAndName, TestUnsendableReplyIsAnError and more. `answer`
   blocked on a second answer: TestSecondLocalAnswerIsDropped. `Reply`
   answered a call it found taken: a peer's caller got the second of two
@@ -644,23 +634,20 @@ not exist, or cannot be reached: it ends the linker, or gives one that traps
 exits one `Exited`.
 
 - **Enforced by:** `dropWatch`, `deliverDown`, `exitSignal`,
-  `nodeDown`/`proc.peerDown`, `settleWatch`
+  `nodeDown`/`proc.peerDown`
 - **Guards:** TestLinkEndsTheLinker, TestTrapExit, TestSpawnLinks,
-  TestCallLink, TestLinkAcrossNodes,
-  TestGlobalWatchesNameTheGlobalOnNoConnection, FuzzScenario,
-  TestALinkThatFiredCanBePlacedAgain, TestAWatchedExitWithAnEmptyReason,
+  TestLinkAcrossNodes, TestGlobalWatchesNameTheGlobalOnNoConnection,
+  FuzzScenario, TestALinkThatFiredCanBePlacedAgain,
   TestAnAnswerCountsOnlyFromItsPeer
 - **FuzzScenario:** a link to a target that ended ends a process that does
   not trap exits, and gives one that does exactly one `Exited`
 - **Broken on purpose:** `deliverDown` neither ended a linker nor gave it an
   `Exited`: TestLinkEndsTheLinker, TestTrapExit, TestSpawnLinks,
-  TestCallLink, FuzzScenario and a dozen more. `nodeDown` ended no linker:
+  FuzzScenario and a dozen more. `nodeDown` ended no linker:
   TestLinkAcrossNodes, TestGlobalWatchesNameTheGlobalOnNoConnection.
   `proc.peerDown` left a link that fired in place, so that linking the
   target again placed nothing: nothing failed;
-  TestALinkThatFiredCanBePlacedAgain was written. `settleWatch` took an
-  exit with an empty reason, that came before its call's answer, for none:
-  TestAWatchedExitWithAnEmptyReason was written. `dropWatch` ended a link
+  TestALinkThatFiredCanBePlacedAgain was written. `dropWatch` ended a link
   on a `Down` from any peer: TestAnAnswerCountsOnlyFromItsPeer.
 
 ## I32 Member hooks announce each change once

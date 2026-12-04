@@ -55,15 +55,13 @@ type proc struct {
 	busySince atomic.Int64 // by sinceStart: the last wait's end or batch taken
 	waits     int          // receives waiting, one inside another's inspect; the process's goroutine only
 
-	// mu guards what follows. Taken inside Node.mu, never around it; two
-	// processes' locks are held at once only under Node.mu held exclusively
-	// (see WatchedBy).
+	// mu guards what follows. Taken inside Node.mu, never around it, and
+	// never while another process's is held.
 	mu       sync.Mutex
 	exited   bool
 	watchers map[Ref]watcher       // who monitors me, or is linked to me
 	monitors map[Ref]monitorTarget // whom I monitor
 	links    map[Ref]monitorTarget // whom I am linked to: one per target
-	awaiting map[Ref]*awaited      // watches my calls asked for, until they are answered
 	open     map[openCall]answerTo // calls queued or taken, not yet answered
 }
 
@@ -75,7 +73,6 @@ type spawnOpts struct {
 	label                 string
 	inspect               func() map[string]string
 	linkParent, linkChild bool
-	watchedBy             *heldCall
 	mailboxLimit          int
 }
 
@@ -162,8 +159,8 @@ type Process[M proto.Message] struct{ *proc }
 // Spawn fails with ErrNameTaken for a name WithName gives that another
 // process holds, with ErrNodeStopped once Stop has begun, and with an error
 // that says why for an option it cannot honour: a name that cannot travel, a
-// negative WithMailboxLimit, LinkParent or LinkChild, which need a parent, or
-// a WatchedBy whose call cannot take the watch.
+// negative WithMailboxLimit, or LinkParent or LinkChild, which need a
+// parent.
 func (n *Node) Spawn[M proto.Message](fn func(*Process[M]) error, opts ...SpawnOption) (Addr[M], error) {
 	a, _, err := spawn(n, fn, opts, nil, false)
 	return a, err
@@ -190,8 +187,7 @@ func (p *Process[M]) SpawnMonitor[N proto.Message](fn func(*Process[N]) error, o
 
 // spawn starts fn on n. parent, when set, is recorded as the child's parent,
 // and monitors the child from before it runs if monitor is set, which only
-// a parent sets; so are the links LinkParent and LinkChild ask for, and the
-// watch WatchedBy places.
+// a parent sets; so are the links LinkParent and LinkChild ask for.
 func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOption, parent *proc, monitor bool) (Addr[M], Ref, error) {
 	var o spawnOpts
 	for _, opt := range opts {
@@ -204,17 +200,6 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		return Addr[M]{}, Ref{}, errMailboxLimit
 	case !validName(o.name):
 		return Addr[M]{}, Ref{}, errBadName
-	}
-	// The process holding the call WatchedBy places a watch for is locked
-	// beside the parent, when it is another one.
-	var taker *proc
-	if w := o.watchedBy; w != nil {
-		if err := w.check(n); err != nil {
-			return Addr[M]{}, Ref{}, err
-		}
-		if w.taker != parent {
-			taker = w.taker
-		}
 	}
 	typ := typeString[M]()
 	if o.label == "" {
@@ -248,14 +233,10 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	// lock inside it (n.mu first, then a process's lock: the one order), a
 	// parent's exit either precedes the spawn, which then fails, or finds the
 	// child registered and its monitor and links in place. They exist before
-	// the child runs, so no exit on either side is missed. So does the watch
-	// of a call's caller, which the call's answer then names.
+	// the child runs, so no exit on either side is missed.
 	n.mu.Lock()
 	if parent != nil {
 		parent.mu.Lock()
-	}
-	if taker != nil {
-		taker.mu.Lock()
 	}
 	var err error
 	switch {
@@ -265,11 +246,6 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		err = ErrNodeStopped
 	case n.names[o.name] != nil: // "" is never registered
 		err = ErrNameTaken
-	case o.watchedBy != nil:
-		err = o.watchedBy.taker.watchFor(o.watchedBy.c, p) // p runs nowhere yet: it needs no lock
-	}
-	if taker != nil {
-		taker.mu.Unlock()
 	}
 	var ref Ref
 	if err == nil { // monitor and the links come with a parent
@@ -446,7 +422,7 @@ func (p *proc) terminate(reason string) {
 	p.mu.Lock()
 	p.exited = true
 	watchers, monitors, links, open := p.watchers, p.monitors, p.links, p.open
-	p.watchers, p.monitors, p.links, p.awaiting, p.open = nil, nil, nil, nil, nil
+	p.watchers, p.monitors, p.links, p.open = nil, nil, nil, nil
 	p.mu.Unlock()
 	p.cancel(nil)
 
@@ -468,7 +444,7 @@ func (p *proc) terminate(reason string) {
 		}
 	}
 	for c, a := range open { // queued or taken
-		_ = n.reply(p.pid, c.from, c.ref, a, nil, procv1.Status_STATUS_NOPROC, "", false)
+		_ = n.reply(c.from, c.ref, a, nil, procv1.Status_STATUS_NOPROC, "", false)
 	}
 	// The exit is reported before its watchers hear of it, so an observer
 	// sees it before anything it causes: a supervisor's restart, say.

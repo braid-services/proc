@@ -17,10 +17,7 @@ type item struct {
 	exited *Exited
 	md     Metadata
 	ref    uint64 // call ref; 0 for a plain message
-	// watch is set on a call whose caller asked for a watch, with
-	// CallMonitor or CallLink: see WatchedBy.
-	watch bool
-	at    int64 // unix nanos, when it was queued; only when hooks want the wait
+	at     int64  // unix nanos, when it was queued; only when hooks want the wait
 	// deadline is when a call's caller stops waiting for the reply, in unix
 	// nanos; 0 for a caller with no deadline, and for a plain message.
 	deadline int64
@@ -44,7 +41,6 @@ type Msg[M proto.Message] struct {
 	Exited   *Exited  // set for a linked process's exit, when the process traps exits
 	Metadata Metadata // what the sender's message carried, as Hooks.OnReceive returned it
 	ref      uint64
-	watch    bool  // the caller asked for a watch: see WatchedBy
 	taker    *proc // for a call: the process that took it, which holds it until it is answered
 	deadline int64 // unix nanos: when the caller stops waiting; 0 for none
 }
@@ -95,7 +91,7 @@ func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
 }
 
 func toMsg[M proto.Message](taker *proc, it item) Msg[M] {
-	m := Msg[M]{From: it.from, Down: it.down, Exited: it.exited, Metadata: it.md, ref: it.ref, watch: it.watch, deadline: it.deadline}
+	m := Msg[M]{From: it.from, Down: it.down, Exited: it.exited, Metadata: it.md, ref: it.ref, deadline: it.deadline}
 	if it.ref != 0 {
 		m.taker = taker
 	}

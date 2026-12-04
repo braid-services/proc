@@ -22,8 +22,7 @@ import (
 
 // bufconnPair is nodes a and b, each behind an in-memory listener and
 // dialing the other there; hooks, if any, are a's, and dialing, if any, runs
-// as a connects to b. b runs "echo", which answers every call with a Ping,
-// watched by the caller if it asked to be (CallMonitor).
+// as a connects to b. b runs "echo", which answers every call with a Ping.
 func bufconnPair(t *testing.T, hooks Hooks, dialing func()) (a, b *Node) {
 	t.Helper()
 	lns := map[string]*bufconn.Listener{"a": bufconn.Listen(1 << 20), "b": bufconn.Listen(1 << 20)}
@@ -58,7 +57,6 @@ func bufconnPair(t *testing.T, hooks Hooks, dialing func()) (a, b *Node) {
 			if err != nil {
 				return err
 			}
-			_ = m.Watch(p.PID())
 			_ = m.Reply(&testpb.Ping{}, nil)
 		}
 	}, WithName("echo")); err != nil {
@@ -130,36 +128,6 @@ func TestALateSessionEndSparesTheNextSessionsMonitor(t *testing.T) {
 		})
 		if d := <-downs; d != nil {
 			t.Fatalf("the monitor fired with the session before it: %+v", d)
-		}
-	})
-}
-
-// The same holds for the watch a CallMonitor asks for, which echo places:
-// the end of a session before it does not fire it.
-// Guards I04, I10.
-func TestALateSessionEndSparesTheNextSessionsCallMonitor(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		a, _ := bufconnPair(t, nil, nil)
-		got := make(chan string, 1)
-		lateSessionEnd(t, a, func() {
-			if _, err := a.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
-				if _, _, err := echo.CallMonitor[*testpb.Ping](context.Background(), p, &testpb.Ping{}); err != nil {
-					got <- err.Error()
-					return nil
-				}
-				m, err := p.ReceiveTimeout(time.Minute)
-				if err != nil {
-					got <- "no Down"
-					return nil
-				}
-				got <- "Down " + m.Down.Reason
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-		})
-		if g := <-got; g != "no Down" {
-			t.Fatalf("the CallMonitor got %s", g)
 		}
 	})
 }
@@ -434,48 +402,42 @@ func TestLinkEventsComeOncePerSession(t *testing.T) {
 	})
 }
 
-// A remote call whose caller exits before it leaves, once its link is known,
-// records no watch and is not sent.
-func TestRemoteCallOfAnExitedCallerIsNotSent(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		n := newTestNode(t, "a")
-		l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 1})
-		r := n.callRemote(t.Context(), n.PID(), PID{Node: "b", Incarnation: 1, ID: 1}, "", &testpb.Ping{}, nil, 7, func() bool { return false })
-		if !errors.Is(r.err, ErrNoProc) || l.info().Queued != 0 {
-			t.Fatalf("got %v, with %d queued", r.err, l.info().Queued)
-		}
-	})
+// A call whose link closed after getOut returned it, as Stop closes a link
+// under a call on its way, fails as unsent and leaves nothing pending.
+func TestACallOnALinkClosedUnderItFails(t *testing.T) {
+	n := newTestNode(t, "a")
+	l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 1})
+	l.q.close()
+	r := n.callRemote(t.Context(), n.PID(), PID{Node: "b", Incarnation: 1, ID: 1}, "", &testpb.Ping{}, nil)
+	if le, ok := errors.AsType[*LinkError](r.err); !ok || !le.Unsent || !errors.Is(r.err, ErrNoConnection) {
+		t.Fatalf("got %v", r.err)
+	}
+	n.pendingMu.Lock()
+	defer n.pendingMu.Unlock()
+	if len(n.pending) != 0 {
+		t.Fatalf("%d calls left pending", len(n.pending))
+	}
 }
 
-// A call that took its link before Stop closed it, and goes on once Stop
-// has failed the calls waiting, ends: Stop leaves nothing locked behind.
-func TestACallRacingStopEnds(t *testing.T) {
-	a, _ := bufconnPair(t, nil, nil)
-	if _, err := echo.Call[*testpb.Ping](t.Context(), a, &testpb.Ping{}); err != nil {
+// Stop fails the calls waiting on peers, and lets pendingMu go: a call that
+// took its link before Stop, and goes on to wait once Stop failed the
+// calls, takes it after.
+func TestStopFailsPendingCallsAndLetsGo(t *testing.T) {
+	n := newTestNode(t, "a")
+	pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
+	n.pendingMu.Lock()
+	n.pending[1] = pc
+	n.pendingMu.Unlock()
+	if err := n.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	entered, release := make(chan struct{}), make(chan struct{})
-	called := make(chan callResult, 1)
-	go func() {
-		called <- a.callRemote(t.Context(), a.PID(), PID{Node: "b"}, "echo", &testpb.Ping{}, nil, 0, func() bool {
-			close(entered)
-			<-release
-			return true
-		})
-	}()
-	<-entered
-	if err := a.Stop(t.Context()); err != nil {
-		t.Fatal(err)
+	if r := <-pc.ch; !errors.Is(r.err, ErrNodeStopped) {
+		t.Fatalf("the call got %v", r.err)
 	}
-	close(release)
-	select {
-	case r := <-called:
-		if r.err == nil {
-			t.Fatal("the call was answered after Stop")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the call hangs")
+	if !n.pendingMu.TryLock() {
+		t.Fatal("Stop left pendingMu locked")
 	}
+	n.pendingMu.Unlock()
 }
 
 // hold holds every goroutine that reaches it until open is closed; entered

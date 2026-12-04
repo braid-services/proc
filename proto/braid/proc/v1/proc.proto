@@ -40,7 +40,7 @@ message PID {
 message Envelope {
   Kind kind = 1;
   // The process on the sending node; id 0 is the node itself. A reply
-  // leaves from_id 0: only its from_incarnation is read, with watched_id.
+  // leaves both 0: its call is found by its ref.
   uint64 from_incarnation = 2;
   uint64 from_id = 3;
   // The process on the receiving node, unless to_name addresses it by name.
@@ -65,14 +65,9 @@ message Envelope {
   // Propagated context: trace headers, tenant. Never interpreted by
   // proc itself.
   map<string, string> metadata = 15;
-  // A call's: its caller watches, monitors or is linked to, the process the
-  // callee places the watch on, under the call's ref. The callee places it
-  // before it answers: on a process it spawns, before that process runs, or
-  // on one that runs.
-  bool watch = 16;
-  // A reply's: the process of the replying node the call's watch was placed
-  // on. 0 when none was.
-  uint64 watched_id = 17;
+  // Reserved: never reused.
+  reserved 16, 17;
+  reserved "watch", "watched_id";
 }
 
 enum Kind {

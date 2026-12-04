@@ -70,12 +70,10 @@ type openCall struct {
 }
 
 // answerTo is how an open call is answered: ch is what a caller of this node
-// waits on, nil for a peer's; watched is the process its caller's watch was
-// placed on, if it was (see WatchedBy), which the answer names.
+// waits on, nil for a peer's.
 type answerTo struct {
-	ch      chan<- callResult
-	watched PID
-	via     *inLink // the inbound link a peer's call came by
+	ch  chan<- callResult
+	via *inLink // the inbound link a peer's call came by
 }
 
 // Reply answers the message, if IsCall is true, and is ErrNotCall if not.
@@ -87,8 +85,7 @@ type answerTo struct {
 // once, by the Reply that takes it. A Reply that finds it answered already,
 // by an earlier Reply, by the exit of the process that received m
 // (ErrNoProc), or, for a caller of this node, by Stop (ErrNodeStopped),
-// is dropped and returns nil. An error answer takes back the watch the
-// caller asked for, if it was placed (see WatchedBy).
+// is dropped and returns nil.
 //
 // The error of the Reply that takes the call says what became of its
 // answer, which is given either way: a reply to a peer's caller that does
@@ -112,16 +109,13 @@ func (m Msg[M]) Reply(resp proto.Message, err error) error {
 		return nil // answered already: by a Reply, the process's exit, or Stop
 	}
 	if err != nil {
-		return t.n.reply(t.pid, m.From, m.ref, a, resp, procv1.Status_STATUS_ERROR, err.Error(), false)
+		return t.n.reply(m.From, m.ref, a, resp, procv1.Status_STATUS_ERROR, err.Error(), false)
 	}
-	return t.n.reply(t.pid, m.From, m.ref, a, resp, procv1.Status_STATUS_OK, "", false)
+	return t.n.reply(m.From, m.ref, a, resp, procv1.Status_STATUS_OK, "", false)
 }
 
-// doCall calls to and waits for the answer. watch, unless 0, is the ref the
-// call goes by, and asks the callee to place its caller's watch under (see
-// WatchedBy); await then records the watch, and reports false if the caller
-// has exited: it runs once the call's way is known, just before it leaves.
-func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata, watch uint64, await func() bool) (r callResult) {
+// doCall calls to and waits for the answer.
+func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata) (r callResult) {
 	to = n.resolveDest(to)
 	pid, name := to.pid, to.name
 	md, done := n.hookSend(from, caller, pid, name, req, md, true)
@@ -138,21 +132,9 @@ func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req 
 		defer func() { caller.callsInFlight.Add(-1); caller.setState(StateRunning) }()
 	}
 	if pid.Node == n.id.Name {
-		if await != nil && !await() {
-			return callResult{err: ErrNoProc}
-		}
-		return n.callLocal(ctx, from, pid, name, req, md, watch)
+		return n.callLocal(ctx, from, pid, name, req, md)
 	}
-	return n.callRemote(ctx, from, pid, name, req, md, watch, await)
-}
-
-// callRef is the ref a call goes by: watch, the ref of the watch it asks for,
-// or a new one.
-func (n *Node) callRef(watch uint64) uint64 {
-	if watch != 0 {
-		return watch
-	}
-	return n.nextRef.Add(1)
+	return n.callRemote(ctx, from, pid, name, req, md)
 }
 
 // callLocal calls a process of this node. Its caller waits on a channel of
@@ -161,9 +143,9 @@ func (n *Node) callRef(watch uint64) uint64 {
 // its exit, or Stop, if the process outlives it. deliver answers a call it
 // cannot queue. No one else can, so nothing needs to find the call by its
 // ref, and the caller waits on nothing else but its ctx.
-func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata, watch uint64) callResult {
+func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata) callResult {
 	ch := make(chan callResult, 1)
-	it := item{from: from, body: req, md: md, ref: n.callRef(watch), watch: watch != 0}
+	it := item{from: from, body: req, md: md, ref: n.nextRef.Add(1)}
 	if d, ok := ctx.Deadline(); ok {
 		it.deadline = unixNanos(d)
 	}
@@ -177,13 +159,13 @@ func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req pro
 }
 
 // callRemote calls a process of a peer, which answers by ref: the call
-// waits in n.pending. It goes there, and its watch is recorded (await), only
-// once the link it goes on is known: a session with the peer that ends while
-// it waits for a dial is not one it went on, so its end does not fail it.
-func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata, watch uint64, await func() bool) callResult {
-	ref := n.callRef(watch)
+// waits in n.pending. It goes there only once the link it goes on is known:
+// a session with the peer that ends while it waits for a dial is not one it
+// went on, so its end does not fail it.
+func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata) callResult {
+	ref := n.nextRef.Add(1)
 	env := wire(procv1.Kind_KIND_CALL, from, to, name)
-	env.Ref, env.Metadata, env.Watch = ref, md, watch != 0
+	env.Ref, env.Metadata = ref, md
 	if err := n.encode(env, req); err != nil {
 		return callResult{err: err}
 	}
@@ -196,9 +178,6 @@ func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req pr
 		// that the peer's clock need not agree with this one's; at least
 		// 1ns, which still says "a deadline", for one that has just passed.
 		env.TimeoutNanos = max(int64(time.Until(d)), 1)
-	}
-	if await != nil && !await() {
-		return callResult{err: ErrNoProc}
 	}
 	pc := &pendingCall{node: to.Node, ch: make(chan callResult, 1)}
 	n.pendingMu.Lock()
@@ -228,11 +207,9 @@ func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req pr
 }
 
 // reply answers a call: a caller of this node on a.ch, the channel it waits
-// on, one of a peer's by ref. Only an answer that is not an error brings the
-// watch placed for the caller, a.watched; another takes it back. dispatching
-// is set when the answer comes from dispatch, on the link the call arrived by;
-// see routeOrCut.
-func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, status procv1.Status, errText string, dispatching bool) error {
+// on, one of a peer's by ref. dispatching is set when the answer comes from
+// dispatch, on the link the call arrived by; see routeOrCut.
+func (n *Node) reply(to PID, ref uint64, a answerTo, body proto.Message, status procv1.Status, errText string, dispatching bool) error {
 	remote := to.Node != n.id.Name
 	var env *procv1.Envelope
 	var failed error
@@ -240,35 +217,28 @@ func (n *Node) reply(from, to PID, ref uint64, a answerTo, body proto.Message, s
 		// An answer that cannot be carried, one that does not encode or is
 		// too large, is answered as that error: its caller must not wait
 		// for ever, and the link must not carry what its peer would refuse.
-		if env, failed = n.replyEnv(from, to, ref, body, status, errText); failed != nil {
+		if env, failed = n.replyEnv(to, ref, body, status, errText); failed != nil {
 			status, errText = procv1.Status_STATUS_ERROR, failed.Error()
 			if errors.Is(failed, ErrTooLarge) {
 				errText = ErrTooLarge.Error() // what the caller's errors.Is matches
 			}
-			env, _ = n.replyEnv(from, to, ref, nil, status, errText) // with no body it fits: its reason is cut to maxText
+			env, _ = n.replyEnv(to, ref, nil, status, errText) // with no body it fits: its reason is cut to maxText
 		}
 	}
-	if status != procv1.Status_STATUS_OK {
-		n.unwatch(openCall{to, ref}, a.watched)
-		a.watched = PID{}
-	}
 	if !remote {
-		n.noteWatched(to, ref, a.watched)
 		answer(a.ch, outcome(body, status, errText))
 		return nil
 	}
-	env.WatchedId = a.watched.ID
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }
 
 // replyEnv is the envelope of a reply to a caller of a peer, with no body if
-// body is nil, and why it cannot be sent as it is, if it cannot. It carries
-// from's incarnation alone, which the peer puts in the watched PID.
-func (n *Node) replyEnv(from, to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*procv1.Envelope, error) {
+// body is nil, and why it cannot be sent as it is, if it cannot. It names no
+// sender: the peer reads only its ref, by the link it came on.
+func (n *Node) replyEnv(to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*procv1.Envelope, error) {
 	env := &procv1.Envelope{
-		Kind:            procv1.Kind_KIND_REPLY,
-		FromIncarnation: from.Incarnation,
-		ToIncarnation:   to.Incarnation, ToId: to.ID,
+		Kind:          procv1.Kind_KIND_REPLY,
+		ToIncarnation: to.Incarnation, ToId: to.ID,
 		Ref: ref, Status: status, Reason: wireText(errText),
 	}
 	return env, n.encode(env, body)
@@ -327,8 +297,7 @@ func (p *proc) failLocalCalls(err error) {
 		}
 	}
 	p.mu.Unlock()
-	for c, a := range failed {
-		p.n.unwatch(c, a.watched)
+	for _, a := range failed {
 		answer(a.ch, callResult{err: err})
 	}
 }

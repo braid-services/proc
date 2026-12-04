@@ -139,6 +139,25 @@ func answering(t *testing.T, n *proc.Node) (proc.Addr[*testpb.Ping], <-chan proc
 	return addr, got
 }
 
+// held hands over the calls it takes, unanswered.
+func held(t *testing.T, n *proc.Node) (proc.Addr[*testpb.Ping], <-chan proc.Msg[*testpb.Ping]) {
+	t.Helper()
+	ch := make(chan proc.Msg[*testpb.Ping], 8)
+	addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		for {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			ch <- m
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return addr, ch
+}
+
 // recv returns the next message on ch.
 func recv[M proto.Message](t testing.TB, ch <-chan proc.Msg[M]) proc.Msg[M] {
 	t.Helper()

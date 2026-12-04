@@ -169,8 +169,7 @@ type Node struct {
 	// mu guards the fields below, through announcing, but hellos, which is
 	// atomic. Locks are taken in one order: an inbound link's mu, held while
 	// it dispatches a frame and while it closes; mu, which Start takes while
-	// it holds starting; a process's mu. Two processes' locks are held at once only
-	// under mu held exclusively (spawn, Msg.Watch). pendingMu, waitersMu and
+	// it holds starting; a process's mu, one at a time. pendingMu, waitersMu and
 	// a queue's mu are leaves: nothing is locked while one is held. No hook
 	// or user code runs under mu or a process's mu (I23), so mu is let go
 	// before a link closes or a peer is declared down. Deliveries, and sends

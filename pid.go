@@ -71,7 +71,7 @@ func (r Ref) String() string { return "#" + r.Node + "." + strconv.FormatUint(r.
 // Down is delivered to a watcher when the process it monitors exits, does
 // not exist, or its node becomes unreachable.
 type Down struct {
-	Ref Ref // the monitor's, as Monitor or CallMonitor returned it
+	Ref Ref // the monitor's, as Monitor or SpawnMonitor returned it
 	// PID is the process that exited. For a monitor placed by name, when no
 	// process held the name or its node became unreachable, which process
 	// it would have been is not known: PID has only its Node, and Name says
@@ -121,10 +121,9 @@ const (
 
 // The errors proc returns, matched with errors.Is.
 var (
-	// ErrNoProc says that the process a call, Wait, Inspect or Msg.Watch
-	// names does not exist, or exited before it answered, or that a peer's
-	// Policy refused the call. A process that has exited spawns nothing, and
-	// makes no CallMonitor or CallLink, with this error.
+	// ErrNoProc says that the process a call, Wait or Inspect names does not
+	// exist, or exited before it answered, or that a peer's Policy refused
+	// the call. A spawn from a process that has exited fails with it too.
 	ErrNoProc = errors.New("proc: no such process")
 	// ErrNoConnection is what every *LinkError matches: a peer could not be
 	// reached, or its link broke.
@@ -145,8 +144,7 @@ var (
 	// ErrNodeStopped fails Start and Spawn once Stop has begun, a send to a
 	// peer once the node has stopped, and a call Stop gave up on.
 	ErrNodeStopped = errors.New("proc: node stopped")
-	// ErrNotCall fails Reply, Msg.Watch, and a spawn WatchedBy, given a
-	// message that is not a call.
+	// ErrNotCall fails Reply given a message that is not a call.
 	ErrNotCall = errors.New("proc: message is not a call")
 	// ErrType fails a call of a type the process does not take, or one
 	// answered with another type than the caller asked for.

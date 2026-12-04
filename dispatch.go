@@ -16,14 +16,14 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	if p == nil {
 		n.deadLetter(it.from, to, it.body, ReasonNoProc)
 		if it.ref != 0 {
-			_ = n.reply(to, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
+			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
 		}
 		return
 	}
 	if !p.accept(it.body) {
 		n.deadLetter(it.from, p.pid, it.body, ReasonType)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_TYPE, "", true)
+			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_TYPE, "", true)
 		}
 		return
 	}
@@ -41,12 +41,12 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	case full:
 		n.deadLetter(it.from, p.pid, it.body, ReasonMailboxFull)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_MAILBOX_FULL, "", true)
+			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_MAILBOX_FULL, "", true)
 		}
 	default:
 		n.deadLetter(it.from, p.pid, it.body, ReasonNoProc)
 		if it.ref != 0 {
-			_ = n.reply(p.pid, it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
+			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
 		}
 	}
 }
@@ -78,7 +78,7 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 		n.deadLetter(from, to, nil, ReasonDenied)
 		switch op {
 		case OpCall:
-			_ = n.reply(to, from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_NOPROC, "", true)
+			_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_NOPROC, "", true)
 		case OpMonitor:
 			_ = n.down(to, from, ref, ReasonNoProc, via, true)
 		}
@@ -97,10 +97,10 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 		body, err := decodeBody(env)
 		if err != nil {
 			n.log.Warn("undecodable call", "err", err)
-			_ = n.reply(to, from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
+			_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
 			return
 		}
-		it := item{from: from, body: body, md: env.GetMetadata(), ref: ref, watch: env.GetWatch(), via: via}
+		it := item{from: from, body: body, md: env.GetMetadata(), ref: ref, via: via}
 		if t := env.GetTimeoutNanos(); t > 0 {
 			it.deadline = unixNanos(time.Now().Add(time.Duration(t)))
 		}
@@ -110,11 +110,6 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 			// A reply to a call of an earlier incarnation of this node,
 			// whose refs this one reuses: its caller is gone.
 			return
-		}
-		// Noted before the call is taken, so that a caller giving up
-		// meanwhile still knows the watch to take back.
-		if id := env.GetWatchedId(); id != 0 {
-			n.noteWatched(to, ref, PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: id})
 		}
 		var body proto.Message
 		if env.GetBodyType() != "" {

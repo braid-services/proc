@@ -217,7 +217,7 @@ func TestStopWaitsForAnInboundLinkAnnouncing(t *testing.T) {
 // same version. Until v0.1.0 no release speaks version 1, so a change to
 // its wire replaces its hash (D8).
 var wireHashes = map[int][]string{
-	1: {"03ad55f2d24d2f6a"},
+	1: {"4a7a489a89d423a2"},
 }
 
 // wireHash hashes what peers must agree on: the node protocol's descriptor

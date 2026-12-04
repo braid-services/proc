@@ -25,9 +25,8 @@ backoff, `finishDial`, `dial`, `handshake`), `session.go` (`stale`, `meet`,
 `supersede`, `admit`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
 `linkUp`, `linkDown`), `send.go` (`send`, `exit`, `route`, `routeOrCut`),
 `dispatch.go` (`deliver`, `dispatch`), `call.go` (calls both ways: a pending
-call, an open call, `reply`, `replyEnv`), `callwatch.go` (the watch a call
-asks for: `WatchedBy`, `Msg.Watch`, `settleWatch`), `watch.go` (monitors and
-links, their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
+call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
+their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
 limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `fits`), `process.go` (`Process`, spawn options, `Spawn`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
@@ -82,7 +81,7 @@ clusters over bufconn; `internal/testpb` holds the tests' messages;
 
 ```sh
 go test -race -count=1 ./...                         # the suite; always with -race
-go test -race -count=1 -run '^TestCallMonitorAcrossABrokenLink$' .   # one test
+go test -race -count=1 -run '^TestLinkAcrossNodes$' . # one test
 go vet ./... && golangci-lint run ./...              # lint (config in .golangci.yml)
 test -z "$(gofmt -l .)"                              # formatting gate
 buf lint && buf generate                             # after editing a .proto
@@ -171,13 +170,12 @@ new one. Every `settling[peer]++` has its `settle(peer)`, or the peer's next
 link waits for ever.
 
 **A call or a watch of a peer's process is recorded once its link is
-known.** `callRemote` puts the call in `pending`, `placeWatch` records the
-monitor or link, and a CallMonitor's `await` records its watch, only after
-`getOut` returned the link they go on; a session that ends while they wait
-for a dial is not theirs, and its `nodeDown`, which matches by peer name,
-must not reach them. For the same reason `getOut` dials once more when the
-dial it joined made a link of a session that ended meanwhile
-(`errSessionEnded`).
+known.** `callRemote` puts the call in `pending`, and `placeWatch` records
+the monitor or link, only after `getOut` returned the link they go on; a
+session that ends while they wait for a dial is not theirs, and its
+`nodeDown`, which matches by peer name, must not reach them. For the same
+reason `getOut` dials once more when the dial it joined made a link of a
+session that ended meanwhile (`errSessionEnded`).
 
 **Link events are per session.** `linkUp` runs when the first link with a
 peer goes in, either way (`began`), `linkDown` when the peer is declared
@@ -208,8 +206,8 @@ process to carry it.
 is dispatched and while the link closes, and dispatch takes `n.mu`, process
 locks and `n.pendingMu` under it, so nothing holding those may take it.
 `n.mu` (an `RWMutex`: deliveries and sends over a live link take it shared)
-comes before a process's `mu`, never inside it; two processes' locks are
-held at once only under `n.mu` held exclusively. `n.pendingMu` is a leaf:
+comes before a process's `mu`, never inside it, and no two processes' locks
+are held at once. `n.pendingMu` is a leaf:
 nothing is locked while it is held. `n.mu` is let go before links are closed
 or a peer declared down (`supersede` unlocks around `linksLost`), so no hook
 or user code runs under it.

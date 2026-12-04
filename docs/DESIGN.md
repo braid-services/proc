@@ -115,7 +115,6 @@ The package's files, each one concern:
 | `send.go` | sends and exits, and the routing of answers (`routeOrCut`) |
 | `dispatch.go` | what arrives: `deliver`, and `dispatch` of a peer's envelopes |
 | `call.go` | calls both ways: a pending call, an open call, `Reply` |
-| `callwatch.go` | the watch a call asks for: `WatchedBy`, `Msg.Watch` |
 | `watch.go` | monitors and links, their `Down`s and exit signals, `Wait` |
 | `wire.go` | an envelope's limits and encoding, and the text that travels |
 | `process.go` | `Process`, spawn options, `Spawn`, a process's run and its end |
@@ -251,8 +250,6 @@ func Named[M proto.Message](node, name string) Addr[M] // checked on delivery
 func AddrOf[M proto.Message](t Target) Addr[M]         // a PID, a Name or a Global, typed
 func (a Addr[M]) Send(ctx context.Context, from Caller, m M) error
 func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) (R, error)
-func (a Addr[M]) CallMonitor[R proto.Message](ctx context.Context, from Caller, req M) (R, Ref, error)
-func (a Addr[M]) CallLink[R proto.Message](ctx context.Context, from Caller, req M) (R, error)
 
 func (p *Process[M]) Receive() (Msg[M], error)
 func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error)
@@ -278,7 +275,6 @@ func (m Msg[M]) IsCall() bool
 func (m Msg[M]) Reply(resp proto.Message, err error) error // once; may wait, from any goroutine
 // Context carries the message's metadata, and ends at the caller's deadline
 func (m Msg[M]) Context(parent context.Context) (context.Context, context.CancelFunc)
-func (m Msg[M]) Watch(pid PID) error                         // a CallMonitor's watch, on a process that runs
 ```
 
 `M` is whichever fits: a generated `oneof` wrapper (one contract per
@@ -361,57 +357,17 @@ stack), `goexit` for one that called `runtime.Goexit` (`t.FailNow`, say),
 stopped, the reason given to `Exit` whatever the function returned, and a
 linked target's reason, `noproc` and `noconnection` included.
 
-### Remote spawn: a call that brings a watch
+### Watching a process a call returns
 
 Locally, `SpawnMonitor` places its monitor in the critical section that
 admits the child, so no exit is missed however soon it comes. Across nodes
-an application could only start a child by a call and monitor it after the
-answer: a child that exited in between was `noproc`, the answer for a
-process that never was, so a spawn that failed could not be told from one
-that started and ended. Erlang had the same gap until OTP 23's
-`spawn_request`. On the wire a link is a monitor, so a remote spawn with a
-monitor and one with a link are one feature here.
-
-```mermaid
-sequenceDiagram
-    participant P as process p on a
-    participant A as node a
-    participant B as node b
-    participant S as process s on b
-    P->>A: CallMonitor(ctx, s, start a child)
-    A->>B: CALL ref, watch = true
-    B->>S: the call, with the watch pending on it
-    Note over S: Spawn(child, WatchedBy(m)): the watcher is placed as the child is admitted, before it runs
-    S->>B: Reply(child's PID)
-    B->>A: REPLY ref, watched_id = the child
-    Note over A: a monitor of the child for p, under the call's ref
-    A->>P: the reply, and the Ref
-    Note over A,P: a Down that came before the reply is delivered after it, with the real reason
-```
-
-- **A call is the request.** The core has no factories and no spawn
-  service: whatever answers a call on the target node spawns, a supervisor
-  or an application's placement process. The caller asks for a watch with
-  `CallMonitor` or `CallLink`, which sets `watch` on the call; the watch's
-  ref is the call's. The callee spawns with `WatchedBy(m)`, which places the
-  watcher on the child in the critical section that admits it, or places it
-  on a process that runs with `m.Watch(pid)`. The reply names the process
-  (`watched_id`), which the caller's node turns into a monitor, or a link.
-- **A `Down` that comes before the answer waits for it**, and is delivered
-  once the answer is taken: in order with what the child sent, and with the
-  real reason. A link that breaks between the answer and the caller taking
-  it is a `Down` with `noconnection`: the watch worked.
-- **Only an answer that is not an error brings the watch.** The callee takes
-  its watcher back when it answers with an error, or exits with the call
-  open; the caller drops a pending watch when the call fails, its ctx ends,
-  or the reply is of a type it cannot take. A spawn that failed is an
-  error, a child that started and exited a `Down`. A callee that places no
-  watch answers with none, and the `Down` comes at once, with `noproc`.
-- **Only a process can watch.** `CallMonitor` from the node fails before it
-  sends: nothing receives a `Down` for a node.
-- **The call is at most once.** A caller whose answer is lost holds no
-  watch, and the child may have started; its watcher then stays on the child
-  until it exits, and its `Down` is dropped.
+there is no such option: a process that wants to watch a process a remote
+call starts, or names, makes the call, then monitors it or links to it. If
+that process exited in between, the monitor gets `Down{noproc}`, the
+answer for a process that does not exist, and the link ends its linker
+with `noproc`, so a caller cannot tell a process that started and ended
+from one that never ran. A supervisor on the child's own node has no such
+gap, and is where restarts belong.
 
 ## Wire protocol
 
@@ -424,7 +380,7 @@ message Frame { repeated Envelope envelopes = 1; }   // everything queued since 
 
 message Envelope {                                   // one flat message, decoded cheaply
   Kind kind = 1;                                     // hello, send, call, reply, monitor, demonitor, down, exit
-  uint64 from_incarnation = 2; uint64 from_id = 3;   // on the node that opened the link; a reply sends no from_id
+  uint64 from_incarnation = 2; uint64 from_id = 3;   // on the node that opened the link; a reply sends neither
   uint64 to_incarnation = 4;   uint64 to_id = 5;     // on the node that accepted it
   string to_name = 6;
   uint64 ref = 7; Status status = 8; string reason = 9;
@@ -432,7 +388,7 @@ message Envelope {                                   // one flat message, decode
   Hello hello = 12;
   int64 timeout_nanos = 13;                          // a call's time left, not its deadline
   map<string, string> metadata = 15;                 // trace context, tenant ...
-  bool watch = 16; uint64 watched_id = 17;           // a call's watch, and the process its reply placed it on
+  reserved 16, 17;                                   // never reused
 }
 
 message Hello { string node = 1; uint64 incarnation = 2; uint32 version = 3; uint64 session = 4; }
@@ -468,9 +424,9 @@ What an envelope carries, and why:
   to the callee's own sends and calls, as metadata is; cancellation does not
   travel, only the deadline.
 - **Every field has a reader.** Fields are kept only where the receiving
-  node reads them: a reply's `from_id` is not sent, since a reply names its
-  process through `watched_id`, and a full mailbox has its own status rather
-  than a reason the receiver had to compare. `message PID` is in the proto
+  node reads them: a reply sends no `from_incarnation` or `from_id`, since
+  its call is found by its `ref`, and a full mailbox has its own status
+  rather than a reason the receiver had to compare. `message PID` is in the proto
   for applications' and extensions' own messages; the node protocol never
   sends it.
 
@@ -912,7 +868,8 @@ linking to itself does nothing.
   that admits the child, as `SpawnMonitor` does its monitor, so neither
   side's exit is missed however soon it comes. Both together are Erlang's
   `spawn_link`. `Node.Spawn`, which has no parent, refuses them. A process
-  of another node links to a child with `CallLink`.
+  of another node links to a child once a call names it (see
+  [Watching a process a call returns](#watching-a-process-a-call-returns)).
 
 Two-way links, Erlang's, need the rule that a process that does not trap
 exits ignores a `normal` exit, or a helper that finishes would take its
@@ -968,7 +925,7 @@ before or while writing them. A sender that must know calls.
 | `ErrType` | the callee does not take the request's type, or the reply is not of the caller's `R` |
 | `*RemoteError` | the handler's error; only its text crosses the wire, and `errors.Is` matches by text, so a handler that answers with a sentinel gives the caller an error that is that sentinel |
 | `ErrNodeStopped` | the node is stopping or stopped; a call waiting then may have been handled |
-| `ErrNameTaken`, `ErrNotCall` | a name held by another process; a `Reply` or a watch for a message that is not a call |
+| `ErrNameTaken`, `ErrNotCall` | a name held by another process; a `Reply` to a message that is not a call |
 | `*ExitError` | the cause of a process's context when it was asked to exit, or a linked process exited: `Reason` |
 
 **Silence is the application's to notice.** gRPC keepalive on both sides
@@ -1343,6 +1300,7 @@ branch nobody has read.
 | One stream for both directions | — | Two nodes dialing at once race for it, and settling the race takes a tie-break both must agree on; one stream per direction needs none |
 | One monitor = one stream | — | Loses message-before-`Down` ordering, and costs a goroutine per monitor |
 | Priority mailbox queues | ergo (4 queues), GoAkt | Inspection runs inside `Receive` instead; `Down` must stay in order with messages; and `Exit` cancels the process's context rather than wait in its mailbox, so no exit is stuck behind a backlog |
+| A call that brings a watch, a remote `spawn_monitor` | Erlang's `spawn_request` (OTP 23) | It took a field each way on the wire, a watch state on every open call and the locks of two processes at once, to close a gap a supervisor on the child's node does not have: a caller monitors what the call names, and hears `noproc` if it exited first |
 | Two-way links | Erlang/OTP | A one-way link is a monitor on the wire and needs no agreement between nodes; Erlang needed unlink ids and acknowledgements (OTP 23) to settle the races two-way links have |
 | Mailboxes that block when full | GoAkt | A full mailbox would stall the shared link for everyone; a link's queue is per peer and can be bounded, and a mailbox's bound refuses instead |
 | Metrics per PID | GoAkt | Cardinality: `Hooks` get a process's label, the key metrics aggregate by, and a PID's own numbers are in `Processes()` |

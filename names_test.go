@@ -76,14 +76,6 @@ func TestGlobal(t *testing.T) {
 		w.Unlink(proc.Global{Name: "ledger"})
 		w.Link(proc.Global{Name: "ledger"})
 		waitWatchers(t, b, ledger.PID(), 2)
-		// echo places no watch for a CallMonitor: its monitor is Down at once.
-		r, ref2, err := addr.CallMonitor[*testpb.Pong](ctx(t), w, &testpb.Ping{N: 1})
-		if err != nil || r.N != 2 {
-			t.Fatalf("call monitor: %v %v", r, err)
-		}
-		if m := recv(t, downs); m.Down == nil || m.Down.Ref != ref2 || m.Down.Reason != proc.ReasonNoProc {
-			t.Fatalf("call monitor's down: %+v", m.Down)
-		}
 		if err := a.Exit(ctx(t), proc.Global{Name: "ledger"}, "done"); err != nil {
 			t.Fatal(err)
 		}
