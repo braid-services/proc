@@ -45,7 +45,7 @@ c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it 
 27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it out of the peer's in (takeLinks, supersede, Stop) closes it
 
 # Only timing tells it apart, judged by hand.
-7c29031366d040d7  link.go writeLoop wrote() dropped after a failed Send: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
+bb2e6268711fbf0c  link.go writeLoop wrote() dropped after a failed write: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
 a6cc92b1152d2cf9  mailbox.go busyTimes p.busy.Load() == m -> true: a retry for a read torn by a concurrent pause or wake; an untorn read is the same either way
 faf6b19d5b101ac6  mailbox.go busyTimes p.busySince.Load() == since -> true: as above, for the other half of the torn-read check
 80678d0ee3a27404  mailbox.go busyTimes break removed: the loop reads again at most twice more, the same times up to the clock's advance meanwhile

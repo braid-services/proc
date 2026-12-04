@@ -59,8 +59,9 @@ local or remote.
 
 - **Enforced by:** the mailbox and each link's queue are FIFO (`mailbox`,
   `linkQueue`); one
-  outbound link per peer (`getOut`), one writer (`writeLoop`) that keeps a
-  batch's order and puts what it did not write back in front (`putBack`);
+  outbound link per peer (`getOut`), one writer (`writeLoop`, through
+  `outLink.write`) that keeps a batch's order and puts what it did not write
+  back in front (`putBack`);
   `inLink.deliver` dispatches a frame's envelopes in order
 - **Guards:** TestRemoteOrdering, TestDispatchAnswersKeepTheirOrder,
   TestLinkQueuePutBack, FuzzScenario
@@ -361,12 +362,12 @@ Each message and call is delivered at most once; only a `LinkError` whose
 `Unsent` is set says it never left and is safe to send again.
 
 - **Enforced by:** the link's queue hands each envelope to one write;
-  `writeLoop` puts back only what it did not write; `lost` marks only those
+  `outLink.write` puts back only what it did not write; `lost` marks only those
   `Unsent`
 - **Guards:** TestOutboundWriteFailure
 - **FuzzScenario:** at most once
 - **Broken on purpose:** `lost` failed written calls as `Unsent`:
-  TestOutboundWriteFailure. `writeLoop` put the written frame back too:
+  TestOutboundWriteFailure. `outLink.write` put the written frame back too:
   TestOutboundWriteFailure.
 
 ## I16 Answers are never refused by a bound

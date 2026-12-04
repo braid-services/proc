@@ -362,10 +362,7 @@ func (n *Node) nodeDown(peer string, err error) {
 	n.pendingMu.Unlock()
 	// The cause travels with the error (a transport error, "left the
 	// cluster"); LinkError matches ErrNoConnection either way.
-	cause := err
-	if cause == nil {
-		cause = ErrNoConnection
-	}
+	cause := cmp.Or(err, ErrNoConnection)
 	for _, pc := range failed {
 		pc.ch <- callResult{err: &LinkError{Peer: peer, Err: cause}}
 	}

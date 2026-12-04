@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -127,7 +128,6 @@ func (l *outLink) start() {
 }
 
 func (l *outLink) writeLoop() {
-	n := l.node
 	wrote := sync.OnceFunc(func() {
 		if l.written != nil {
 			close(l.written)
@@ -142,34 +142,14 @@ func (l *outLink) writeLoop() {
 		}
 		// Everything queued since the last write goes out together: under
 		// load, many envelopes share one gRPC message.
-		batch := l.q.drain()
-		for len(batch) > 0 {
-			k, body := frameOf(batch, min(maxFrame, n.cfg.MaxMessageSize))
-			err := l.stream.Send(&procv1.Frame{Envelopes: batch[:k]})
-			// Written or lost, the frame is off the link's hands: room for
-			// more (Config.MaxQueued).
-			l.q.release(int64(k), int64(body))
-			if err != nil {
-				// The frame may have gone out before the stream broke: its
-				// messages are dead letters, and its calls fail with the
-				// peer, as possibly handled. The rest of the batch never
-				// went: back on the queue, where closing the link fails its
-				// calls as unsent.
-				n.lost(l.peer.Name, batch[:k], nil)
-				if !l.q.putBack(batch[k:]) {
-					n.lost(l.peer.Name, batch[k:], err) // the link has closed meanwhile
-				}
-				wrote() // what it failed to write is reported: quiet need wait no more
-				// EOF says only that the stream has ended: the reader's Recv
-				// says how, cleanly or with the peer's status, and loses the link.
-				if !errors.Is(err, io.EOF) {
-					n.outLost(l, err)
-				}
-				return
+		if err := l.write(l.q.drain()); err != nil {
+			wrote() // what it failed to write is reported: quiet need wait no more
+			// EOF says only that the stream has ended: the reader's Recv
+			// says how, cleanly or with the peer's status, and loses the link.
+			if !errors.Is(err, io.EOF) {
+				l.node.outLost(l, err)
 			}
-			l.messages.Add(uint64(k))
-			l.bytes.Add(uint64(body))
-			batch = batch[k:]
+			return
 		}
 		// Sealed as it half-closes: a send that comes later fails at once, as
 		// unsent, rather than wait in a queue nothing will write.
@@ -178,6 +158,33 @@ func (l *outLink) writeLoop() {
 			return
 		}
 	}
+}
+
+// write sends batch, in as many frames as it takes, and returns why the
+// stream broke, if it did. The frame it was sending then may have gone out
+// before the stream broke: its messages are dead letters, and its calls fail
+// with the peer, as possibly handled. The rest of the batch never went: back
+// on the queue, where closing the link fails its calls as unsent.
+func (l *outLink) write(batch []*procv1.Envelope) error {
+	n := l.node
+	for len(batch) > 0 {
+		k, body := frameOf(batch, min(maxFrame, n.cfg.MaxMessageSize))
+		err := l.stream.Send(&procv1.Frame{Envelopes: batch[:k]})
+		// Written or lost, the frame is off the link's hands: room for more
+		// (Config.MaxQueued).
+		l.q.release(int64(k), int64(body))
+		if err != nil {
+			n.lost(l.peer.Name, batch[:k], nil)
+			if !l.q.putBack(batch[k:]) {
+				n.lost(l.peer.Name, batch[k:], err) // the link has closed meanwhile
+			}
+			return err
+		}
+		l.messages.Add(uint64(k))
+		l.bytes.Add(uint64(body))
+		batch = batch[k:]
+	}
+	return nil
 }
 
 // shutdown starts flushing what is queued, after which the writer
@@ -225,11 +232,7 @@ func (l *outLink) close(err error) {
 		close(l.done)
 		// What is still queued was never written: its messages are dead
 		// letters, and its calls fail now, as unsent.
-		cause := err
-		if cause == nil {
-			cause = ErrNoConnection
-		}
-		l.node.lost(l.peer.Name, l.q.close(), cause)
+		l.node.lost(l.peer.Name, l.q.close(), cmp.Or(err, ErrNoConnection))
 		l.cancel()
 		_ = l.cc.Close()
 	})
