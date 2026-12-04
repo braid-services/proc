@@ -282,7 +282,8 @@ closes, and leaves nothing of its own waiting behind it.
   TestStopWaitsForAWritersDeadLetters,
   TestAStopAfterAnotherWaitsForWhatItLeft,
   TestStopLeavesWithItsContextWhileAHookHoldsALink,
-  TestStopLeavesALinksCloseToItsContext, TestStopsCutShortShareTheirWaits
+  TestStopLeavesALinksCloseToItsContext, TestStopsCutShortShareTheirWaits,
+  TestStopLeavesATeardownsQueuedCallUnsent
 - **Broken on purpose:** `linkDown` did not wait for `announcing`:
   TestLinkDownFollowsItsLinkUp. `Stop` did not wait for the Membership's
   watch: TestStopWaitsForTheMembershipWatch. `Stop` did not wait for
@@ -541,8 +542,9 @@ The package opens no listener, reads no environment and sets nothing of the
 program's. `Stop` waits, until its ctx is done, for the goroutines it
 counts: processes, dials and the Membership's watch, through the channels
 that goroutines the first `Stop` starts close last (`gone`, `quiet`,
-`dialed`); the one that closes the links (`tearDown`) starts the last two
-once it has, and ends after it starts `dialed`'s. A hook that never returns
+`dialed`) and the one the watch closes as it ends (`watched`); the one that
+closes the links (`tearDown`) starts `quiet`'s and `dialed`'s once it has,
+and ends after it starts `dialed`'s. A hook that never returns
 keeps them, as it keeps the goroutine it runs on. It closes every link,
 whose goroutines end with their stream, uncounted: an outbound link's writer
 and reader once `Stop` has flushed and closed it, an inbound link's reader
@@ -659,13 +661,15 @@ is gone from its target too, from whichever goroutine either was called.
 - **Enforced by:** `dropWatch`, `deliverDown`, `exitSignal`,
   `nodeDown`/`proc.peerDown`; `placeWatch` takes a watch back from its
   target again (`unmonitor`, over the link it went on) when its process no
-  longer holds it once it is placed (`holds`)
+  longer holds it once it is placed (`holds`), and places none for a process
+  that exited while it waited for a dial (`p.exited`)
 - **Guards:** TestLinkEndsTheLinker, TestTrapExit, TestSpawnLinks,
   TestLinkAcrossNodes, TestGlobalWatchesNameTheGlobalOnNoConnection,
   FuzzScenario, TestALinkThatFiredCanBePlacedAgain,
   TestAnAnswerCountsOnlyFromItsPeer,
   TestLinkAndUnlinkFromManyGoroutinesLeaveNoWatcher,
-  TestLinkAndUnlinkAcrossNodesFromManyGoroutinesLeaveNoWatcher
+  TestLinkAndUnlinkAcrossNodesFromManyGoroutinesLeaveNoWatcher,
+  TestALinkWhoseProcessExitedDuringTheDialPlacesNothing
 - **FuzzScenario:** a link to a target that ended ends a process that does
   not trap exits, and gives one that does exactly one `Exited`
 - **Broken on purpose:** `deliverDown` neither ended a linker nor gave it an

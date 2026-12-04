@@ -171,6 +171,39 @@ func TestACallJoiningAStaleDialIsDialedAgain(t *testing.T) {
 	})
 }
 
+// A Link made from another goroutine, whose process exits while the link
+// to the target's node is dialed, places nothing: the target has no
+// watcher once the dial is done.
+// Guards I31.
+func TestALinkWhoseProcessExitedDuringTheDialPlacesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		a, b := bufconnPair(t, nil, func() { <-gate })
+		release := make(chan struct{})
+		procs := make(chan *Process[*testpb.Ping], 1)
+		if _, err := a.Spawn(func(p *Process[*testpb.Ping]) error {
+			procs <- p
+			<-release
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p := <-procs
+		linked := make(chan struct{})
+		go func() { p.Link(echo); close(linked) }()
+		synctest.Wait() // the Link waits for the dial, at the gate
+		close(release)
+		synctest.Wait() // the process has exited
+		close(gate)
+		<-linked
+		synctest.Wait()
+		pid, _ := b.Whereis("echo")
+		if info, _ := b.Process(pid); info.Watchers != 0 {
+			t.Fatalf("the target has %d watchers", info.Watchers)
+		}
+	})
+}
+
 // cutLinks are an inbound link from b that a request came by, and the one
 // that has replaced it since, which is n.in["b"].
 func cutLinks(n *Node) (old, replaced *inLink) {
@@ -465,6 +498,40 @@ func TestACutStopFailsAQueuedCallAsUnsent(t *testing.T) {
 		cancel()
 		if err := n.Stop(cut); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Stop: %v", err)
+		}
+		err := <-called
+		if le, ok := errors.AsType[*LinkError](err); !ok || !le.Unsent {
+			t.Fatalf("the queued call: %v", err)
+		}
+	})
+}
+
+// A call queued on an outbound link whose close a hook holds, when Stop
+// begins, fails as unsent once the close goes on: Stop fails the calls
+// still waiting only after it.
+// Guards I11.
+func TestStopLeavesATeardownsQueuedCallUnsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &heldHooks{dead: newHold()}
+		n := newTestNode(t, "a", h)
+		peer := NodeID{Name: "b", Incarnation: 1}
+		l := testOutLink(t, n, peer) // no writer: what it is sent stays queued
+		n.mu.Lock()
+		n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
+		n.mu.Unlock()
+		to := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1})
+		if err := to.Send(t.Context(), n, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		called := make(chan error, 1)
+		go func() {
+			_, err := to.Call[*testpb.Ping](context.Background(), n, &testpb.Ping{})
+			called <- err
+		}()
+		synctest.Wait()                      // the call is queued behind the message
+		go n.outLost(l, errors.New("reset")) // as its reader does: the message's dead letter is held
+		if stopsAfter(t, n, h.dead) {
+			t.Fatal("Stop returned while a lost link ran OnDeadLetter")
 		}
 		err := <-called
 		if le, ok := errors.AsType[*LinkError](err); !ok || !le.Unsent {

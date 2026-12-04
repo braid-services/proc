@@ -801,15 +801,16 @@ session with.
 `Stop` cancels every process, which `Receive` reports as an error, and
 waits, until its ctx is done, for them to exit; a process that returns that
 error exits with `shutdown`, and its watchers get their `Down`s on links
-that are still up. It waits for the `Membership`'s watch to end. Then every
-outbound link flushes and half-closes at once, and each is waited on until
-its peer ends the stream or the ctx ends, so a peer that never ends its
-stream holds its own link to the deadline, not the others. It closes the
+that are still up. Then every outbound link flushes and half-closes at
+once, and each is waited on until its peer ends the stream or the ctx ends,
+so a peer that never ends its stream holds its own link to the deadline,
+not the others. It closes the
 inbound links, waits for every session start still being announced, fails
 with `ErrNodeStopped` the calls still waiting on a peer and those its
 callers still wait on a process that outlived the wait (they may have been
-handled), and waits for dials in flight, whose links it discards, and for
-every change to links under way when it began (`settling`, `closing`): a
+handled), and waits for dials in flight, whose links it discards, for the
+`Membership`'s watch to end, which it does once `Stop` has begun (its
+member hooks may run as the links close), and for every change to links under way when it began (`settling`, `closing`): a
 peer's link that ended, or a `Disconnect`, has run its hooks, and a writer
 that a close cut short has reported its dead letters. Since it waits for
 processes and hooks, none of them may call it. `Stop` announces no session's end,
@@ -827,7 +828,8 @@ close reports what it still held as dead letters. So the first `Stop` does
 this work on a goroutine of its own (`tearDown`), and every `Stop` waits
 for the same channels, each until its own ctx is done: the processes
 exited, then, once the links are closed, no change to links under way and
-no dial. `tearDown`'s own waits end early only once the first `Stop` has
+no dial, and the `Membership`'s watch ended, which nothing orders with the
+links. `tearDown`'s own waits end early only once the first `Stop` has
 given up, so one that returns nil has seen each part done. A `Stop` that
 its ctx cuts short returns then, once `tearDown` has taken the links and
 marked the node stopped, which runs no user code (`taken`): the node takes

@@ -31,7 +31,6 @@ cafa9c9d8f9f0cff  link.go refused a late link (the same, with a blank line added
 c00cd9fc48dc102c  membership.go recordMember !ok || -> false ||: with no member kept, kept is the zero Member, so m.Incarnation >= kept.Incarnation holds anyway
 dea6f63812f04300  membership.go recordMember !ok || -> false ||: sameMember(zero Member, m) is false for any listable m, whose Name is not empty
 387dfeddd7e867ec  membership.go sameMember a.Name == b.Name -> true: it is only called with the member kept under m.Name
-79ed0ab74a3cc5c6  watch.go placeWatch !p.exited -> true: a watch recorded on a process that exited is taken back by placeWatch's last check, and its maps are never read again
 
 # A statement or condition whose effect something else has already, or which
 # nothing reads.
@@ -40,14 +39,14 @@ a952ea675ce64872  dial.go failedDial return under a negative DialBackoff removed
 b817efe7ae38fbbc  hooks.go joinDone "return dones[0]" removed: the closure that runs them in reverse then calls just that one; only an allocation differs
 107ff0cbb370de62  node.go Start unwatch() dropped for a watch given up: when late, the AfterFunc ran unwatch already; when stopping, Stop cancels n.ctx, watching's parent, right after setting stopping
 60e20bbde7430e11  wire.go decodeBody empty-body error dropped: FindMessageByName("") fails anyway, and only the text, which is logged, differs
-d6c29ddbcf4ef5e4  node.go Stop's wait without len(n.announcing) > 0: an inbound link's announcement is counted in settling too, and an outbound one's runs in finishDial, which Stop waits for next (dialWG)
+e425358736be8518  node.go tearDown's quiet waiter without len(n.announcing) > 0: an inbound link's announcement is counted in settling too, and an outbound one's runs in finishDial, which Stop waits for too (dialed, n.dialWG); only failCalls may then run while that OnLinkUp does, which nothing orders, and the link is closed already (closeLinks)
+07cedc6241376a6c  node.go Stop's wait loop continue -> break for a nil channel: only watched is nil, and it is last in the list
+c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it is sent and then taken back (holds is false), and a Down for it finds no watch of p's (dropWatch) or no p
 
 27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it from n.in (takeLinks, supersede, Stop) closes it
 
 # Only timing tells it apart, judged by hand.
-902d01771e843b03  node.go Stop cut = n.closeLinks(ctx) || false: it drops a cut that the wait for the processes or the Membership recorded, but ctx is then done, so a later wait sets cut again; Stop returns a wrong nil only if every later wait finds its channel closed first, which select picks at random; not deterministic to observe
 7c29031366d040d7  link.go writeLoop wrote() dropped after a failed Send: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
-dac864f5eff49da3  node.go Stop cut = l.finish(ctx) || false: it drops a cut that a flush or an earlier wait recorded, but ctx is then done, so a later wait in Stop sets cut again unless every one finds its channel closed first, which select picks at random; not deterministic to observe
 a6cc92b1152d2cf9  mailbox.go busyTimes p.busy.Load() == m -> true: a retry for a read torn by a concurrent pause or wake; an untorn read is the same either way
 faf6b19d5b101ac6  mailbox.go busyTimes p.busySince.Load() == since -> true: as above, for the other half of the torn-read check
 80678d0ee3a27404  mailbox.go busyTimes break removed: the loop reads again at most twice more, the same times up to the clock's advance meanwhile

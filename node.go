@@ -378,14 +378,15 @@ func (n *Node) Start(ctx context.Context) error {
 // Stop asks every process to exit: its Context ends, and Receive returns
 // context.Canceled, which, returned by the process's function, makes its
 // exit reason ReasonShutdown. Stop waits for the processes until ctx is
-// done, and for the Membership's watch to end, which it does once its ctx
-// is, then closes every link. Watchers of this node's processes receive
+// done, then closes every link. Watchers of this node's processes receive
 // their Downs while the links are still up: every outbound link flushes, and
 // is waited on until its peer ends it, or ctx is done. Calls still waiting
 // then fail with ErrNodeStopped; no Hooks.OnLinkDown runs for the links Stop
 // closes. A dial in flight completes within Config.DialTimeout and its link
-// is discarded; Stop waits for it too, and for the end of a session already
-// under way, its hooks run, until ctx is done.
+// is discarded; Stop waits for it too, for the Membership's watch to end,
+// which it does once Stop has begun (its member hooks may run as the links
+// close), and for the end of a session already under way, its hooks run,
+// until ctx is done.
 //
 // If ctx cuts any of these waits short, Stop returns its error once ctx is
 // done and the node takes no new link. What it began goes on without it, on
@@ -424,7 +425,7 @@ func (n *Node) Stop(ctx context.Context) error {
 			cancel()
 			<-n.taken // closeLinks takes the links under mu, which no user code holds
 		}
-		go unlabelled(func() { n.tearDown(gaveUp, watched) })()
+		go unlabelled(func() { n.tearDown(gaveUp) })()
 	}
 	// Every Stop waits for the same work, so one its ctx cuts short leaves
 	// nothing behind it waiting.
@@ -450,7 +451,7 @@ func (n *Node) Stop(ctx context.Context) error {
 // tearDown is the work the first Stop begins, on a goroutine of its own,
 // since closing a link waits for a hook that holds it. gaveUp, done once
 // that Stop has given up, bounds each of its waits, never what it does.
-func (n *Node) tearDown(gaveUp context.Context, watched <-chan struct{}) {
+func (n *Node) tearDown(gaveUp context.Context) {
 	// wait waits for done, unless Stop has given up.
 	wait := func(done <-chan struct{}) {
 		select {
@@ -463,11 +464,6 @@ func (n *Node) tearDown(gaveUp context.Context, watched <-chan struct{}) {
 		close(n.gone)
 	})()
 	wait(n.gone)
-	// The Membership closes its channel once its ctx is done: no member
-	// hook runs once a Stop that returns nil has returned.
-	if watched != nil {
-		wait(watched)
-	}
 	shut := n.closeLinks(gaveUp)
 	// A link that came up before the node stopped may still be announced
 	// (OnLinkUp), and a session's end that began before may still be
