@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -200,17 +201,8 @@ func joinDone(dones []Done) Done {
 		return dones[0]
 	}
 	return func(err error) {
-		for i := len(dones) - 1; i >= 0; i-- {
-			dones[i](err)
+		for _, done := range slices.Backward(dones) {
+			done(err)
 		}
 	}
 }
-
-// NodeID names one incarnation of a node.
-type NodeID struct {
-	Name        string
-	Incarnation uint64
-}
-
-// String formats n as name#incarnation.
-func (n NodeID) String() string { return n.Name + "#" + itoa(n.Incarnation) }

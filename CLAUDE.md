@@ -37,7 +37,7 @@ limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `process.go` (`Process`, spawn options, `Spawn`, `spawn` with `newProc` and
 `admitChild`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
-(`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`,
+(`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`, `NodeID`,
 `Name`, `Ref`, `Down`, the error types), `doc.go` (the package doc),
 `queue.go` (`mailbox`, a process's queue, and `linkQueue`, an outbound
 link's), `admit.go` (`Policy`, `AdmitAll`),

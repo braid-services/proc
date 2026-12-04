@@ -47,13 +47,13 @@ func newMailbox() *mailbox {
 }
 
 func (q *mailbox) push(v item) bool {
-	ok, _ := q.pushBelow(v, 0)
+	ok, _ := q.offer(v, 0)
 	return ok
 }
 
-// pushBelow queues v as push does, unless limit is set and the mailbox
-// holds that many items already: then full is set.
-func (q *mailbox) pushBelow(v item, limit int64) (ok, full bool) {
+// offer queues v as push does, unless limit is set and the mailbox holds
+// that many items already: then full is set.
+func (q *mailbox) offer(v item, limit int64) (ok, full bool) {
 	q.mu.Lock()
 	switch {
 	case q.closed:

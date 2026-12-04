@@ -27,20 +27,10 @@ const (
 	OpExit                  // a request to exit
 )
 
+var opNames = [...]string{OpSend: "send", OpCall: "call", OpMonitor: "monitor", OpExit: "exit"}
+
 // String names o: "send", "call", "monitor" or "exit".
-func (o Op) String() string {
-	switch o {
-	case OpSend:
-		return "send"
-	case OpCall:
-		return "call"
-	case OpMonitor:
-		return "monitor"
-	case OpExit:
-		return "exit"
-	}
-	return "op(" + itoa(uint64(o)) + ")"
-}
+func (o Op) String() string { return enumName(opNames[:], int(o), "op") }
 
 // Policy says what a peer may ask of this node's processes: op of the process
 // registered under name, or, for one the peer addresses by PID, under the

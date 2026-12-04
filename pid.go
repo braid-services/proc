@@ -19,8 +19,19 @@ type PID struct {
 
 // String formats p as <node.incarnation.id>.
 func (p PID) String() string {
-	return "<" + p.Node + "." + strconv.FormatUint(p.Incarnation, 10) + "." + strconv.FormatUint(p.ID, 10) + ">"
+	return "<" + p.Node + "." + itoa(p.Incarnation) + "." + itoa(p.ID) + ">"
 }
+
+func itoa(v uint64) string { return strconv.FormatUint(v, 10) }
+
+// NodeID names one incarnation of a node.
+type NodeID struct {
+	Name        string
+	Incarnation uint64
+}
+
+// String formats n as name#incarnation.
+func (n NodeID) String() string { return n.Name + "#" + itoa(n.Incarnation) }
 
 // IsZero reports whether p is the zero PID.
 func (p PID) IsZero() bool { return p == PID{} }

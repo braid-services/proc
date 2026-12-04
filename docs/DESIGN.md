@@ -120,11 +120,11 @@ The package's files, each one concern:
 | `process.go` | `Process`, spawn options, `Spawn`, a process's run and its end |
 | `mailbox.go` | `Msg`, `Receive`, and the busy clock |
 | `addr.go` | `Addr[M]`, typed `Send` and `Call`, `Caller`, metadata |
-| `pid.go` | `PID`, `Name`, `Target`, `Ref`, `Down`, `Exited`, `Metadata`, reasons, the errors |
+| `pid.go` | `PID`, `NodeID`, `Name`, `Target`, `Ref`, `Down`, `Exited`, `Metadata`, reasons, the errors |
 | `queue.go` | a process's queue (`mailbox`) and an outbound link's (`linkQueue`) |
 | `admit.go` | `AdmitAll`, `Op`, `Policy` |
 | `names.go` | `Global` and `Names` |
-| `hooks.go` | `Hooks` and what they are given, `NopHooks`, `JoinHooks`, `NodeID` |
+| `hooks.go` | `Hooks` and what they are given, `NopHooks`, `JoinHooks` |
 | `info.go` | the snapshots and their types, the pprof label keys |
 
 `proctest` is part of the module on purpose: the best argument for network

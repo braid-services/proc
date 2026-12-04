@@ -107,7 +107,7 @@ func (p *proc) push(it item) { p.mbox.push(it) }
 // offer queues a message within the mailbox's limit: full is set when the
 // limit refused it, ok is unset when either the limit or the exit did.
 func (p *proc) offer(it item) (ok, full bool) {
-	return p.mbox.pushBelow(it, p.limit)
+	return p.mbox.offer(it, p.limit)
 }
 
 // outgoing is the metadata a send from this process carries: md over what

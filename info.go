@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-func itoa(v uint64) string { return strconv.FormatUint(v, 10) }
-
 // The pprof labels a process's goroutine carries, as do the goroutines it
 // starts, which inherit them: a profile splits by them.
 const (
