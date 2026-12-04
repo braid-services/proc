@@ -88,6 +88,13 @@ type member struct {
 	downs map[string][]chan struct{}
 }
 
+// running reports whether m, which may be nil, is a node that runs. Called
+// with Cluster.mu held.
+func (m *member) running() bool { return m != nil && !m.dead }
+
+// stopTimeout bounds each node's Stop when the cluster stops it.
+const stopTimeout = 2 * time.Second
+
 // linkDowns is the hook a Cluster joins to each node's own: it tells Kill
 // that the node's session with a peer ended.
 type linkDowns struct {
@@ -142,17 +149,14 @@ func NewWith(t testing.TB, opts []Option, names ...string) *Cluster {
 	// Before any start, so the nodes started before one that fails stop too.
 	t.Cleanup(func() {
 		c.mu.Lock()
-		members := make([]*member, 0, len(c.nodes))
-		for _, m := range c.nodes {
-			members = append(members, m)
-		}
+		members := slices.Collect(maps.Values(c.nodes))
 		conns := slices.Collect(maps.Values(c.conns))
 		c.mu.Unlock()
 		for _, cc := range conns {
 			_ = cc.Close()
 		}
 		for _, m := range members {
-			stopMember(m, 2*time.Second)
+			stopMember(m, stopTimeout)
 		}
 	})
 	for _, name := range names {
@@ -170,10 +174,14 @@ func (*Cluster) Resolver() proc.Resolver {
 
 // DialOptions reach the cluster's in-memory servers from outside any node:
 // not subject to Partition, and following a node across Restart.
-func (c *Cluster) DialOptions() []grpc.DialOption {
+func (c *Cluster) DialOptions() []grpc.DialOption { return c.dialOptions("", nil) }
+
+// dialOptions are the DialOptions of src, the node called from (or, with
+// from empty, a client outside the cluster): see dialer.
+func (c *Cluster) dialOptions(from string, src *member) []grpc.DialOption {
 	return []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(c.dialer("", nil)),
+		grpc.WithContextDialer(c.dialer(from, src)),
 	}
 }
 
@@ -202,7 +210,7 @@ func (c *Cluster) Node(name string) *proc.Node {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	m := c.nodes[name]
-	if m == nil || m.dead {
+	if !m.running() {
 		c.t.Fatalf("proctest: no running node %q", name)
 	}
 	return m.node
@@ -218,7 +226,7 @@ func (c *Cluster) Partition(a, b string) {
 	// Whether each runs is read under the lock that Stop and Kill write it
 	// under.
 	ma, mb := c.nodes[a], c.nodes[b]
-	upA, upB := ma != nil && !ma.dead, mb != nil && !mb.dead
+	upA, upB := ma.running(), mb.running()
 	c.mu.Unlock()
 	if upA {
 		ma.node.Disconnect(b)
@@ -246,7 +254,7 @@ func (c *Cluster) Kill(name string) {
 	c.t.Helper()
 	c.mu.Lock()
 	m := c.nodes[name]
-	if m == nil || m.dead {
+	if !m.running() {
 		c.mu.Unlock()
 		c.t.Fatalf("proctest: no running node %q", name)
 	}
@@ -254,7 +262,7 @@ func (c *Cluster) Kill(name string) {
 	conns := slices.Collect(maps.Keys(m.conns))
 	var peers []*member
 	for _, other := range c.nodes {
-		if !other.dead {
+		if other.running() {
 			peers = append(peers, other)
 		}
 	}
@@ -320,13 +328,13 @@ func (c *Cluster) Stop(name string) {
 	c.t.Helper()
 	c.mu.Lock()
 	m := c.nodes[name]
-	if m == nil || m.dead {
+	if !m.running() {
 		c.mu.Unlock()
 		c.t.Fatalf("proctest: no running node %q", name)
 	}
 	m.dead = true
 	c.mu.Unlock()
-	stopMember(m, 2*time.Second)
+	stopMember(m, stopTimeout)
 }
 
 // Restart starts a stopped or killed node again, with a new incarnation,
@@ -335,7 +343,7 @@ func (c *Cluster) Restart(name string) *proc.Node {
 	c.t.Helper()
 	c.mu.Lock()
 	m := c.nodes[name]
-	if m != nil && !m.dead {
+	if m.running() {
 		c.mu.Unlock()
 		c.t.Fatalf("proctest: node %q is running", name)
 	}
@@ -357,12 +365,7 @@ func (c *Cluster) start(name string) *proc.Node {
 		Name:        name,
 		Incarnation: c.incs.Add(1),
 		Resolver:    c.Resolver(),
-		DialOptions: func(string) []grpc.DialOption {
-			return []grpc.DialOption{
-				grpc.WithTransportCredentials(insecure.NewCredentials()),
-				grpc.WithContextDialer(c.dialer(name, m)),
-			}
-		},
+		DialOptions: func(string) []grpc.DialOption { return c.dialOptions(name, m) },
 		Logger:      c.logger,
 		Hooks:       c.hooks,
 		DialTimeout: 2 * time.Second,
@@ -385,14 +388,14 @@ func (c *Cluster) start(name string) *proc.Node {
 	go func() { _ = srv.Serve(ln) }()
 	m.node = node
 	if err := node.Start(context.Background()); err != nil {
-		stopMember(m, 2*time.Second) // it is in no list Cleanup stops
+		stopMember(m, stopTimeout) // it is in no list Cleanup stops
 		c.t.Fatal(err)
 	}
 	c.mu.Lock()
-	if cur := c.nodes[name]; cur != nil && !cur.dead {
+	if c.nodes[name].running() {
 		// A Restart that ran alongside this one got there first.
 		c.mu.Unlock()
-		stopMember(m, 2*time.Second)
+		stopMember(m, stopTimeout)
 		c.t.Fatalf("proctest: node %q is running", name)
 	}
 	c.nodes[name] = m
@@ -416,7 +419,7 @@ func (c *Cluster) dialer(from string, src *member) func(context.Context, string)
 		cut := c.cut[[2]string{from, to}]
 		m := c.nodes[to]
 		killed := src != nil && src.killed
-		down := m == nil || m.dead
+		down := !m.running()
 		c.mu.Unlock()
 		switch {
 		case killed:
