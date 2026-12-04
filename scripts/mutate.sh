@@ -22,6 +22,12 @@
 # The tests run without -race, which would cost more than it finds: a mutant
 # whose only effect is a data race lives, and is judged by hand.
 #
+# Builds go to caches under OUT, never to the user's GOCACHE (or
+# GOCACHEPROG). The unmutated run fills a seed cache; each worker starts from
+# a copy of it and drops what a mutant added once it is tested. A run holds
+# the seed, a copy per worker and one mutant's builds per worker, and
+# deletes them all when it ends.
+#
 # ALLOW lines are "key  why it is equivalent". A key hashes the file's name,
 # the lines the mutant changes with two lines around them, and what replaces
 # them, with no line numbers, so it outlives edits elsewhere in the file; a
@@ -52,7 +58,7 @@ trap 'exit 2' ERR
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # Each worker runs as its own process group, which a stop ends with its tests.
-trap 'for p in $(jobs -p); do kill -- "-$p" 2>/dev/null || true; done' EXIT
+trap 'for p in $(jobs -p); do kill -- "-$p" 2>/dev/null || true; done; [ -z "${work:-}" ] || rm -rf "$work"/cache*' EXIT
 export GOWORK=off
 
 [ $# -ge 2 ] || die "usage: mutate.sh SRC OUT [file.go ...]"
@@ -103,6 +109,8 @@ snap=$work/src
 # A snapshot of SRC, which everything after reads. Its unmutated tests must
 # pass, or every mutant would count as killed.
 cp -R "$SRC" "$snap"
+export GOCACHE=$work/cache
+unset GOCACHEPROG
 (cd "$snap" && go test -count=1 -timeout "${TIMEOUT:-10m}" . >"$work/base.log" 2>&1) ||
 	{ cat "$work/base.log" >&3; die "the tests fail unmutated, or run past TIMEOUT"; }
 # go test's "ok <package> 3.96s" is how long the test binary ran, which is
@@ -122,6 +130,7 @@ fi
 gen=("$work"/go-mutesting-*)
 [ ${#gen[@]} -eq 1 ] || die "expected one go-mutesting-* folder in $work, found ${#gen[@]}"
 mv "${gen[0]}" "$OUT/mutants"
+(cd "$GOCACHE" && find . -type f | sort) >"$work/seed"
 
 # hashof FILE MUTANT: a hash of the file's name, the lines of FILE the mutant
 # changes with two lines around them, and the lines that replace them. The
@@ -171,6 +180,8 @@ echo "$total of $all mutants of ${#files[@]} files (shard $SHARD), $WORKERS work
 run() {
 	local tree=$work/tree$1 log=$work/w$1.log f m key line orig status
 	cp -R "$snap" "$tree"
+	cp -R "$work/cache" "$work/cache$1"
+	export GOCACHE=$work/cache$1
 	awk -v n="$WORKERS" -v w="$1" 'NR % n == w' "$OUT/jobs" | while read -r f m key line; do
 		orig=$snap/$f
 		cp "$OUT/mutants/$m" "$tree/$f"
@@ -185,6 +196,7 @@ run() {
 			status=killed
 		fi
 		cp "$orig" "$tree/$f"
+		(cd "$GOCACHE" && find . -type f | sort | comm -13 "$work/seed" - | xargs rm -f)
 		case $status in lived | allowed)
 			{ echo "# $f:$line $key $m"; diff -U1 "$orig" "$OUT/mutants/$m" | sed '1,2d' || true; } >"$OUT/diffs/$key.diff" ;;
 		esac

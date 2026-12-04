@@ -72,7 +72,8 @@ jobs:
           SHARD: ${{ matrix.shard }}/4
         run: scripts/mutate.sh . "$RUNNER_TEMP/mutation"
       # results, summary, diffs/<key>.diff, and the logs and per-worker
-      # results of a run cut short; not the mutants or the copies of the tree.
+      # results of a run cut short; not the mutants, the copies of the tree or
+      # the build caches.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -82,3 +83,4 @@ jobs:
             !${{ runner.temp }}/mutation/mutants/**
             !${{ runner.temp }}/mutation/work/src/**
             !${{ runner.temp }}/mutation/work/tree*/**
+            !${{ runner.temp }}/mutation/work/cache*/**
