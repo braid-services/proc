@@ -19,19 +19,23 @@ deleted; git keeps it.
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
   at 100% (2d); the invariant map is in place, every row guarded (2a).
   2b's allow-list is filled, and both passes are clean on the split
-  package, again after the cuts of D16 to D20 (2026-12-04):
-  `scripts/mutate.sh`, 1,094 mutants, 779 killed, 33 allowed in
-  `testdata/mutation/equivalent.txt`, 143 not viable, 139 timed out (each
-  a hang, such as a dropped `Unlock`); gremlins, 419 killed, 0 lived, 0 not
-  covered, 50 timed out, 11 skipped as marked `//nomutant`. The cuts left
-  two survivors, both entries whose context moved (an undecodable call's
-  log record, `sameMember`'s name check), which took their new keys; eight
-  entries left the list: seven for code that is gone (`Msg.Watch`,
-  `WatchedBy`, `noteWatched`, a call's watch in `dropWatch`, and the
-  `stamped` checks of the queue's put, take and swap), and drain's empty
-  return, which `TestLinkQueueDrains` now kills. The refresh before them,
-  after the review's fixes and the cuts of D14 and D15, had 1,200 mutants
-  and 41 entries, and gave six tests or cases; the first pass gave nine.
+  package, again after Stop's teardown, `placeWatch`'s `holds` and the
+  metadata clone (2026-12-04): `scripts/mutate.sh`, 1,098 mutants, 784
+  killed, 32 allowed in `testdata/mutation/equivalent.txt`, 145 not
+  viable, 137 timed out (each a hang, such as a dropped `Unlock`);
+  gremlins, 419 killed, 0 lived, 0 not covered, 51 timed out, 11 skipped
+  as marked `//nomutant`. Those changes left five survivors: tearDown's
+  wait for `quiet`, which `TestStopLeavesATeardownsQueuedCallUnsent` now
+  kills; its wait for the Membership's watch, which went, since every
+  `Stop` waits for it; and three entries, each checked in the code (the
+  `quiet` waiter's `announcing`, `Stop`'s `continue` for the last channel,
+  `placeWatch`'s early return). `placeWatch`'s `!p.exited`, an entry
+  `holds` made false, is killed by
+  `TestALinkWhoseProcessExitedDuringTheDialPlacesNothing`; three more
+  entries left for code that is gone. The pass after the cuts of D16 to
+  D20 had 1,094 mutants and 33 entries, and gave one test; the refresh
+  before them, 1,200 mutants and 41 entries, and gave six tests or cases;
+  the first pass gave nine.
 - Phase 3, audit and shrink: done 2026-12-04. The removals decided 2026-12-03 are made, a commit
   each, `ce588b6` to `ddfc4c6`: the claims of global names, with S3's
   `n.releases` and its tests (the `Global` target stays, over a one-method
