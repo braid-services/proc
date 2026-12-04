@@ -3,6 +3,7 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -66,6 +67,9 @@ func TestANodeNameIsPrintableASCII(t *testing.T) {
 				t.Fatalf("NewNode took the name %.10q", name)
 			}
 		}
+		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: strings.Repeat("a", 16<<10), Resolver: proc.StaticResolver{}}); err != nil {
+			t.Fatalf("NewNode refused a name of 16 KiB: %v", err)
+		}
 		resolved := 0
 		n := lone(t, proc.Config{
 			Name: "a b~", // printable ASCII, space and all
@@ -84,6 +88,25 @@ func TestANodeNameIsPrintableASCII(t *testing.T) {
 		eventually(t, "b listed", func() bool { return len(n.Members()) > 0 })
 		if got := n.Members(); len(got) != 1 || got[0].Name != "b" {
 			t.Fatalf("members %+v", got)
+		}
+	})
+}
+
+// Peers lists a peer linked either way: one this node only sends to, and
+// one that only sends to it.
+func TestPeersEitherWay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		if err := a.SendTo(ctx(t), proc.Name{Node: "b", Name: "nobody"}, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got, want := a.Peers(), []string{"b"}; !slices.Equal(got, want) {
+			t.Fatalf("a's peers %v, want %v", got, want)
+		}
+		if got, want := b.Peers(), []string{"a"}; !slices.Equal(got, want) {
+			t.Fatalf("b's peers %v, want %v", got, want)
 		}
 	})
 }

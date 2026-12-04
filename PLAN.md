@@ -19,11 +19,18 @@ deleted; git keeps it.
   fixed: nothing lifts the incarnation fence (D12, D13); `proctest` is held
   at 100% (2d); the invariant map is in place, every row guarded (2a).
   2b's allow-list is filled, and both passes are clean on the split
-  package (2026-12-04): `scripts/mutate.sh`, 1,164 mutants, 824 killed,
-  39 allowed in `testdata/mutation/equivalent.txt`, 164 not viable, 137
-  timed out (each a hang, such as a dropped `Unlock`); gremlins, 429
-  killed, 0 lived, 0 not covered, 54 timed out, 12 skipped as marked
-  `//nomutant`. Nine survivors got tests: a failed spawn's ctx, a settled
+  package, again after the review's fixes and the cuts of D14 and D15
+  (2026-12-04): `scripts/mutate.sh`, 1,200 mutants, 855 killed, 41
+  allowed in `testdata/mutation/equivalent.txt`, 161 not viable, 143
+  timed out (each a hang, such as a dropped `Unlock`); gremlins, 450
+  killed, 0 lived, 0 not covered, 56 timed out, 12 skipped as marked
+  `//nomutant`. The refresh's survivors got six tests or cases (a node name of
+  16 KiB, a call that goes on after `Stop` failed the calls, a link to a
+  target that names no node, `Peers` of a one-way link, a link call
+  answered with no process beside a link to the zero PID, a Down for a
+  watch taken back) and four allow-list entries; one entry took its
+  mutant's new key, and two left the list, as tests now kill them. In the
+  first pass, nine survivors got tests: a failed spawn's ctx, a settled
   call's watch, a `Wait` answered and a monitor fired each leave nothing
   behind; `Start` ends a failed `Watch`'s ctx, does nothing a second time,
   drains a watch it gave up to its end and leaves `Stop` nothing to wait

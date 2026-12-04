@@ -130,6 +130,26 @@ func TestLinkToNothing(t *testing.T) {
 	})
 }
 
+// A link to a target that names no node ends the linker as one whose node
+// cannot be reached, with noconnection: an exit, never a Down.
+func TestLinkToNoNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a")
+		a := c.Node("a")
+		p, _, reason := observed(t, a)
+		p.Link(proc.Name{Name: "nobody"})
+		if got := reason(); got != proc.ReasonNoConnection {
+			t.Fatal(got)
+		}
+		trap, ch := watcher(t, a)
+		trap.SetTrapExit(true)
+		trap.Link(proc.Name{Name: "nobody"})
+		if m := recv(t, ch); m.Exited == nil || m.Exited.Reason != proc.ReasonNoConnection {
+			t.Fatalf("got %+v", m)
+		}
+	})
+}
+
 // A link by name follows the process that holds the name when it is linked.
 func TestLinkByName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

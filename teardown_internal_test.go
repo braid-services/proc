@@ -447,6 +447,37 @@ func TestRemoteCallOfAnExitedCallerIsNotSent(t *testing.T) {
 	})
 }
 
+// A call that took its link before Stop closed it, and goes on once Stop
+// has failed the calls waiting, ends: Stop leaves nothing locked behind.
+func TestACallRacingStopEnds(t *testing.T) {
+	a, _ := bufconnPair(t, nil, nil)
+	if _, err := echo.Call[*testpb.Ping](t.Context(), a, &testpb.Ping{}); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	called := make(chan callResult, 1)
+	go func() {
+		called <- a.callRemote(t.Context(), a.PID(), PID{Node: "b"}, "echo", &testpb.Ping{}, nil, 0, func() bool {
+			close(entered)
+			<-release
+			return true
+		})
+	}()
+	<-entered
+	if err := a.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case r := <-called:
+		if r.err == nil {
+			t.Fatal("the call was answered after Stop")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the call hangs")
+	}
+}
+
 // hold holds every goroutine that reaches it until open is closed; entered
 // is closed once the first is in.
 type hold struct {

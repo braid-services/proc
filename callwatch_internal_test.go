@@ -107,3 +107,39 @@ func TestAWatchSettledAfterItsCallerExitedLeavesItUnlocked(t *testing.T) {
 		caller.mu.Unlock()
 	})
 }
+
+// A link call answered with no process ends its caller with noproc, even
+// while a link of the caller to the zero PID, made on another goroutine, is
+// recorded and its Down not yet delivered: that link is not this one.
+func TestALinkCallToNoProcessIsNoOtherLink(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		n.procs[p.pid.ID] = p
+		p.trapExit.Store(true)
+		p.links = map[Ref]monitorTarget{{Node: "a", ID: 99}: {}}
+		ref := Ref{Node: "a", ID: n.nextRef.Add(1)}
+		if !p.awaitWatch(ref, "b", true) {
+			t.Fatal("not awaited")
+		}
+		p.settleWatch(ref, true) // answered, naming no process
+		if it, ok := p.mbox.tryPop(); !ok || it.exited == nil || it.exited.Reason != ReasonNoProc {
+			t.Fatalf("got %+v, want an Exited with noproc", it.exited)
+		}
+	})
+}
+
+// A Down for a watch p no longer holds ends nothing, from no node too: the
+// Down of a watch of a target that names no node, taken back on another
+// goroutine before it came.
+func TestADownForAWatchTakenBackEndsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		for _, node := range []string{"", "b"} {
+			if _, _, ok := p.dropWatch(Ref{Node: "a", ID: 1}, node, ReasonNoConnection); ok {
+				t.Fatalf("a Down from %q ended a watch p does not hold", node)
+			}
+		}
+	})
+}
