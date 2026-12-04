@@ -65,7 +65,8 @@ func (p *proc) Link(target Target) {
 // by a Name goes by that Name, not by the PID behind it. A global name is
 // not looked up again: the links placed by it go, whichever process it led
 // to, since the name may have moved on since. An Exited already in the
-// mailbox stays there.
+// mailbox stays there. Unlinking a process of a peer with no link to this
+// node waits for the dial, as Link does.
 func (p *proc) Unlink(target Target) {
 	var match func(monitorTarget) bool
 	if g, ok := target.(globalTarget); ok && g.globalName() != "" {
@@ -172,6 +173,8 @@ func (p *proc) holds(ref Ref) bool {
 }
 
 // Demonitor stops a monitor. A Down already in the mailbox stays there.
+// Demonitoring a process of a peer with no link to this node waits for the
+// dial, as Monitor does.
 func (p *proc) Demonitor(ref Ref) {
 	p.mu.Lock()
 	t, ok := p.monitors[ref]
@@ -360,7 +363,8 @@ func (n *Node) deliverDown(from, to PID, ref uint64, reason string) {
 // services under one supervisor needs to stop when it gives up, and, after
 // Exit, to know it is down. The target is a PID, a Name or a global name;
 // one that no process of this node holds, or that has exited, is ErrNoProc,
-// so after Exit it says the process is gone already. A process of a peer is
+// so after Exit it says the process is gone already. A PID or a Name with no
+// node is taken as this node's. A process of a peer is
 // an error: Wait is a watch placed without a process, which only a process
 // of this node can carry.
 func (n *Node) Wait(ctx context.Context, to Target) (string, error) {

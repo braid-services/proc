@@ -166,7 +166,7 @@ type Node struct {
 	waitersMu sync.Mutex
 	waiters   map[uint64]chan<- string
 
-	// mu guards the fields below, through announcing, but hellos, which is
+	// mu guards the fields below, through closing, but hellos, which is
 	// atomic. Locks are taken in one order: an inbound link's mu, held while
 	// it dispatches a frame and while it closes; mu, which Start takes while
 	// it holds starting; a process's mu, one at a time. pendingMu, waitersMu and

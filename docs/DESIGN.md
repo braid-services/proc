@@ -1185,9 +1185,13 @@ type Done func(err error)
 
 Every method runs synchronously on the goroutine doing the work, never
 holding the node's lock or a process's (I23). It must be cheap, since that
-work waits for it, and must not call back into the node: `OnDeadLetter` for
-a peer's message runs on the goroutine reading its link, holding that link's
-lock, which closing the link takes. `OnSend` and `OnReceive` return the
+work waits for it. It may inspect the node (`Info`, `Processes`, `Process`)
+but not otherwise call back into it. `OnDeadLetter` for a peer's message
+runs on the goroutine reading its link, holding that link's lock, which
+closing the link takes, so a `Disconnect` there waits for itself and leaves
+the peer's teardown unsettled. `OnLinkDown` runs before its teardown
+settles, which a dial to the peer waits for, so a send, call or watch to it
+from there that dials waits for itself too. `Stop` waits for every hook. `OnSend` and `OnReceive` return the
 metadata to use from then on and a `Done` that closes what they started: a
 send once handed to delivery, a call once it returns, the handling of a
 message at the process's next `Receive` or its exit. A process remembers the

@@ -38,8 +38,12 @@ type Done func(err error)
 // Hooks is the single tap for observability. Every method is called
 // synchronously on the goroutine doing the work, several at once, and never
 // with the node's or a process's lock held (I23), so implementations must be
-// cheap, safe for concurrent use, and must not call back into the node. Embed
-// NopHooks and override what you need; combine several with JoinHooks.
+// cheap and safe for concurrent use. They may inspect the node (Info,
+// Processes, Process), but not otherwise call back into it: a hook can run
+// while a peer's link is dispatched or torn down, and Stop, Disconnect, or a
+// send, call or watch that dials the peer would wait for that to end, and so
+// for the hook. Embed NopHooks and override what you need; combine several
+// with JoinHooks.
 //
 // OnSend and OnReceive return the metadata to use from then on, which is how
 // trace context is propagated: OnSend may add to what leaves, and what

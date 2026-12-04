@@ -39,7 +39,8 @@ const (
 	// Asks the target's node to send KIND_DOWN when the target exits.
 	Kind_KIND_MONITOR   Kind = 5
 	Kind_KIND_DEMONITOR Kind = 6
-	// Tells the target that the sender exited.
+	// Tells the target that the sender exited, or, with reason noproc, that
+	// it does not exist or the link's Policy refused the monitor.
 	Kind_KIND_DOWN Kind = 7
 	// Asks the target to terminate.
 	Kind_KIND_EXIT Kind = 8

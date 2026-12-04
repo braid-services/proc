@@ -82,7 +82,8 @@ enum Kind {
   // Asks the target's node to send KIND_DOWN when the target exits.
   KIND_MONITOR = 5;
   KIND_DEMONITOR = 6;
-  // Tells the target that the sender exited.
+  // Tells the target that the sender exited, or, with reason noproc, that
+  // it does not exist or the link's Policy refused the monitor.
   KIND_DOWN = 7;
   // Asks the target to terminate.
   KIND_EXIT = 8;

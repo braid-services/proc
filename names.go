@@ -6,7 +6,8 @@ package proc
 // nothing on the wire changes. A name no one holds, or a node without Names,
 // is a process that does not exist: a call fails with ErrNoProc, a monitor or
 // a link gets Down{noproc} with Name set to the global name, and a message is
-// a dead letter.
+// a dead letter. The empty Name is no name: Global{} addresses nothing, as
+// the zero PID does.
 //
 // A message goes to the holder Names.Lookup returns at the moment it is
 // sent: one sent just after the holder moved, before the node's Names knows

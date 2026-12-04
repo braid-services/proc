@@ -124,7 +124,8 @@ func (n *Node) admit(peer NodeID, session uint64) error {
 // (everything it sent has then been dispatched, in order), or when there is
 // no inbound link at all. An outbound failure alone just drops that link; the
 // next send dials again. A peer that ended the session itself, and dialed
-// again before this node saw its link from it end, says so in its Hello (see
+// again before this node saw its link from it end, says so in the handshake:
+// in its metadata if it dials, in its Hello if this node does (see
 // supersede).
 //
 // A link that ends within DialTimeout of coming up counts as a dial that

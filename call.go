@@ -224,7 +224,7 @@ func (n *Node) reply(to PID, ref uint64, a answerTo, body proto.Message, status 
 		if errors.Is(failed, ErrTooLarge) {
 			errText = ErrTooLarge.Error() // what the caller's errors.Is matches
 		}
-		env, _ = n.replyEnv(to, ref, nil, status, errText) // with no body it fits: its reason is cut to maxText
+		env, _ = n.replyEnv(to, ref, nil, status, errText) // with no body it fits: its reason is cut (see wireText)
 	}
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }

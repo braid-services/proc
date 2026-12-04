@@ -27,8 +27,8 @@ const protoVersion = 1
 const maxFrame = 1 << 20
 
 // frameOverhead is what a Frame adds around one envelope, its tag and
-// length, with room for the field set after the size is checked: a call's
-// timeout, once its link is known, or the process a reply names.
+// length, with room for the one field set after the size is checked: a
+// call's timeout, once its link is known.
 const frameOverhead = 32
 
 // maxSessions is the most ended sessions a handshake may count. No node

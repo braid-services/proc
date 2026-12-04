@@ -298,8 +298,8 @@ func (h *reentrantHooks) OnLinkDown(proc.NodeID, error) { h.enter("OnLinkDown") 
 func (h *reentrantHooks) OnMemberUp(proc.Member)        { h.enter("OnMemberUp") }
 func (h *reentrantHooks) OnMemberDown(proc.Member)      { h.enter("OnMemberDown") }
 
-// No hook runs under the node's lock or a process's: every one may call
-// back into the node, and into the processes it names. It runs outside a
+// No hook runs under the node's lock or a process's: every one may inspect
+// the node, and the processes it names. It runs outside a
 // synctest bubble, whose clock would not move while a hook waits on a lock.
 // Guards I23.
 func TestHooksRunWithNothingLocked(t *testing.T) {

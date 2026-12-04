@@ -97,14 +97,14 @@ func (n *Node) watchMembers(events <-chan MemberEvent) {
 // than the newest this node has seen (fenced, see stale), and one reported
 // down goes, if it is the incarnation kept or the event says whichever. A member
 // whose name or metadata cannot travel (a name as a node's, see Config.Name,
-// and the metadata valid UTF-8 and at most 16 KiB) is left out, so
+// and each key and value of the metadata valid UTF-8 and at most 16 KiB) is left out, so
 // that whatever lists Members can send them. It returns the member listed or unlisted, if the event changed
 // Members.
 func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 	m = ev.Member
 	listable := m.Name != "" && validNode(m.Name) && validMetadata(m.Metadata)
 	if ev.Up && !listable {
-		n.log.Warn("left a member out: its name cannot be a node's, or its metadata is not valid UTF-8 or is over 16 KiB", "peer", wireText(m.Name))
+		n.log.Warn("left a member out: its name cannot be a node's, or a key or value of its metadata is not valid UTF-8 or is over 16 KiB", "peer", wireText(m.Name))
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()

@@ -18,11 +18,12 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// maxText is how long a process name, or a reason sent to a peer, may be.
+// maxText is how long a process name may be, and the part of a reason sent
+// to a peer that is kept (see wireText).
 const maxText = 16 << 10
 
 // minMessageSize is the least Config.MaxMessageSize, which an envelope with
-// a name and a reason of maxText each fits well within.
+// a name of maxText and a reason of twice that fits well within.
 const minMessageSize = 64 << 10
 
 // unixNanos is a deadline in unix nanoseconds, held to what an int64 can
@@ -82,8 +83,9 @@ func wireName(name string) string {
 }
 
 // wireText is an exit reason or an error's text as a peer is sent it: valid
-// UTF-8, and at most about maxText bytes, so that no answer outgrows a frame
-// for it.
+// UTF-8, and at most twice maxText bytes (its first maxText, each run of
+// invalid bytes there made a three-byte U+FFFD), so that no answer outgrows
+// a frame for it.
 func wireText(s string) string {
 	if len(s) > maxText { //nomutant:conditionals-boundary s[:maxText] of a string maxText long is the string
 		s = s[:maxText]
