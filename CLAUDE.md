@@ -16,8 +16,8 @@ work, and keep it current: an open question that is settled moves into the
 decisions table, and a phase's step that changes is changed there first.
 
 The package: `node.go` (`Config`, `Node` and its lock order, `NewNode`,
-`Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `SendTo`,
-`CallTo` and `Exit`), `membership.go` (`Resolver`, `Membership` and their
+`Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's
+`Exit`), `membership.go` (`Resolver`, `Membership` and their
 static forms, `Members`, `recordMember`, `memberEvent`), `link.go`
 (`protoVersion` and the handshake's metadata keys, `outLink` and its writer,
 `inLink` and `serveLink`, which reads it), `dial.go` (`getOut`, `dialFor`, the
@@ -360,9 +360,9 @@ most easily broken:
 ## Tooling caveats
 
 - **Generic methods need Go 1.27** (`go.mod` says 1.27.1): `Addr.Call[R]`
-  and `Process.CallTo[R]` do not compile on 1.26. They also satisfy no
-  interface, which is why `Caller` has one unexported method and the address
-  calls.
+  and `Node.Spawn[M]` do not compile on 1.26. A generic method satisfies no
+  interface either, which is why `Caller` has one unexported method and the
+  address calls.
 - **golangci-lint v2** (CI pins v2.15.0) with `revive`'s `unused-receiver`
   and `unused-parameter` only, and `revive` excluded for `_test.go`, where
   hooks and process functions have fixed signatures. v2.15's `errcheck`

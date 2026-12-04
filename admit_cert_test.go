@@ -63,7 +63,7 @@ func TestADialMatchesTheServerExactly(t *testing.T) {
 		lns := map[string]*bufconn.Listener{"a.prod": bufconn.Listen(1 << 20), "b.prod": bufconn.Listen(1 << 20)}
 		a := mtlsNode(t, "a.prod", ca.issue("a.prod"), ca, lns)
 		mtlsNode(t, "b.prod", ca.issue("*.prod"), ca, lns)
-		err := a.SendTo(ctx(t), proc.Name{Node: "b.prod", Name: "x"}, &testpb.Ping{})
+		err := proc.AddrOf[*testpb.Ping](proc.Name{Node: "b.prod", Name: "x"}).Send(ctx(t), a, &testpb.Ping{})
 		if le, ok := errors.AsType[*proc.LinkError](err); !ok || status.Code(le.Err) != codes.Unavailable ||
 			!strings.Contains(err.Error(), "the certificate does not name node") {
 			t.Fatalf("a to b: %v", err)

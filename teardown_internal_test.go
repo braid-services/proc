@@ -177,7 +177,7 @@ func TestACallJoiningAStaleDialIsDialedAgain(t *testing.T) {
 			}
 		})
 		// A session in which only b sent: a has only b's link.
-		if err := b.SendTo(t.Context(), Named[*testpb.Ping]("a", "nobody"), &testpb.Ping{}); err != nil {
+		if err := Named[*testpb.Ping]("a", "nobody").Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -567,7 +567,7 @@ func TestStopWaitsForALostLinksDeadLetters(t *testing.T) {
 		n.mu.Lock()
 		n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
 		n.mu.Unlock()
-		if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); err != nil {
+		if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		go n.outLost(l, errors.New("reset")) // as its reader does
@@ -623,7 +623,7 @@ func TestStopWaitsForAWritersDeadLetters(t *testing.T) {
 				n.out["b"], n.in["b"] = l, &inLink{peer: peer, done: make(chan struct{})}
 				n.mu.Unlock()
 				l.start()
-				if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); err != nil {
+				if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); err != nil {
 					t.Fatal(err)
 				}
 				synctest.Wait() // the writer waits in Send

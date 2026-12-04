@@ -81,7 +81,7 @@ func TestANodeNameIsPrintableASCII(t *testing.T) {
 		if err := n.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if err := n.SendTo(t.Context(), proc.Named[*testpb.Ping]("café", "x"), &testpb.Ping{}); err == nil || resolved != 0 {
+		if err := proc.Named[*testpb.Ping]("café", "x").Send(t.Context(), n, &testpb.Ping{}); err == nil || resolved != 0 {
 			t.Fatalf("a send to café: %v, %d resolved", err, resolved)
 		}
 		eventually(t, "b listed", func() bool { return len(n.Members()) > 0 })
@@ -97,7 +97,7 @@ func TestInfoListsALinkEitherWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		if err := a.SendTo(ctx(t), proc.Name{Node: "b", Name: "nobody"}, &testpb.Ping{}); err != nil {
+		if err := proc.AddrOf[*testpb.Ping](proc.Name{Node: "b", Name: "nobody"}).Send(ctx(t), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -143,10 +143,10 @@ func TestNewNodeValidation(t *testing.T) {
 			t.Fatalf("defaults: %+v", n.Info())
 		}
 		// Unknown peer: the resolver refuses, the error is a connection error.
-		if err := n.SendTo(t.Context(), proc.Named[*testpb.Ping]("nowhere", "x"), &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if err := proc.Named[*testpb.Ping]("nowhere", "x").Send(t.Context(), n, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("got %v", err)
 		}
-		if err := n.SendTo(t.Context(), proc.PID{}, &testpb.Ping{}); err == nil {
+		if err := proc.AddrOf[*testpb.Ping](proc.PID{}).Send(t.Context(), n, &testpb.Ping{}); err == nil {
 			t.Fatal("empty node must be an error")
 		}
 		if err := n.Stop(context.Background()); err != nil {
@@ -158,7 +158,7 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := n.Spawn(echo); !errors.Is(err, proc.ErrNodeStopped) {
 			t.Fatalf("spawn after stop: %v", err)
 		}
-		if err := n.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); !errors.Is(err, proc.ErrNodeStopped) {
+		if err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}); !errors.Is(err, proc.ErrNodeStopped) {
 			t.Fatalf("send after stop: %v", err)
 		}
 	})
@@ -202,7 +202,7 @@ func dialStuck(t *testing.T, n *proc.Node, entered <-chan struct{}) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() { <-entered; cancel() }()
-	if err := n.SendTo(ctx, proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); !errors.Is(err, context.Canceled) {
+	if err := proc.Named[*testpb.Ping]("b", "x").Send(ctx, n, &testpb.Ping{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -494,7 +494,7 @@ func TestStopEndsADialWaitingOnATeardown(t *testing.T) {
 		h := &linkHooks{down: newGate(t)}
 		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
+		if err := proc.Named[*testpb.Ping]("a", "x").Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -502,7 +502,7 @@ func TestStopEndsADialWaitingOnATeardown(t *testing.T) {
 		<-h.down.entered
 		synctest.Wait()
 		sent := make(chan error, 1)
-		go func() { sent <- a.SendTo(t.Context(), toB, &testpb.Ping{}) }()
+		go func() { sent <- toB.Send(t.Context(), a, &testpb.Ping{}) }()
 		synctest.Wait()
 		stopped := make(chan error, 1)
 		go func() { stopped <- a.Stop(context.Background()) }()

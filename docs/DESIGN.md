@@ -107,7 +107,7 @@ The package's files, each one concern:
 
 | File | What it holds |
 |---|---|
-| `node.go` | `Config`, `Node` and its lock order, `NewNode`, `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `SendTo`, `CallTo` and `Exit` |
+| `node.go` | `Config`, `Node` and its lock order, `NewNode`, `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `Exit` |
 | `membership.go` | `Resolver`, `Membership` and their static forms, `Members`, and what a node does with the `Membership`'s events |
 | `link.go` | `protoVersion` and the handshake's metadata keys, the outbound link and its writer, the inbound link and `serveLink`, which reads it |
 | `dial.go` | `getOut`, the backoff, `finishDial`, `dial` and `handshake` |
@@ -209,13 +209,13 @@ Names interface{ Lookup(name string) (PID, bool) } // in Config
 
 and the message goes to the PID it finds, as if addressed by it. Nothing on
 the wire changes, and every API that takes a `Target` takes a `Global`:
-`SendTo`, `CallTo`, `Monitor`, `Link`, `Unlink`, `Exit`, `Wait`, and
-`AddrOf`, whose address sends and calls by the name. A name no one holds, or
-a node without `Names`, is a process that does not exist: a call fails with
-`ErrNoProc`, a monitor gets `Down{noproc}`, a link ends its linker with
-`noproc` (or gives it an `Exited`), and a message is a dead letter. `Lookup`
-must not block, since a process's `SendTo`, which resolves through it, takes
-no ctx.
+a process's `SendTo`, `Monitor`, `Link`, `Unlink` and `Exit`, the node's
+`Exit` and `Wait`, and `AddrOf`, whose address sends and calls by the
+name. A name no one holds, or a node without `Names`, is a process that
+does not exist: a call fails with `ErrNoProc`, a monitor gets
+`Down{noproc}`, a link ends its linker with `noproc` (or gives it an
+`Exited`), and a message is a dead letter. `Lookup` must not block, since a
+process's `SendTo`, which resolves through it, takes no ctx.
 
 What stays in the core is the target, because three things need `Addr`'s
 internals:
@@ -257,7 +257,6 @@ func (a Addr[M]) CallLink[R proto.Message](ctx context.Context, from Caller, req
 func (p *Process[M]) Receive() (Msg[M], error)
 func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error)
 func (p *Process[M]) SendTo(to Target, m proto.Message) error          // untyped; no ctx
-func (p *Process[M]) CallTo[R proto.Message](ctx context.Context, to Target, req proto.Message) (R, error)
 func (p *Process[M]) Monitor(to Target) Ref
 func (p *Process[M]) Demonitor(ref Ref)
 func (p *Process[M]) Link(to Target)           // one way: to's exit ends p
@@ -286,13 +285,15 @@ func (m Msg[M]) Watch(pid PID) error                         // a CallMonitor's 
 process), a marker interface of the application's that several generated
 types implement, or `proto.Message`, the untyped process.
 
-**The address sends, and takes the sender.** A typed send or call goes
-through the address, whose `M` fixes the type; the node and the process
-have only the untyped `SendTo` and `CallTo`, so there is one way to write
-each send. `Addr.Send` and `Addr.Call` take the sender as a `Caller`, the
-`*Node` or a `*Process`: an interface cannot declare a generic method, so
-the address calls, and `Caller` has one unexported method, so only this
-package implements it. Who sends matters: a process's send carries the
+**The address sends, and takes the sender.** Every send and call goes
+through an address, whose `M` fixes the type, so there is one way to write
+each: an untyped target, a `Msg`'s `From` say, is typed first,
+`AddrOf[proto.Message](to).Send(ctx, n, m)`. The one exception is a
+process's `SendTo`, which takes no ctx: a handler's reply to `m.From`,
+which waits for a dial as long as `DialTimeout` allows. `Addr.Send` and
+`Addr.Call` take the sender as a `Caller`, the `*Node` or a `*Process`: an
+interface cannot declare a generic method, so the address calls, and
+`Caller` has one unexported method, so only this package implements it. Who sends matters: a process's send carries the
 metadata of the message it is handling, and its call shows it waiting on a
 reply. A contract package writes its protocol as methods on an address type
 of its own, so each operation's reply type is named once:

@@ -292,7 +292,7 @@ func (s *scenario) do(p *proc.Process[proto.Message], pr *probe, c *testpb.Comma
 		_ = p.SendTo(target.pid, &testpb.Ping{N: c.GetN()})
 	case testpb.Command_OP_CALL:
 		ctx, cancel := context.WithTimeout(p.Context(), 5*time.Second)
-		r, err := p.CallTo[*testpb.Pong](ctx, target.pid, &testpb.Ping{N: c.GetN()})
+		r, err := proc.AddrOf[*testpb.Ping](target.pid).Call[*testpb.Pong](ctx, p, &testpb.Ping{N: c.GetN()})
 		cancel()
 		pr.record(event{kind: "called", n: c.GetN(), reply: r.GetN(), err: err, target: target.i})
 	case testpb.Command_OP_MONITOR:
@@ -339,7 +339,7 @@ func (s *scenario) command(op, from, to int) {
 	if s.killed[pf.node] {
 		return
 	}
-	_ = s.c.Node(pf.node).SendTo(context.Background(), pf.pid, c)
+	_ = proc.AddrOf[*testpb.Command](pf.pid).Send(context.Background(), s.c.Node(pf.node), c)
 	s.ops = append(s.ops, fmt.Sprintf("p%d: %v p%d n=%d %s", pf.i, c.GetOp(), pt.i, c.GetN(), c.GetReason()))
 }
 
@@ -354,12 +354,12 @@ func (s *scenario) fromNode(op int, node string, to int) {
 	nd := s.c.Node(node)
 	ping := &testpb.Ping{N: s.next(nd.PID().String(), pt.i)}
 	if op == opNodeSend {
-		_ = nd.SendTo(context.Background(), pt.pid, ping)
+		_ = proc.AddrOf[*testpb.Ping](pt.pid).Send(context.Background(), nd, ping)
 		s.ops = append(s.ops, fmt.Sprintf("%s sends p%d n=%d", node, pt.i, ping.N))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	r, err := nd.CallTo[*testpb.Pong](ctx, pt.pid, ping)
+	r, err := proc.AddrOf[*testpb.Ping](pt.pid).Call[*testpb.Pong](ctx, nd, ping)
 	cancel()
 	s.calls = append(s.calls, event{kind: "called", n: ping.N, reply: r.GetN(), err: err, target: pt.i})
 	s.ops = append(s.ops, fmt.Sprintf("%s calls p%d n=%d: %d %v", node, pt.i, ping.N, r.GetN(), err))

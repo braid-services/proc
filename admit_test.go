@@ -81,7 +81,7 @@ func TestAPolicyJudgesByName(t *testing.T) {
 		}
 		deadLetter(t, events, proc.ReasonNoProc)
 
-		if err := a.SendTo(ctx(t), proc.Name{Node: "b", Name: "secret"}, &testpb.Ping{N: 1}); err != nil {
+		if err := proc.AddrOf[*testpb.Ping](proc.Name{Node: "b", Name: "secret"}).Send(ctx(t), a, &testpb.Ping{N: 1}); err != nil {
 			t.Fatal(err)
 		}
 		deadLetter(t, events, proc.ReasonDenied)
@@ -150,14 +150,14 @@ func TestPolicySeesOps(t *testing.T) {
 			t.Fatal(err)
 		}
 		x := proc.Name{Node: "b", Name: "x"}
-		if err := a.SendTo(ctx(t), addr.PID(), &testpb.Ping{}); err != nil {
+		if err := proc.AddrOf[*testpb.Ping](addr.PID()).Send(ctx(t), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := within(t, seen, "send"); got != "send " {
 			t.Fatalf("got %q", got)
 		}
 		go func() {
-			_, _ = proc.AddrOf[proto.Message](x).Call[*testpb.Pong](context.Background(), a, &testpb.Ping{})
+			_, _ = proc.AddrOf[*testpb.Ping](x).Call[*testpb.Pong](context.Background(), a, &testpb.Ping{})
 		}()
 		if got := within(t, seen, "call"); got != "call x" {
 			t.Fatalf("got %q", got)
@@ -206,10 +206,10 @@ func TestDialOptionsByPeer(t *testing.T) {
 			}
 		})}, "a", "b", "c")
 		a := c.Node("a")
-		if err := a.SendTo(ctx(t), proc.Name{Node: "b", Name: "x"}, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "b's own dialer") {
+		if err := proc.AddrOf[*testpb.Ping](proc.Name{Node: "b", Name: "x"}).Send(ctx(t), a, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "b's own dialer") {
 			t.Fatalf("to b: %v", err)
 		}
-		if err := a.SendTo(ctx(t), proc.Name{Node: "c", Name: "x"}, &testpb.Ping{}); err != nil {
+		if err := proc.AddrOf[*testpb.Ping](proc.Name{Node: "c", Name: "x"}).Send(ctx(t), a, &testpb.Ping{}); err != nil {
 			t.Fatalf("to c: %v", err)
 		}
 		cc, err := a.Dial(ctx(t), "b")
@@ -235,7 +235,7 @@ func TestNoDialOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 		const want = "no transport security set" // gRPC's words
-		err = n.SendTo(t.Context(), proc.Name{Node: "b", Name: "x"}, &testpb.Ping{})
+		err = proc.AddrOf[*testpb.Ping](proc.Name{Node: "b", Name: "x"}).Send(t.Context(), n, &testpb.Ping{})
 		if le, ok := errors.AsType[*proc.LinkError](err); !ok || !le.Unsent || !strings.Contains(err.Error(), want) {
 			t.Fatalf("nil %v: to b: %v", opts == nil, err)
 		}

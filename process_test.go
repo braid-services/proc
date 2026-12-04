@@ -96,7 +96,7 @@ func TestRegistry(t *testing.T) {
 		}
 		w, ch := watcher(t, a)
 		w.Monitor(e)
-		_ = a.SendTo(t.Context(), proc.Name{Node: "a", Name: "svc"}, &testpb.Ping{N: 0})
+		_ = proc.AddrOf[*testpb.Ping](proc.Name{Node: "a", Name: "svc"}).Send(t.Context(), a, &testpb.Ping{N: 0})
 		recv(t, ch)
 		if _, ok := a.Whereis("svc"); ok {
 			t.Fatal("name not released on exit")
@@ -154,9 +154,9 @@ func TestProcessSendReplyAndMonitorVariants(t *testing.T) {
 			if err := col.Send(p.Context(), p, &testpb.Ping{N: 1}); err != nil {
 				return err
 			}
-			// CallTo from a process, to an untyped target.
-			if r, err := p.CallTo[*testpb.Pong](t.Context(), proc.Name{Node: "b", Name: "echo"}, &testpb.Ping{N: 1}); err != nil || r.N != 2 {
-				t.Errorf("CallTo: %v %v", r, err)
+			// A call from a process, to a target typed by AddrOf.
+			if r, err := proc.AddrOf[*testpb.Ping](proc.Name{Node: "b", Name: "echo"}).Call[*testpb.Pong](t.Context(), p, &testpb.Ping{N: 1}); err != nil || r.N != 2 {
+				t.Errorf("Call: %v %v", r, err)
 			}
 			// Reply to something that is not a call.
 			if err := (proc.Msg[proto.Message]{}).Reply(nil, nil); !errors.Is(err, proc.ErrNotCall) {

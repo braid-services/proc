@@ -68,7 +68,7 @@ func TestAnEmptyDestinationIsNotDialed(t *testing.T) {
 			resolves.Add(1)
 			return "", errors.New("unreachable")
 		})})
-		if err := a.SendTo(t.Context(), proc.PID{}, &testpb.Ping{}); err == nil || errors.Is(err, proc.ErrNoConnection) {
+		if err := proc.AddrOf[*testpb.Ping](proc.PID{}).Send(t.Context(), a, &testpb.Ping{}); err == nil || errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("got %v", err)
 		}
 		synctest.Wait()
@@ -89,7 +89,7 @@ func TestDialTimeoutDefault(t *testing.T) {
 			waited = time.Since(start)
 			return "", ctx.Err()
 		})})
-		if err := n.SendTo(context.Background(), proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if err := proc.AddrOf[*testpb.Ping](proc.PID{Node: "b", Incarnation: 1, ID: 1}).Send(context.Background(), n, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("send: %v", err)
 		}
 		if waited != 5*time.Second {
@@ -105,7 +105,7 @@ func TestNoAddressWithinDialTimeout(t *testing.T) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		})})
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "no address within DialTimeout (1s)") {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "no address within DialTimeout (1s)") {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -124,7 +124,7 @@ func TestAHelloIsOfItsKind(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		frame := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_EXIT, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1}}}}
 		a := nodeAgainst(t, &fakePeer{hello: frame}, time.Second)
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "expected Hello") {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "expected Hello") {
 			t.Fatalf("got %v", err)
 		}
 	})

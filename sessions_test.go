@@ -25,14 +25,14 @@ func TestEachEndedSessionCountsOnce(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		for range 2 {
-			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
 			b.Disconnect("a")
 			synctest.Wait()
 		}
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -51,13 +51,13 @@ func TestTheNextSessionBeginsOnceTheLastOneEnded(t *testing.T) {
 		h := &linkHooks{down: newGate(t)}
 		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		b.Disconnect("a")
 		<-h.down.entered
 		synctest.Wait()
-		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
+		if err := proc.Named[*testpb.Ping]("a", "x").Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -81,7 +81,7 @@ func TestTwoChangesToAPeersLinksSettleOneByOne(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		toA := proc.Named[*testpb.Ping]("a", "x")
-		if err := b.SendTo(t.Context(), toA, &testpb.Ping{}); err != nil {
+		if err := toA.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		<-h.up.entered
@@ -90,7 +90,7 @@ func TestTwoChangesToAPeersLinksSettleOneByOne(t *testing.T) {
 		h.up.open()
 		<-h.down.entered
 		synctest.Wait()
-		if err := b.SendTo(t.Context(), toA, &testpb.Ping{}); err != nil {
+		if err := toA.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -156,7 +156,7 @@ func TestALateLinkEndsNoLaterSession(t *testing.T) {
 		next, _ := linkAs(t, cc, 2, 0)
 		next.end()
 		synctest.Wait()
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		release()
@@ -200,7 +200,7 @@ func TestALateLinkOfAReplacedIncarnationIsOld(t *testing.T) {
 		a, cc := wired(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 3, Version: 1}}), hold)
 		late, _ := linkAs(t, cc, 2, 0)
 		linkAs(t, cc, 2, 0)
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil { // a reaches b#3
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil { // a reaches b#3
 			t.Fatal(err)
 		}
 		release()
@@ -231,7 +231,7 @@ func TestASessionCountNoNodeReachesIsRefused(t *testing.T) {
 	t.Run("by a's dial", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: tooMany}}))
-			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "handshake") {
+			if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "handshake") {
 				t.Fatalf("a dial answered counting %d ended sessions: %v", uint64(tooMany), err)
 			}
 			if _, ok := outbound(a); ok {
@@ -262,7 +262,7 @@ func TestCountsTravelInDecimal(t *testing.T) {
 	t.Run("to a's dial", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: math.MaxUint64 / 2}}))
-			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 				t.Fatalf("a dial answered counting %d ended sessions: %v", uint64(math.MaxUint64/2), err)
 			}
 		})
@@ -273,13 +273,13 @@ func TestCountsTravelInDecimal(t *testing.T) {
 			cfg := toPeer(t, b)
 			cfg.DialBackoff = -1
 			a := lone(t, cfg)
-			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+			if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 				t.Fatal(err)
 			}
 			<-b.counts
 			close(b.drop) // the 13th session ends
 			synctest.Wait()
-			_ = a.SendTo(t.Context(), toB, &testpb.Ping{})
+			_ = toB.Send(t.Context(), a, &testpb.Ping{})
 			if count := <-b.counts; count != "13" {
 				t.Fatalf("a's dial counts %q ended sessions", count)
 			}
@@ -302,7 +302,7 @@ func TestASessionEndedCleanlyEndsWithNoError(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := &linkHooks{}
 				c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
-				if err := c.Node(tc.from).SendTo(t.Context(), proc.Named[*testpb.Ping](tc.to, "x"), &testpb.Ping{}); err != nil {
+				if err := proc.Named[*testpb.Ping](tc.to, "x").Send(t.Context(), c.Node(tc.from), &testpb.Ping{}); err != nil {
 					t.Fatal(err)
 				}
 				tc.end(c)
@@ -322,7 +322,7 @@ func TestACutLinkEndsTheSession(t *testing.T) {
 		h := &linkHooks{}
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(unreachable(nil)), hooksOn("a", h)}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		if _, err := b.CallTo[*testpb.Ping](t.Context(), proc.Named[*testpb.Ping]("a", "nobody"), &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if _, err := proc.Named[*testpb.Ping]("a", "nobody").Call[*testpb.Ping](t.Context(), b, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("call: %v", err)
 		}
 		synctest.Wait()

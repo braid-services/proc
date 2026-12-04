@@ -72,7 +72,7 @@ func TestRemoteByPIDAndName(t *testing.T) {
 		if err := e.Send(w.Context(), w, &testpb.Ping{N: 1}); err != nil {
 			t.Fatal(err)
 		}
-		r, err := a.CallTo[*testpb.Pong](ctx(t), proc.Named[*testpb.Ping]("b", "echo"), &testpb.Ping{N: 9})
+		r, err := proc.Named[*testpb.Ping]("b", "echo").Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 9})
 		if err != nil || r.N != 10 {
 			t.Fatalf("call by name: %v %v", r, err)
 		}
@@ -92,19 +92,19 @@ func TestRemoteByPIDAndName(t *testing.T) {
 			t.Fatalf("process call: %s", got)
 		}
 		// Errors from handlers cross the wire.
-		_, err = a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: -1})
+		_, err = e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: -1})
 		if re, ok := errors.AsType[*proc.RemoteError](err); !ok || re.Msg != "negative: -1" {
 			t.Fatalf("want remote error, got %v", err)
 		}
 		// A sentinel a handler answers with is that sentinel on the caller's side.
-		if _, err = a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: -2}); !errors.Is(err, errNegativeTwo) {
+		if _, err = e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: -2}); !errors.Is(err, errNegativeTwo) {
 			t.Fatalf("want the handler's sentinel, got %v", err)
 		}
 		// Unknown process, by PID and by name.
-		if _, err = a.CallTo[*testpb.Pong](ctx(t), proc.PID{Node: "b", Incarnation: e.PID().Incarnation, ID: 9999}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
+		if _, err = proc.AddrOf[*testpb.Ping](proc.PID{Node: "b", Incarnation: e.PID().Incarnation, ID: 9999}).Call[*testpb.Pong](ctx(t), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatalf("want ErrNoProc, got %v", err)
 		}
-		if _, err = a.CallTo[*testpb.Pong](ctx(t), proc.Named[*testpb.Ping]("b", "nope"), &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
+		if _, err = proc.Named[*testpb.Ping]("b", "nope").Call[*testpb.Pong](ctx(t), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatalf("want ErrNoProc by name, got %v", err)
 		}
 		if peers := peersOf(a); len(peers) != 1 || peers[0] != "b" {
@@ -250,14 +250,14 @@ func TestTypeMismatchIsDeadLetter(t *testing.T) {
 
 		// A remote sender addresses the process with the wrong type.
 		wrong := proc.Named[*testpb.Pong]("b", "echo")
-		if err := a.SendTo(t.Context(), wrong, &testpb.Pong{N: 1}); err != nil {
+		if err := wrong.Send(t.Context(), a, &testpb.Pong{N: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.CallTo[*testpb.Pong](ctx(t), wrong, &testpb.Pong{}); !errors.Is(err, proc.ErrType) {
+		if _, err := wrong.Call[*testpb.Pong](ctx(t), a, &testpb.Pong{}); !errors.Is(err, proc.ErrType) {
 			t.Fatalf("want ErrType, got %v", err)
 		}
 		// Locally too, through an untyped address.
-		if err := b.SendTo(t.Context(), e.PID(), &testpb.Pong{}); err != nil {
+		if err := proc.AddrOf[proto.Message](e.PID()).Send(t.Context(), b, &testpb.Pong{}); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "3 dead letters", func() bool { return h.deadLetters.Load() >= 3 })
@@ -271,7 +271,7 @@ func TestTypeMismatchIsDeadLetter(t *testing.T) {
 			t.Fatalf("node info dead letters = %d", b.Info().DeadLetters)
 		}
 		// The process is unharmed.
-		if r, err := a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: 1}); err != nil || r.N != 2 {
+		if r, err := e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); err != nil || r.N != 2 {
 			t.Fatalf("%v %v", r, err)
 		}
 	})
@@ -307,10 +307,10 @@ func TestEncodeErrors(t *testing.T) {
 		a, b := c.Node("a"), c.Node("b")
 		bad := &testpb.Reserve{Id: "\xff"}
 		col, _ := collector(t, b)
-		if err := a.SendTo(t.Context(), col, bad); err == nil || !strings.Contains(err.Error(), "encode") {
+		if err := col.Send(t.Context(), a, bad); err == nil || !strings.Contains(err.Error(), "encode") {
 			t.Fatalf("send: %v", err)
 		}
-		if _, err := a.CallTo[*testpb.Pong](ctx(t), col, bad); err == nil || !strings.Contains(err.Error(), "encode") {
+		if _, err := col.Call[*testpb.Pong](ctx(t), a, bad); err == nil || !strings.Contains(err.Error(), "encode") {
 			t.Fatalf("call: %v", err)
 		}
 		// A reply that cannot be encoded is reported to the replier.
@@ -323,7 +323,7 @@ func TestEncodeErrors(t *testing.T) {
 			replyErr <- m.Reply(bad, nil)
 			return nil
 		})
-		go func() { _, _ = a.CallTo[*testpb.Pong](ctx(t), svc, &testpb.Ping{}) }()
+		go func() { _, _ = svc.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{}) }()
 		if err := <-replyErr; err == nil || !strings.Contains(err.Error(), "encode") {
 			t.Fatalf("reply: %v", err)
 		}

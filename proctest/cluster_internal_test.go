@@ -87,7 +87,7 @@ func TestAMemberKeepsOnlyItsOpenConnections(t *testing.T) {
 		to := proc.Named[*testpb.Ping]("b", "x")
 		for range 4 {
 			c.Heal("a", "b")
-			_ = c.Node("a").SendTo(t.Context(), to, &testpb.Ping{}) // dials b
+			_ = to.Send(t.Context(), c.Node("a"), &testpb.Ping{}) // dials b
 			synctest.Wait()
 			c.Partition("a", "b")
 			synctest.Wait()

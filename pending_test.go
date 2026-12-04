@@ -153,7 +153,7 @@ func TestACallGivenUpLeavesRoomForItsAnswer(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		called := make(chan error, 1)
 		go func() {
-			_, err := n.CallTo[*testpb.Pong](ctx, PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{})
+			_, err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Call[*testpb.Pong](ctx, n, &testpb.Ping{})
 			called <- err
 		}()
 		synctest.Wait()

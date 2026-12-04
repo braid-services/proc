@@ -191,7 +191,7 @@ func TestLeftoverCallsFailFast(t *testing.T) {
 		block := make(chan struct{})
 		e, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error { <-block; return nil })
 		errc := make(chan error, 1)
-		go func() { _, err := a.CallTo[*testpb.Pong](t.Context(), e, &testpb.Ping{}); errc <- err }()
+		go func() { _, err := e.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{}); errc <- err }()
 		time.Sleep(50 * time.Millisecond)
 		close(block)
 		select {
@@ -214,7 +214,7 @@ func TestCallFailsWhenCalleeExitsMidCall(t *testing.T) {
 			_, err := p.Receive()
 			return err
 		})
-		if _, err := a.CallTo[*testpb.Pong](ctx(t), quitter, &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
+		if _, err := quitter.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatalf("got %v", err)
 		}
 	})

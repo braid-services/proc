@@ -779,10 +779,9 @@ func TestCallLinkReturnsTheReply(t *testing.T) {
 	})
 }
 
-// A call made with CallTo asks for no watch: Msg.Watch does nothing for it,
-// where for a CallMonitor's it refuses a process that does not exist with
-// ErrNoProc.
-func TestCallToAsksForNoWatch(t *testing.T) {
+// A plain Call asks for no watch: Msg.Watch does nothing for it, where for
+// a CallMonitor's it refuses a process that does not exist with ErrNoProc.
+func TestACallAsksForNoWatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := proctest.New(t, "a").Node("a")
 		h, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
@@ -798,8 +797,8 @@ func TestCallToAsksForNoWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		w, _ := watcher(t, a)
-		if _, err := w.CallTo[*testpb.Pong](t.Context(), h.PID(), &testpb.Ping{}); err != nil {
-			t.Fatalf("CallTo: %v", err)
+		if _, err := proc.AddrOf[*testpb.Ping](h.PID()).Call[*testpb.Pong](t.Context(), w, &testpb.Ping{}); err != nil {
+			t.Fatalf("Call: %v", err)
 		}
 		_, _, err = h.CallMonitor[*testpb.Pong](t.Context(), w, &testpb.Ping{})
 		if _, ok := errors.AsType[*proc.RemoteError](err); !ok || !errors.Is(err, proc.ErrNoProc) {
@@ -826,7 +825,7 @@ func TestACallFromTheNodeAsksForNoWatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := n.CallTo[*testpb.Pong](t.Context(), e, &testpb.Ping{}); err != nil {
+		if _, err := e.Call[*testpb.Pong](t.Context(), n, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

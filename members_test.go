@@ -222,7 +222,7 @@ func TestAMemberGoesDownThoughANewerOneLinked(t *testing.T) {
 		}
 		b := w.start("b", 2)
 		sink, got := collector(t, a)
-		if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)

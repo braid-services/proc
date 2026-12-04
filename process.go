@@ -361,12 +361,6 @@ func (p *proc) SendTo(to Target, msg proto.Message) error {
 	return p.n.send(context.Background(), p.pid, p, destOf(to), msg, p.outgoing(nil))
 }
 
-// CallTo calls an untyped target, such as a Msg's From, from the process, as
-// Addr.Call does a typed one, and types the reply as R.
-func (p *Process[M]) CallTo[R proto.Message](ctx context.Context, to Target, req proto.Message) (R, error) {
-	return typed[R](p.n.doCall(ctx, p.pid, p.proc, destOf(to), req, p.outgoing(MetadataFrom(ctx)), 0, nil))
-}
-
 // Exit asks another process, anywhere, to terminate with reason, as
 // Node.Exit does. A first exit to a node with no link yet waits for the dial
 // as SendTo does, and, as SendTo, it takes no ctx. It is not trapped: a

@@ -41,7 +41,7 @@ func TestInspectAndInfo(t *testing.T) {
 			return map[string]string{"handled": strconv.Itoa(s.handled)}
 		}))
 		for range 3 {
-			_ = a.SendTo(t.Context(), e, &testpb.Ping{N: 1})
+			_ = e.Send(t.Context(), a, &testpb.Ping{N: 1})
 		}
 		time.Sleep(20 * time.Millisecond)
 		got, err := a.Inspect(ctx(t), e.PID())
@@ -54,8 +54,8 @@ func TestInspectAndInfo(t *testing.T) {
 			t.Fatalf("info %+v", info)
 		}
 		// Busy process: inspect times out with a reason, and the mailbox shows the backlog.
-		_ = a.SendTo(t.Context(), e, &testpb.Ping{N: 7})
-		_ = a.SendTo(t.Context(), e, &testpb.Ping{N: 1})
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: 7})
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: 1})
 		time.Sleep(20 * time.Millisecond)
 		short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
@@ -97,9 +97,9 @@ func TestInspectWhileBacklogged(t *testing.T) {
 				}
 			}
 		}, proc.WithInspect(func() map[string]string { return map[string]string{"n": "x"} }))
-		_ = a.SendTo(t.Context(), e, &testpb.Ping{N: 7})
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: 7})
 		<-entered
-		_ = a.SendTo(t.Context(), e, &testpb.Ping{N: 1}) // queued behind the busy handler
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: 1}) // queued behind the busy handler
 		got := make(chan error, 1)
 		go func() { _, err := a.Inspect(ctx(t), e.PID()); got <- err }()
 		time.Sleep(20 * time.Millisecond)
@@ -461,7 +461,7 @@ func TestOrderingOfSnapshots(t *testing.T) {
 		}
 		for _, peer := range []string{"c", "b"} {
 			e, _ := c.Node(peer).Spawn(echo)
-			if _, err := a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: 1}); err != nil {
+			if _, err := e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -482,7 +482,7 @@ func TestOrderingOfSnapshots(t *testing.T) {
 		if info, _ := a.Process(e1.PID()); info.Watchers != 0 {
 			t.Fatalf("%+v", info)
 		}
-		_ = a.SendTo(t.Context(), e1, &testpb.Ping{N: 0})
+		_ = e1.Send(t.Context(), a, &testpb.Ping{N: 0})
 		select {
 		case m := <-ch:
 			t.Fatalf("unexpected %+v", m)

@@ -93,7 +93,7 @@ func TestMembershipDropsLinks(t *testing.T) {
 
 		// b leaves the cluster: its links go, and with them the monitor.
 		callErr := make(chan error, 1)
-		go func() { _, err := a.CallTo[*testpb.Pong](context.Background(), silent, &testpb.Ping{}); callErr <- err }()
+		go func() { _, err := silent.Call[*testpb.Pong](context.Background(), a, &testpb.Ping{}); callErr <- err }()
 		time.Sleep(20 * time.Millisecond)
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: inc}}
 		if d := recv(t, ch).Down; d == nil || d.Reason != proc.ReasonNoConnection {
@@ -117,7 +117,7 @@ func TestMembershipDropsLinks(t *testing.T) {
 		// A peer a only hears from (an inbound link, no outbound) leaves too.
 		cn := c.Node("c")
 		sink, got := collector(t, a)
-		_ = cn.SendTo(t.Context(), sink, &testpb.Ping{})
+		_ = sink.Send(t.Context(), cn, &testpb.Ping{})
 		recv(t, got)
 		// Incarnation 0: whichever it was.
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "c"}}
@@ -378,7 +378,7 @@ func TestMembershipEndsASessionOfOneLink(t *testing.T) {
 		waitWatchers(t, b, silent.PID(), 1)
 		// From c only: a message from c.
 		sink, got := collector(t, a)
-		if err := cn.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), cn, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
@@ -406,13 +406,13 @@ func TestANewIncarnationReportedUpCountsSessionsFromZero(t *testing.T) {
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
 		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Membership = m })
 		sink, got := collector(t, a)
-		if err := w.start("b", 1).SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), w.start("b", 1), &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "b", Incarnation: 2}}
 		waitNoPeer(t, a, "b")
-		if err := w.start("b", 2).SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), w.start("b", 2), &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)

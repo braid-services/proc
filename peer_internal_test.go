@@ -445,9 +445,9 @@ func TestDialSharingAndStopWhileDialing(t *testing.T) {
 		}
 		// Two concurrent sends share one dial.
 		errs := make(chan error, 2)
-		go func() { errs <- n.SendTo(t.Context(), Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }()
+		go func() { errs <- Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
 		<-entered
-		go func() { errs <- n.SendTo(t.Context(), Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }()
+		go func() { errs <- Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
 		time.Sleep(20 * time.Millisecond)
 		close(release)
 		for range 2 {
@@ -461,7 +461,7 @@ func TestDialSharingAndStopWhileDialing(t *testing.T) {
 		// Stop while a dial is in flight: the link is discarded.
 		n.Disconnect("b")
 		release = make(chan struct{})
-		go func() { errs <- n.SendTo(t.Context(), Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }()
+		go func() { errs <- Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
 		<-entered
 		// Stop waits for the dial; let it complete only once the node is stopped.
 		go func() {
@@ -495,7 +495,7 @@ func TestDialBadTarget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := n.SendTo(t.Context(), Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); !errors.Is(err, ErrNoConnection) {
+		if err := Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}); !errors.Is(err, ErrNoConnection) {
 			t.Fatalf("got %v", err)
 		}
 	})

@@ -158,7 +158,7 @@ func TestDoneReportsOutcomes(t *testing.T) {
 			t.Fatal("expected error")
 		}
 		// A send that cannot route ends with that error.
-		_ = a.SendTo(t.Context(), proc.Named[*testpb.Ping]("nowhere", "x"), &testpb.Ping{})
+		_ = proc.Named[*testpb.Ping]("nowhere", "x").Send(t.Context(), a, &testpb.Ping{})
 		// A process that exits abnormally ends its handling with the reason.
 		_ = e.Send(t.Context(), a, &testpb.Ping{N: -100})
 		w, ch := watcher(t, a)
@@ -350,7 +350,7 @@ func TestHooksHearWhatHappened(t *testing.T) {
 		if ev := nextEvent(t, events, "spawn"); ev.process.PID != e.PID() || ev.process.Label != "echo" {
 			t.Fatalf("%+v", ev)
 		}
-		_ = a.SendTo(t.Context(), e.PID(), &testpb.Pong{})
+		_ = proc.AddrOf[*testpb.Pong](e.PID()).Send(t.Context(), a, &testpb.Pong{})
 		if ev := nextEvent(t, events, "dead-letter"); ev.to != e.PID() || ev.from != a.PID() || ev.reason != proc.ReasonType {
 			t.Fatalf("%+v", ev)
 		} else if _, ok := ev.body.(*testpb.Pong); !ok {
@@ -486,8 +486,8 @@ func TestSendInfoSaysWhetherTheTargetIsRemote(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &sendHooks{}
 		n := lone(t, proc.Config{Hooks: h})
-		_ = n.SendTo(t.Context(), proc.PID{Node: "a", Incarnation: n.ID().Incarnation, ID: 99}, &testpb.Ping{})
-		_ = n.SendTo(t.Context(), proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{})
+		_ = proc.AddrOf[*testpb.Ping](proc.PID{Node: "a", Incarnation: n.ID().Incarnation, ID: 99}).Send(t.Context(), n, &testpb.Ping{})
+		_ = proc.AddrOf[*testpb.Ping](proc.PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{})
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if !slices.Equal(h.remote, []bool{false, true}) {

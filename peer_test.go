@@ -111,7 +111,7 @@ func TestHandshakeFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				n := nodeAgainst(t, tc.peer, 200*time.Millisecond)
-				err := n.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{})
+				err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{})
 				if !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("got %v", err)
 				}
@@ -129,7 +129,7 @@ func TestDisconnectDropsADialUnderWay(t *testing.T) {
 		hello := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1}}}}
 		n := nodeAgainst(t, &fakePeer{hello: hello, held: held}, time.Minute)
 		sent := make(chan error, 1)
-		go func() { sent <- n.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }()
+		go func() { sent <- proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
 		synctest.Wait() // the dial waits for b's Hello
 		if n.Disconnect("b") {
 			t.Fatal("Disconnect found a link to drop")
@@ -157,7 +157,7 @@ func sessionHello(session uint64) *procv1.Frame {
 func TestHelloCountsMoreEndedSessions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := nodeAgainst(t, &fakePeer{hello: sessionHello(5)}, time.Second)
-		if err := n.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); err != nil {
+		if err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		if links := n.Info().Links; len(links) != 1 || links[0].Sessions != 5 {
@@ -175,13 +175,13 @@ func TestHelloFromASessionThatEnded(t *testing.T) {
 		drop := make(chan struct{})
 		n := nodeAgainst(t, &fakePeer{hello: sessionHello(0), drop: drop}, time.Second)
 		to := proc.Named[*testpb.Ping]("b", "x")
-		if err := n.SendTo(t.Context(), to, &testpb.Ping{}); err != nil {
+		if err := to.Send(t.Context(), n, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		close(drop) // b ends the link, and the node its session with b
 		time.Sleep(time.Minute)
 		for range 2 {
-			err := n.SendTo(t.Context(), to, &testpb.Ping{})
+			err := to.Send(t.Context(), n, &testpb.Ping{})
 			if le, ok := errors.AsType[*proc.LinkError](err); !ok || !le.Unsent || backedOff(err) || !strings.Contains(err.Error(), "the session it was dialed in ended") {
 				t.Fatalf("got %v", err)
 			}
@@ -261,7 +261,7 @@ func TestDialTimeoutBoundsTheDial(t *testing.T) {
 			}
 
 			start := time.Now()
-			check("node", start, n.SendTo(t.Context(), to, &testpb.Ping{}))
+			check("node", start, to.Send(t.Context(), n, &testpb.Ping{}))
 
 			type result struct {
 				start time.Time
@@ -443,7 +443,7 @@ func TestAdmitRefuses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{})
+			err = proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{})
 			if name == "a" && (err == nil || !strings.Contains(err.Error(), "unknown peer a")) {
 				t.Fatalf("a: %v", err)
 			}
@@ -651,7 +651,7 @@ func TestLinkAfterTheNextOne(t *testing.T) {
 		to, got := collector(t, nodes["b"])
 		ping := func(n int64) {
 			t.Helper()
-			if err := a.SendTo(t.Context(), to, &testpb.Ping{N: n}); err != nil {
+			if err := to.Send(t.Context(), a, &testpb.Ping{N: n}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -703,20 +703,20 @@ func TestLinkAfterTheNextOneOfItsSession(t *testing.T) {
 		// b's link to a first, so that a keeps the session when its link to b
 		// breaks.
 		toA, _ := collector(t, a)
-		if err := b.SendTo(t.Context(), toA, &testpb.Ping{}); err != nil {
+		if err := toA.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		echo, asked := answering(t, b)
 		called := make(chan error, 1)
 		go func() {
-			_, err := a.CallTo[*testpb.Pong](t.Context(), echo, &testpb.Ping{N: 1})
+			_, err := echo.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{N: 1})
 			called <- err
 		}()
 		synctest.Wait() // the call is on the link b holds
 		(<-cuts)()
 		synctest.Wait()
 		toB, got := collector(t, b)
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{N: 2}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{N: 2}); err != nil {
 			t.Fatal(err)
 		}
 		<-got
@@ -776,11 +776,11 @@ func TestPartitionAndHeal(t *testing.T) {
 		if m := recv(t, ch); m.Down == nil || m.Down.Reason != proc.ReasonNoConnection {
 			t.Fatalf("got %+v", m.Down)
 		}
-		if _, err := a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: 1}); !errors.Is(err, proc.ErrNoConnection) {
+		if _, err := e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("partitioned call: %v", err)
 		}
 		c.Heal("a", "b")
-		if r, err := a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: 1}); err != nil || r.N != 2 {
+		if r, err := e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); err != nil || r.N != 2 {
 			t.Fatalf("after heal: %v %v", r, err)
 		}
 		// The process on b survived the partition; only the link was lost.
@@ -812,7 +812,7 @@ func TestKillAndRestart(t *testing.T) {
 		w.Monitor(silent)
 		callErr := make(chan error, 1)
 		go func() {
-			_, err := a.CallTo[*testpb.Pong](t.Context(), silent, &testpb.Ping{})
+			_, err := silent.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{})
 			callErr <- err
 		}()
 		time.Sleep(100 * time.Millisecond)
@@ -830,7 +830,7 @@ func TestKillAndRestart(t *testing.T) {
 		if m := recv(t, ch); m.Down == nil || m.Down.PID != silent.PID() || m.Down.Reason != proc.ReasonNoConnection {
 			t.Fatalf("got %+v", m.Down)
 		}
-		if err := a.SendTo(t.Context(), silent, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if err := silent.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("send to dead node: %v", err)
 		}
 
@@ -839,7 +839,7 @@ func TestKillAndRestart(t *testing.T) {
 			t.Fatal("incarnation did not change")
 		}
 		spawnEcho(t, b2, proc.WithName("echo"))
-		if r, err := a.CallTo[*testpb.Pong](ctx(t), proc.Named[*testpb.Ping]("b", "echo"), &testpb.Ping{N: 5}); err != nil || r.N != 6 {
+		if r, err := proc.Named[*testpb.Ping]("b", "echo").Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 5}); err != nil || r.N != 6 {
 			t.Fatalf("after restart: %v %v", r, err)
 		}
 		// The old PID names a process of the old incarnation: noproc, never a
@@ -859,7 +859,7 @@ func TestLinkStatsAfterKill(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		a := c.Node("a")
 		e, _ := c.Node("b").Spawn(echo)
-		if _, err := a.CallTo[*testpb.Pong](ctx(t), e, &testpb.Ping{N: 1}); err != nil {
+		if _, err := e.Call[*testpb.Pong](ctx(t), a, &testpb.Ping{N: 1}); err != nil {
 			t.Fatal(err)
 		}
 		if links := a.Info().Links; len(links) != 2 || links[0].State != proc.LinkUp || links[0].Messages == 0 {

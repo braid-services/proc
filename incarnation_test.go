@@ -139,7 +139,7 @@ func TestOldIncarnationIsRefused(t *testing.T) {
 		watch.Monitor(svc)
 		sink, got := collector(t, a)
 		// a and the current b are linked both ways.
-		if err := b.SendTo(t.Context(), sink, &testpb.Ping{N: 2}); err != nil {
+		if err := sink.Send(t.Context(), b, &testpb.Ping{N: 2}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
@@ -149,7 +149,7 @@ func TestOldIncarnationIsRefused(t *testing.T) {
 		sameLinks(t, a, ">b#2", "b#2")
 
 		events := r.listen()
-		err := old.SendTo(t.Context(), sink, &testpb.Ping{N: 1})
+		err := sink.Send(t.Context(), old, &testpb.Ping{N: 1})
 		if !isStale(err, "b#1", "b#2") {
 			t.Fatalf("the old b's send: %v", err)
 		}
@@ -181,12 +181,12 @@ func TestDialReachingAnOldIncarnationFails(t *testing.T) {
 		old := w.start("b", 1)
 		b := w.start("b", 2)
 		sink, got := collector(t, a)
-		if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
 		w.route(old)
-		err := a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{})
+		err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{})
 		if !isStale(err, "b#1", "b#2") {
 			t.Fatalf("got %v", err)
 		}
@@ -194,7 +194,7 @@ func TestDialReachingAnOldIncarnationFails(t *testing.T) {
 		// The refused dial made no link: the first one a makes is not a
 		// reconnect.
 		w.route(b)
-		if err := a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); err != nil {
+		if err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		for _, l := range a.Info().Links {
@@ -216,7 +216,7 @@ func TestFenceHoldsWhenTheNewestIsGone(t *testing.T) {
 		old := w.start("b", 1)
 		b := w.start("b", 2)
 		sink, got := collector(t, a)
-		if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
@@ -227,12 +227,12 @@ func TestFenceHoldsWhenTheNewestIsGone(t *testing.T) {
 		// The old b leaving lifts nothing.
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 1}}
 		flush(m)
-		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+		if err := sink.Send(t.Context(), old, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
 			t.Fatalf("got %v", err)
 		}
 		m.events <- proc.MemberEvent{Member: proc.Member{Name: "b", Incarnation: 2}}
 		flush(m)
-		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+		if err := sink.Send(t.Context(), old, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
 			t.Fatalf("after b#2 left: %v", err)
 		}
 		// Reported up again, b#1 is not listed: nothing could reach it.
@@ -254,14 +254,14 @@ func TestDisconnectKeepsTheFence(t *testing.T) {
 		old := w.start("b", 1)
 		b := w.start("b", 2)
 		sink, got := collector(t, a)
-		if err := b.SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
 		if !a.Disconnect("b") {
 			t.Fatal("no link with b#2 to drop")
 		}
-		if err := old.SendTo(t.Context(), sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+		if err := sink.Send(t.Context(), old, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -280,7 +280,7 @@ type oldB struct {
 // linksIn has n send to a, which it reaches over a link of its own.
 func (e oldB) linksIn(t *testing.T, n *proc.Node) {
 	t.Helper()
-	if err := n.SendTo(t.Context(), e.sink, &testpb.Ping{}); err != nil {
+	if err := proc.AddrOf[*testpb.Ping](e.sink).Send(t.Context(), n, &testpb.Ping{}); err != nil {
 		t.Fatal(err)
 	}
 	recv(t, e.got)
@@ -310,7 +310,7 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 		name:   "in only, then a dials the new one",
 		linked: func(e oldB, t *testing.T) { e.linksIn(t, e.old) },
 		meet: func(e oldB, t *testing.T, _ *proc.Node) {
-			if err := e.a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); err != nil {
+			if err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), e.a, &testpb.Ping{}); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -345,7 +345,7 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 				}
 				sameLinks(t, e.a, tc.want)
 				waitNoPeer(t, e.old, "a")
-				if err := e.old.SendTo(t.Context(), e.sink, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+				if err := proc.AddrOf[*testpb.Ping](e.sink).Send(t.Context(), e.old, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
 					t.Fatalf("the old b's send: %v", err)
 				}
 			})
@@ -357,7 +357,7 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 // the old b needs no link back.
 func (e oldB) linksOut(t *testing.T) {
 	t.Helper()
-	if err := e.a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); err != nil {
+	if err := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), e.a, &testpb.Ping{}); err != nil {
 		t.Fatal(err)
 	}
 }

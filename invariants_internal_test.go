@@ -156,7 +156,7 @@ func TestABackedOffSendFormatsNoErrorUnderALock(t *testing.T) {
 			// Armed only once the node is quiet: during the first, the
 			// sender may still hold n.mu as the dial formats the error.
 			cause.armed.Store(i == 1)
-			if err := n.SendTo(t.Context(), PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, cause) {
+			if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); !errors.Is(err, cause) {
 				t.Fatalf("got %v", err)
 			}
 			synctest.Wait()

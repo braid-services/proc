@@ -58,8 +58,8 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 }
 
 // route queues env on the link to node, dialing it if needed. ctx bounds the
-// wait for the dial. Sends through an address, the node's SendTo and Exit,
-// and calls pass their caller's ctx; everything else passes
+// wait for the dial. Sends and calls through an address, and the node's
+// Exit, pass their caller's ctx; everything else passes
 // context.Background(): replies, monitors, Downs, a process's SendTo and
 // Exit wait for the dial, which Config.DialTimeout bounds.
 // While dials to node are backed off, route fails at once.

@@ -57,7 +57,7 @@ func TestDialBackoff(t *testing.T) {
 		c := proctest.NewWith(t, withBackoff(time.Hour), "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		toB := proc.Named[*testpb.Ping]("b", "x")
-		send := func() error { return a.SendTo(t.Context(), toB, &testpb.Ping{}) }
+		send := func() error { return toB.Send(t.Context(), a, &testpb.Ping{}) }
 
 		c.Partition("a", "b")
 		if err := send(); !errors.Is(err, proc.ErrNoConnection) || backedOff(err) {
@@ -77,7 +77,7 @@ func TestDialBackoff(t *testing.T) {
 		if err := send(); !backedOff(err) {
 			t.Fatalf("got %v", err)
 		}
-		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
+		if err := proc.Named[*testpb.Ping]("a", "x").Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "b's link to a", func() bool { return slices.Contains(peersOf(a), "b") })
@@ -102,7 +102,7 @@ func TestDialBackoffEndsWhenMembershipSaysUp(t *testing.T) {
 			}
 		}), "a", "b")
 		a := c.Node("a")
-		send := func() error { return a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }
+		send := func() error { return proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{}) }
 
 		c.Partition("a", "b")
 		_ = send()
@@ -126,7 +126,7 @@ func TestDialBackoffEndsWhenMembershipSaysUpAsWhicheverIncarnation(t *testing.T)
 			}
 		}), "a", "b")
 		a := c.Node("a")
-		send := func() error { return a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }
+		send := func() error { return proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{}) }
 		c.Partition("a", "b")
 		_ = send()
 		// a hears of b's incarnation, which ends the wait; the next dial fails.
@@ -147,7 +147,7 @@ func TestDialBackoffRetriesAfterTheWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, withBackoff(3200*time.Millisecond), "a", "b") // the first wait is 100ms
 		a := c.Node("a")
-		send := func() error { return a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }
+		send := func() error { return proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{}) }
 
 		c.Partition("a", "b")
 		for i := range 3 {
@@ -213,7 +213,7 @@ func TestUnroutableReplyOrDownCutsThePeersLink(t *testing.T) {
 			t.Fatalf("call: %v", err)
 		}
 		// A reply a sends while dispatching b's frame: no such process.
-		if _, err := b.CallTo[*testpb.Ping](ctx, proc.Named[*testpb.Ping]("a", "nobody"), &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if _, err := proc.Named[*testpb.Ping]("a", "nobody").Call[*testpb.Ping](ctx, b, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("call to nobody: %v", err)
 		}
 		// A Down.
@@ -250,9 +250,9 @@ func TestDialBackoffWhileThePeerReachesUs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, withBackoff(time.Hour, unreachable(nil)), "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		send := func() error { return a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }
+		send := func() error { return proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{}) }
 
-		if err := b.SendTo(t.Context(), proc.Named[*testpb.Ping]("a", "x"), &testpb.Ping{}); err != nil {
+		if err := proc.Named[*testpb.Ping]("a", "x").Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "b's link to a", func() bool { return slices.Contains(peersOf(a), "b") })
@@ -293,7 +293,7 @@ func TestDialBackoffProbesAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = n.Stop(context.Background()) })
-		send := func() error { return n.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }
+		send := func() error { return proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }
 
 		_ = send()
 		time.Sleep(time.Until(downLink(t, n).RetryAt))
@@ -303,7 +303,7 @@ func TestDialBackoffProbesAlone(t *testing.T) {
 		// Bounded: a send that joined the dial would wait for release forever.
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
-		if err := n.SendTo(ctx, proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "the next dial is under way") {
+		if err := proc.Named[*testpb.Ping]("b", "x").Send(ctx, n, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "the next dial is under way") {
 			t.Fatalf("got %v", err)
 		}
 		close(release)
@@ -325,7 +325,7 @@ func TestDisconnectForgetsADialUnderWay(t *testing.T) {
 		}
 		c := proctest.NewWith(t, withBackoff(time.Hour, unreachable(gate)), "a", "b")
 		a := c.Node("a")
-		send := func() error { return a.SendTo(t.Context(), proc.Named[*testpb.Ping]("b", "x"), &testpb.Ping{}) }
+		send := func() error { return proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), a, &testpb.Ping{}) }
 
 		dialed := make(chan error, 1)
 		go func() { dialed <- send() }()
@@ -392,7 +392,7 @@ func TestDialBackoffDefault(t *testing.T) {
 		first := 5 * time.Second / 32
 		retry := func() time.Duration {
 			t.Helper()
-			if err := n.SendTo(t.Context(), proc.PID{Node: "b", Incarnation: 1, ID: 1}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+			if err := proc.AddrOf[*testpb.Ping](proc.PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 				t.Fatalf("send: %v", err)
 			}
 			links := n.Info().Links
@@ -423,7 +423,7 @@ func TestDialBackoffDoublesUpToItsLimit(t *testing.T) {
 		const limit = 40 * time.Nanosecond
 		a := lone(t, proc.Config{DialBackoff: limit, Resolver: unreachableB})
 		for _, wait := range []time.Duration{1, 2, 4, 8, 16, 32, 40, 40} {
-			if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || backedOff(err) {
+			if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || backedOff(err) {
 				t.Fatalf("the send after the wait must dial, and fail: %v", err)
 			}
 			retry := downLink(t, a).RetryAt
@@ -447,7 +447,7 @@ func TestDialBackoffJitter(t *testing.T) {
 		a := lone(t, proc.Config{DialBackoff: 32 * time.Second, Resolver: unreachableB}) // waits a second
 		var most time.Duration
 		for range 200 {
-			_ = a.SendTo(t.Context(), toB, &testpb.Ping{})
+			_ = toB.Send(t.Context(), a, &testpb.Ping{})
 			jitter := time.Second - time.Until(downLink(t, a).RetryAt)
 			if jitter < 0 || jitter >= time.Second/5 {
 				t.Fatalf("jittered by %v", jitter)
@@ -469,14 +469,14 @@ func TestALinkThatLastedDialTimeoutIsNotYoung(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.NewWith(t, withBackoff(time.Hour, func(_ string, cfg *proc.Config) { cfg.DialTimeout = time.Second }), "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		l, _ := outbound(a)
 		time.Sleep(time.Until(l.EstablishedAt.Add(time.Second)))
 		b.Disconnect("a")
 		synctest.Wait()
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatalf("after a link that lasted DialTimeout: %v", err)
 		}
 	})
@@ -488,12 +488,12 @@ func TestAYoungLinkDoublesTheWaitBeforeIt(t *testing.T) {
 		c := proctest.NewWith(t, withBackoff(32*time.Second), "a", "b") // the first wait is a second
 		a, b := c.Node("a"), c.Node("b")
 		c.Partition("a", "b")
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Until(downLink(t, a).RetryAt))
 		c.Heal("a", "b")
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		b.Disconnect("a")
@@ -517,12 +517,12 @@ func TestNoBackoffIsLoggedWithoutOne(t *testing.T) {
 			cfg.DialBackoff = -1
 		})}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		b.Disconnect("a")
 		synctest.Wait()
-		if err := a.SendTo(t.Context(), toB, &testpb.Ping{}); err != nil {
+		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range logs.messages() {
@@ -541,7 +541,7 @@ func TestAStoppedNodeListsNoLinks(t *testing.T) {
 			<-release
 			return "", errors.New("unreachable")
 		})})
-		go func() { _ = a.SendTo(t.Context(), toB, &testpb.Ping{}) }()
+		go func() { _ = toB.Send(t.Context(), a, &testpb.Ping{}) }()
 		synctest.Wait()
 		stopped := make(chan error, 1)
 		go func() { stopped <- a.Stop(context.Background()) }()
@@ -564,7 +564,7 @@ func TestAnOldIncarnationReportedUpLeavesTheBackoff(t *testing.T) {
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
 		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Membership, cfg.DialBackoff = m, time.Hour })
 		sink, got := collector(t, a)
-		if err := w.start("b", 2).SendTo(t.Context(), sink, &testpb.Ping{}); err != nil {
+		if err := sink.Send(t.Context(), w.start("b", 2), &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
 		recv(t, got)
@@ -572,7 +572,7 @@ func TestAnOldIncarnationReportedUpLeavesTheBackoff(t *testing.T) {
 		w.mu.Lock()
 		w.routes["b"] = "nowhere"
 		w.mu.Unlock()
-		if err := a.SendTo(t.Context(), proc.PID{Node: "b", Incarnation: 2, ID: 1}, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
+		if err := proc.AddrOf[*testpb.Ping](proc.PID{Node: "b", Incarnation: 2, ID: 1}).Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("send: %v", err)
 		}
 		backedOff := func() bool {

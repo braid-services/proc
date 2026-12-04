@@ -56,7 +56,7 @@ func TestGlobal(t *testing.T) {
 			t.Fatalf("call: %v %v", r, err)
 		}
 		dead := a.Info().DeadLetters
-		if err := a.SendTo(ctx(t), proc.Global{Name: "nobody"}, &testpb.Ping{}); err != nil {
+		if err := proc.AddrOf[*testpb.Ping](proc.Global{Name: "nobody"}).Send(ctx(t), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err) // no one holds it: a dead letter
 		}
 		if a.Info().DeadLetters != dead+1 {

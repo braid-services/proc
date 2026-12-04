@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -590,26 +589,13 @@ func (n *Node) lookup(pid PID, name string) *proc {
 
 // ---------- messaging from outside a process ----------
 
-// SendTo delivers m from the node to an untyped target: a PID, a Name, or an
-// Addr of another type, as Addr.Send does to a typed one. The target's type
-// is checked on delivery only.
-func (n *Node) SendTo(ctx context.Context, to Target, m proto.Message) error {
-	return n.send(ctx, n.PID(), nil, destOf(to), m, MetadataFrom(ctx))
-}
-
-// CallTo calls an untyped target from the node, as Addr.Call does a typed
-// one, and types the reply as R.
-func (n *Node) CallTo[R proto.Message](ctx context.Context, to Target, req proto.Message) (R, error) {
-	return typed[R](n.doCall(ctx, n.PID(), nil, destOf(to), req, MetadataFrom(ctx), 0, nil))
-}
-
 // Exit asks a process anywhere to terminate with reason: its Context ends,
 // with an *ExitError, which Receive returns, and when its function returns it
 // exits with reason, whatever the function returned. An exit is never
 // trapped (see Process.SetTrapExit). One to a process that does not exist, or
-// that a peer's Policy refuses, is dropped. As for SendTo, ctx bounds only
-// the wait for a connection to a peer this node has no link to yet, and an
-// error says the exit was not sent.
+// that a peer's Policy refuses, is dropped. As for Addr.Send, ctx bounds
+// only the wait for a connection to a peer this node has no link to yet,
+// and an error says the exit was not sent.
 func (n *Node) Exit(ctx context.Context, to Target, reason string) error {
 	return n.exit(ctx, n.PID(), to, reason)
 }
