@@ -13,7 +13,7 @@
 # A log record dropped: logs are not part of what the package promises.
 0a5df6393445bf8a  dispatch.go deadLetter: drops a log record only
 05f2b97576b58753  dispatch.go undecodable message: drops a log record only
-da9484971f05898d  dispatch.go undecodable call: drops a log record only
+4fd71434085350a1  dispatch.go undecodable call: drops a log record only
 5d2da1464284063c  dial.go dialed an old incarnation: drops a log record only
 1fbfd53e7a79cfc1  membership.go old incarnation reported up: drops a log record only
 04aa2f0123876ac6  session.go link ended young: drops a log record only
