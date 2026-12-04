@@ -52,8 +52,8 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 		if _, err := peer.Call[*ping](short, n, &ping{}); !errors.Is(err, context.DeadlineExceeded) { // ctx
 			t.Fatal(err)
 		}
-		if _, err := Named[*ping]("", "x").Call[*ping](t.Context(), n, &ping{}); err == nil { // route: no node
-			t.Fatal("routed to no node")
+		if _, err := Named[*ping]("", "x").Call[*ping](t.Context(), n, &ping{}); err == nil || err.Error() != "proc: {x@} names no node" { // route: no node
+			t.Fatalf("routed to no node: %v", err)
 		}
 		n.pendingMu.Lock()
 		defer n.pendingMu.Unlock()

@@ -329,3 +329,26 @@ func TestEncodeErrors(t *testing.T) {
 		}
 	})
 }
+
+// A send or an exit to a target that names no node fails, and says so, even
+// with a process of this node holding the name: only Wait takes such a target
+// as this node's.
+func TestATargetWithNoNodeFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		spawnEcho(t, a, proc.WithName("x"))
+		if err := proc.Named[*testpb.Ping]("", "x").Send(t.Context(), a, &testpb.Ping{}); err == nil || err.Error() != "proc: {x@} names no node" {
+			t.Fatalf("send: %v", err)
+		}
+		if err := a.Exit(t.Context(), proc.Name{Name: "x"}, "bye"); err == nil || err.Error() != "proc: {x@} names no node" {
+			t.Fatalf("exit by name: %v", err)
+		}
+		if err := a.Exit(t.Context(), proc.PID{ID: 1}, "bye"); err == nil || err.Error() != "proc: <.0.1> names no node" {
+			t.Fatalf("exit by PID: %v", err)
+		}
+		// Named as given, even a name that could not travel.
+		if err := proc.Named[*testpb.Ping]("", "\xff").Send(t.Context(), a, &testpb.Ping{}); err == nil || err.Error() != "proc: {\xff@} names no node" {
+			t.Fatalf("send to a name that cannot travel: %v", err)
+		}
+	})
+}

@@ -41,7 +41,10 @@ func PIDFromProto(p *procv1.PID) PID {
 
 func (p PID) target() (PID, string) { return p, "" }
 
-// Name addresses a process by the name it holds on a node (WithName).
+// Name addresses a process by the name it holds on a node (WithName). One
+// with no Node reaches nothing: a send, call or exit to it fails, and a
+// monitor or link of it fires at once, with noconnection. Node.Wait alone
+// takes an empty Node as this node.
 type Name struct {
 	Node string
 	Name string

@@ -58,8 +58,8 @@ type Hooks interface {
 	// OnExit runs on the exiting process's goroutine once its function has
 	// returned, before its watchers hear of it.
 	OnExit(info Info, reason string)
-	// OnSend runs on the sender's goroutine for each Send and Call, before
-	// the message goes.
+	// OnSend runs on the sender's goroutine for each Send and Call to an
+	// address that names a node, before the message goes.
 	OnSend(s SendInfo, md Metadata) (Metadata, Done)
 	// OnReceive runs on the process's goroutine as Receive takes an item:
 	// a message, a call, a Down or an Exited.

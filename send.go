@@ -3,6 +3,7 @@ package proc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -24,9 +25,21 @@ func (n *Node) hookSend(from PID, sender *proc, pid PID, name string, body proto
 	return n.hooks.OnSend(s, md)
 }
 
+// noNode is why a send, call or exit to pid, or to name, goes nowhere when
+// it names no node: only Wait takes such a target as this node's.
+func noNode(pid PID, name string) error {
+	if name != "" {
+		return fmt.Errorf("proc: %v names no node", Name{Name: name})
+	}
+	return fmt.Errorf("proc: %v names no node", pid)
+}
+
 func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body proto.Message, md Metadata) (err error) {
 	to = n.resolveDest(to)
 	pid, name := to.pid, to.name
+	if pid.Node == "" {
+		return noNode(pid, name)
+	}
 	md, done := n.hookSend(from, sender, pid, name, body, md, false)
 	if done != nil {
 		defer func() { done(err) }()
@@ -49,6 +62,9 @@ func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body p
 func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) error {
 	to, _ = n.resolveTarget(to)
 	pid, name := to.target()
+	if pid.Node == "" {
+		return noNode(pid, name)
+	}
 	if pid.Node == n.id.Name {
 		n.deliverExit(pid, name, reason)
 		return nil

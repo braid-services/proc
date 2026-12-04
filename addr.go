@@ -89,8 +89,8 @@ func (a Addr[M]) globalName() string    { return a.global }
 //     or still waits when Stop gives up on it;
 //   - ctx's error if ctx ends first, when req may have been handled; a ctx
 //     already done sends nothing;
-//   - an error of its own if req cannot be encoded, or the address's node
-//     name is not valid ([Config.Name]).
+//   - an error of its own if req cannot be encoded, or the address names no
+//     node, or one whose name is not valid ([Config.Name]).
 //
 // A contract package can write its protocol once, a method per operation on
 // its own address type, which names R so callers do not:
@@ -122,8 +122,8 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 // exist is a dead letter, not an error. An error says m was not sent:
 //   - [ErrTooLarge] if m, to a peer, encodes larger than
 //     [Config.MaxMessageSize];
-//   - an error of its own if m cannot be encoded, or the address's node name
-//     is not valid ([Config.Name]);
+//   - an error of its own if m cannot be encoded, or the address names no
+//     node, or one whose name is not valid ([Config.Name]);
 //   - a [*LinkError], Unsent set, if the peer cannot be reached or its link
 //     is full ([ErrLinkBusy]);
 //   - ctx's error, if ctx ends before the dial does;

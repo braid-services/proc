@@ -122,6 +122,9 @@ func (m Msg[M]) Reply(resp proto.Message, err error) error {
 func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata) (r callResult) {
 	to = n.resolveDest(to)
 	pid, name := to.pid, to.name
+	if pid.Node == "" {
+		return callResult{err: noNode(pid, name)}
+	}
 	md, done := n.hookSend(from, caller, pid, name, req, md, true)
 	if done != nil {
 		defer func() { done(r.err) }()
