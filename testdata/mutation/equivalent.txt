@@ -15,7 +15,8 @@
 ffb1ea3e7e3b0bcc  dispatch.go dispatchSend undecodable message: drops a log record only
 bf95ca9947668e23  dispatch.go dispatchCall undecodable call: drops a log record only
 fd4eab5802c33a03  dial.go finishDial dialed an old incarnation: drops a log record only
-1fbfd53e7a79cfc1  membership.go old incarnation reported up: drops a log record only
+45f6ff3d322895de  membership.go old incarnation reported up: drops a log record only
+98e68289f77d9004  membership.go memberEvent stale branch emptied: drops the log record, and a stale judgement takes no links, so the linksLost below does nothing
 04aa2f0123876ac6  session.go link ended young: drops a log record only
 fcf8adbd2d3bfb55  session.go outbound link lost: drops a log record only
 64c4f6ad4b99da7b  session.go node down: drops a log record only

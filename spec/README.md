@@ -50,7 +50,7 @@ alike, and a behaviour with the roles swapped is the mirror of one checked.
 | `InNotice(m)` | `inLost` (the reader's `Recv` failing): `takeLinks` |
 | `LinksLost(n)` | `linksLost`, and `outLost`'s down case after it: `peerDown` (`nodeDown`), then `settle` |
 | `Disconnect(n)` | `Node.Disconnect`: `takeLinks`, the dial marked `disconnected`, `newest` kept |
-| `MemberGone(n)` | `memberEvent` for the newest incarnation reported gone: `takeLinks`, `newest` kept, a dial left alone |
+| `MemberGone(n)` | `memberEvent`'s `judgeMember` for the newest incarnation reported gone: `takeLinks`, `newest` kept, a dial left alone |
 | `Restart(n)` | a node replaced by a new incarnation: fresh state, its streams closed at its ends |
 | `PlaceWatch`, `RecordWatch`, `SendDown`, `DeliverDown` | `placeWatch` and `monitor`; `dispatch` to `deliverMonitor`; `down` and `route`; `dispatch` to `deliverDown` |
 | `CallRemote`, `ReceiveCall`, `Reply`, `DeliverReply` | `callRemote`; `dispatch` to `deliver`; `reply` and `route`; `dispatch` to `deliverReply` |
@@ -71,7 +71,7 @@ would reach what a new link carried in meanwhile (`noSettling`).
   `Config.Admit` and `Policy`, `MaxQueued`, mailboxes, the protocol version.
 - Link events: `announcing`, `linkUp`, `linkDown`, and the count `serveLink`
   keeps in `settling` until a new link is announced.
-- Membership reporting a peer up: `memberEvent` meeting a newer incarnation
+- Membership reporting a peer up: `judgeMember` meeting a newer incarnation
   and resetting its count. Only "the newest is gone" is modelled.
 - `routeOrCut` cutting the link a request came by when its answer cannot be
   routed (I13), and the answers `dispatch` makes itself (no such process,

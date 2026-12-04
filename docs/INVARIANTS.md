@@ -175,7 +175,7 @@ way, so a count taken is counted on without wrapping (S5).
 
 - **Enforced by:** `epochs`, `supersede`, `helloSession` (the `Hello` counts
   `max(ours, theirs)`, ours 0 for a new incarnation), `overtook`
-  (`errSessionEnded`), `memberEvent`, `maxSessions` (`dialerOf`,
+  (`errSessionEnded`), `judgeMember`, `maxSessions` (`dialerOf`,
   `handshake`)
 - **Guards:** TestHelloCountsMoreEndedSessions,
   TestHelloFromASessionThatEnded, TestLinkFromAPeerThatEndedItsSession,
@@ -196,7 +196,7 @@ way, so a count taken is counted on without wrapping (S5).
   incarnation's sessions from 0, the check dropped:
   TestReplyToAnEarlierIncarnationIsDropped; the check negated (gremlins'
   survivor): nothing failed. TestBothEndsCountTheSameSessions was written,
-  and fails for both. `memberEvent` keeping the count for an incarnation
+  and fails for both. `judgeMember` keeping the count for an incarnation
   reported newer: nothing fails, see below. `supersede`'s `ended` ignoring a
   restart (go-mutesting's survivor): TestARestartEndsTheOldSessionAsOne,
   which checks the reason the old session ends with. `dialerOf` took the
@@ -212,7 +212,7 @@ newest it has seen, for as long as it runs: nothing lifts the fence, not
 incarnation's links replace the older one's.
 
 - **Enforced by:** `newest`, `stale`, `meet`, `supersede`, `helloSession`,
-  `admitIn`, `admitOut`, `memberEvent`, `recordMember`
+  `admitIn`, `admitOut`, `judgeMember`, `recordMember`
 - **Guards:** TestOldIncarnationIsRefused,
   TestDialReachingAnOldIncarnationFails,
   TestNewIncarnationDropsTheOldOnesLinks, TestDisconnectKeepsTheFence,
@@ -229,7 +229,7 @@ incarnation's links replace the older one's.
   TestAHeldLinkOfAReplacedIncarnationStaysFenced,
   TestFenceHoldsWhenTheNewestIsGone, TestDisconnectKeepsTheFence.
   `Disconnect` forgot `newest`: TestDisconnectKeepsTheFence,
-  TestAHeldLinkOfAReplacedIncarnationStaysFenced. `memberEvent` forgot it
+  TestAHeldLinkOfAReplacedIncarnationStaysFenced. `judgeMember` forgot it
   for a member gone: TestFenceHoldsWhenTheNewestIsGone,
   TestAHeldLinkOfAReplacedIncarnationStaysFenced. `meet` recorded no newer
   incarnation: most of the session tests.
@@ -720,7 +720,7 @@ metadata is its own, not a map the application may change once `Send` or
 
 - Breaks that change nothing a test can see, for 2b to mark equivalent or
   kill:
-  - `memberEvent` keeping `epochs` for an incarnation Membership reports
+  - `judgeMember` keeping `epochs` for an incarnation Membership reports
     newer: both ends count on from the old count rather than from 0, and
     still agree (TestBothEndsCountTheSameSessions passes).
   - A link's writer started without `unlabelled`: the dial's goroutine that

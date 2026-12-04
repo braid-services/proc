@@ -209,38 +209,42 @@ func (n *Node) Members() []Member {
 func (n *Node) memberEvent(ev MemberEvent) {
 	peer := NodeID{Name: ev.Member.Name, Incarnation: ev.Member.Incarnation}
 	n.mu.Lock()
-	var cause error
-	restarted := false
+	out, in, cause, stale := n.judgeMember(peer, ev.Up)
+	n.mu.Unlock()
+	if stale != nil {
+		n.log.Warn("ignored an old incarnation reported up", "peer", peer, "err", stale)
+		return
+	}
+	if out != nil || in != nil {
+		n.linksLost(out, in, cause)
+	}
+}
+
+// judgeMember is memberEvent's decision on peer, reported up or not: the
+// links it takes from peer, and why, or why peer is stale. The links judged
+// are the links taken, in one critical section, not ones that may have
+// replaced them since. Called with n.mu held.
+func (n *Node) judgeMember(peer NodeID, up bool) (out *outLink, in *inLink, cause, stale error) {
 	switch newest := n.known(peer.Name).newest; {
-	case !ev.Up:
+	case !up:
 		// The links with a peer are with its newest incarnation.
 		if peer.Incarnation == newest || peer.Incarnation == 0 {
 			cause = errors.New("left the cluster")
+			out, in = n.takeLinks(peer.Name)
 		}
 	case peer.Incarnation == 0: // up, as whichever incarnation it is
 		n.forget(peer.Name)
 	default:
-		var stale error
 		if cause, stale = n.meet(peer); stale != nil {
-			n.mu.Unlock()
-			n.log.Warn("ignored an old incarnation reported up", "peer", peer, "err", stale)
-			return
+			return nil, nil, nil, stale
 		}
 		n.forget(peer.Name) // it is back: dial it at once
-		restarted = cause != nil
+		// A restart: the new incarnation counts its sessions from 0, not
+		// from what takeLinks counted.
+		if cause != nil {
+			out, in = n.takeLinks(peer.Name)
+			n.record(peer.Name).epochs = 0
+		}
 	}
-	// The links judged are the links dropped: taken in the same critical
-	// section, not one that may have replaced them since.
-	var out *outLink
-	var in *inLink
-	if cause != nil {
-		out, in = n.takeLinks(peer.Name)
-	}
-	if restarted {
-		n.record(peer.Name).epochs = 0 // a new incarnation counts from 0
-	}
-	n.mu.Unlock()
-	if out != nil || in != nil {
-		n.linksLost(out, in, cause)
-	}
+	return out, in, cause, nil
 }

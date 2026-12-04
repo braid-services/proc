@@ -19,7 +19,8 @@ The package: `node.go` (`Config`, `Node` and its lock order, its `phase`
 and the `teardown` channels Stop waits on, `NewNode`,
 `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's
 `Exit`), `membership.go` (`Resolver`, `Membership` and their
-static forms, `Members`, `recordMember`, `memberEvent`), `link.go`
+static forms, `Members`, `recordMember`, `memberEvent` and its
+`judgeMember`), `link.go`
 (`protoVersion` and the handshake's metadata keys, `outLink` and its writer,
 `inLink` and `serveLink`, which reads it: `dialerOf`, `helloSession`,
 `installIn`, `putIn`, `readFrames`), `dial.go` (`getOut`, `dialFor`, the
