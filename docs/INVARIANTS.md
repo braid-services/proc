@@ -653,14 +653,19 @@ A call is answered once, with the answer to its own request or an error.
 
 A link fires at most once, and exactly once for a target that ended, does
 not exist, or cannot be reached: it ends the linker, or gives one that traps
-exits one `Exited`.
+exits one `Exited`. Once an `Unlink` has returned, the link it took back
+is gone from its target too, from whichever goroutine either was called.
 
 - **Enforced by:** `dropWatch`, `deliverDown`, `exitSignal`,
-  `nodeDown`/`proc.peerDown`
+  `nodeDown`/`proc.peerDown`; `placeWatch` takes a watch back from its
+  target again (`unmonitor`, over the link it went on) when its process no
+  longer holds it once it is placed (`holds`)
 - **Guards:** TestLinkEndsTheLinker, TestTrapExit, TestSpawnLinks,
   TestLinkAcrossNodes, TestGlobalWatchesNameTheGlobalOnNoConnection,
   FuzzScenario, TestALinkThatFiredCanBePlacedAgain,
-  TestAnAnswerCountsOnlyFromItsPeer
+  TestAnAnswerCountsOnlyFromItsPeer,
+  TestLinkAndUnlinkFromManyGoroutinesLeaveNoWatcher,
+  TestLinkAndUnlinkAcrossNodesFromManyGoroutinesLeaveNoWatcher
 - **FuzzScenario:** a link to a target that ended ends a process that does
   not trap exits, and gives one that does exactly one `Exited`
 - **Broken on purpose:** `deliverDown` neither ended a linker nor gave it an
@@ -671,6 +676,12 @@ exits one `Exited`.
   target again placed nothing: nothing failed;
   TestALinkThatFiredCanBePlacedAgain was written. `dropWatch` ended a link
   on a `Down` from any peer: TestAnAnswerCountsOnlyFromItsPeer.
+  `placeWatch` took a watch back again only when its process had exited,
+  as it did until 2026-12-04, so an `Unlink` from another goroutine that
+  came between the record and the target left a watcher there: nothing
+  failed; TestLinkAndUnlinkFromManyGoroutinesLeaveNoWatcher and
+  TestLinkAndUnlinkAcrossNodesFromManyGoroutinesLeaveNoWatcher were
+  written, and fail under `-race` or on more than one CPU.
 
 ## I32 Member hooks announce each change once
 

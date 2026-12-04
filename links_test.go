@@ -2,6 +2,7 @@ package proc_test
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -487,6 +488,59 @@ func TestUnlinkTakesOnlyItsTarget(t *testing.T) {
 		}
 		if m := recv(t, got); m.Exited == nil || m.Exited.PID != y.PID() {
 			t.Fatalf("%+v", m)
+		}
+	})
+}
+
+// Link and Unlink may be called from any goroutine: goroutines that link
+// and unlink one target leave it with no watcher once the last Unlink has
+// returned, though an Unlink may take back a link on its way to the target.
+// Guards I31.
+func TestLinkAndUnlinkFromManyGoroutinesLeaveNoWatcher(t *testing.T) {
+	n := lone(t, proc.Config{})
+	target := spawnEcho(t, n)
+	p, _ := watcher(t, n)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 10000 {
+				p.Link(target)
+				p.Unlink(target)
+			}
+		})
+	}
+	wg.Wait()
+	p.Unlink(target)
+	if info, _ := n.Process(p.PID()); info.Links != 0 {
+		t.Fatalf("%d links left", info.Links)
+	}
+	if info, _ := n.Process(target.PID()); info.Watchers != 0 {
+		t.Fatalf("the target has %d watchers once every link is gone", info.Watchers)
+	}
+}
+
+// So do goroutines that link and unlink a process of a peer, once the peer
+// has read everything sent to it.
+// Guards I31.
+func TestLinkAndUnlinkAcrossNodesFromManyGoroutinesLeaveNoWatcher(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		target := spawnEcho(t, c.Node("b"))
+		p, _ := watcher(t, c.Node("a"))
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				for range 1000 {
+					p.Link(target)
+					p.Unlink(target)
+				}
+			})
+		}
+		wg.Wait()
+		p.Unlink(target)
+		synctest.Wait()
+		if info, _ := c.Node("b").Process(target.PID()); info.Watchers != 0 {
+			t.Fatalf("the target has %d watchers once every link is gone", info.Watchers)
 		}
 	})
 }

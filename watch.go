@@ -122,14 +122,14 @@ func (p *proc) Monitor(target Target) Ref {
 }
 
 // placeWatch sends p's monitor of target, or its link, which is the same on
-// the wire, once record has recorded it; record runs with p.mu held while p
-// has not exited, and reports false to place nothing. A watch of a peer's
-// process is recorded only once the link it goes on is known: a session with
-// the peer that ends while it waits for a dial is not one it went on, so its
-// end does not fire it. One that cannot be sent is Down at once, with
-// noconnection. If p exited while it was on its way, p's exit may have taken
-// it back before it arrived, and it would stay on target: it is taken back
-// again, after it.
+// the wire, once record has recorded it under ref; record runs with p.mu
+// held while p has not exited, and reports false to place nothing. A watch
+// of a peer's process is recorded only once the link it goes on is known: a
+// session with the peer that ends while it waits for a dial is not one it
+// went on, so its end does not fire it. One that cannot be sent is Down at
+// once, with noconnection. If p no longer holds it once it is sent, taken
+// back by an Unlink or p's exit that may have come before it on target, it
+// is taken back again, after it.
 func (p *proc) placeWatch(target Target, ref Ref, record func() bool) {
 	n := p.n
 	pid, _ := target.target()
@@ -157,12 +157,18 @@ func (p *proc) placeWatch(target Target, ref Ref, record func() bool) {
 		n.deliverDown(pid, p.pid, ref.ID, ReasonNoConnection)
 		return
 	}
-	p.mu.Lock()
-	exited = p.exited
-	p.mu.Unlock()
-	if exited {
-		_ = n.demonitor(p.pid, target, ref.ID)
+	if !p.holds(ref) {
+		n.unmonitor(p.pid, target, ref.ID, l)
 	}
+}
+
+// holds reports whether p still holds the monitor or link ref.
+func (p *proc) holds(ref Ref) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, monitored := p.monitors[ref]
+	_, linked := p.links[ref]
+	return monitored || linked
 }
 
 // Demonitor stops a monitor. A Down already in the mailbox stays there.
@@ -268,6 +274,21 @@ func (n *Node) monitor(from PID, to Target, ref uint64, l *outLink) error {
 	env := wire(procv1.Kind_KIND_MONITOR, from, pid, name)
 	env.Ref = ref
 	return l.send(env)
+}
+
+// unmonitor takes back from's watch of to under ref as monitor placed it:
+// at once on a process of this node, with l nil, and over l on one of a
+// peer. A closed l takes nothing back, and need not: the peer drops the
+// watches that came over a link once it has ended.
+func (n *Node) unmonitor(from PID, to Target, ref uint64, l *outLink) {
+	pid, name := to.target()
+	if l == nil {
+		n.deliverDemonitor(from, pid, name, ref)
+		return
+	}
+	env := wire(procv1.Kind_KIND_DEMONITOR, from, pid, name)
+	env.Ref = ref
+	_ = l.send(env)
 }
 
 func (n *Node) demonitor(from PID, to Target, ref uint64) error {
