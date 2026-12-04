@@ -20,7 +20,6 @@ type Resolver interface {
 type Member struct {
 	Name        string            // the node's name
 	Incarnation uint64            // 0 when the Membership does not know it
-	Addr        string            // as the Membership reports it; links are dialed through Config.Resolver
 	Metadata    map[string]string // as the Membership reports it: its version or zone, say; not to be modified
 }
 
@@ -62,20 +61,20 @@ func (s StaticResolver) Resolve(_ context.Context, node string) (string, error) 
 	return "", fmt.Errorf("proc: unknown node %q", node)
 }
 
-// StaticMembership is a fixed cluster, node name -> address, as
-// StaticResolver is a fixed map of addresses, so one map can configure
-// both, and must then not change while a node uses it. Its Watch reports
-// each node up, as whichever incarnation it is, and none ever leaving:
-// Members lists every node of the map, reachable or not, with Incarnation
-// 0. Links still notice a dead peer by themselves.
+// StaticMembership is a fixed cluster: the names of its nodes, the keys of
+// a node -> address map. It reads no address, so the map StaticResolver
+// dials by can configure both, and must then not change while a node uses
+// it. Its Watch reports each node up, as whichever incarnation it is, and
+// none ever leaving: Members lists every node of the map, reachable or not,
+// with Incarnation 0. Links still notice a dead peer by themselves.
 type StaticMembership map[string]string
 
-// Watch reports every node of s up, Addr its address, in name order, and
-// closes the channel once ctx is done.
+// Watch reports every node of s up, in name order, and closes the channel
+// once ctx is done.
 func (s StaticMembership) Watch(ctx context.Context) (<-chan MemberEvent, error) {
 	ch := make(chan MemberEvent, len(s)) // every event fits: nothing waits for a reader
 	for _, name := range slices.Sorted(maps.Keys(s)) {
-		ch <- MemberEvent{Member: Member{Name: name, Addr: s[name]}, Up: true}
+		ch <- MemberEvent{Member: Member{Name: name}, Up: true}
 	}
 	context.AfterFunc(ctx, unlabelled(func() { close(ch) }))
 	return ch, nil
@@ -97,15 +96,15 @@ func (n *Node) watchMembers(events <-chan MemberEvent) {
 // of the same name, unless it is an older incarnation than the one kept or
 // than the newest this node has seen (fenced, see stale), and one reported
 // down goes, if it is the incarnation kept or the event says whichever. A member
-// whose name, address or metadata cannot travel (a name as a node's, see
-// Config.Name, and the rest valid UTF-8 and at most 16 KiB) is left out, so
+// whose name or metadata cannot travel (a name as a node's, see Config.Name,
+// and the metadata valid UTF-8 and at most 16 KiB) is left out, so
 // that whatever lists Members can send them. It returns the member listed or unlisted, if the event changed
 // Members.
 func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 	m = ev.Member
-	listable := m.Name != "" && validNode(m.Name) && validName(m.Addr) && validMetadata(m.Metadata)
+	listable := m.Name != "" && validNode(m.Name) && validMetadata(m.Metadata)
 	if ev.Up && !listable {
-		n.log.Warn("left a member out: its name cannot be a node's, its address or metadata not valid UTF-8, or one is over 16 KiB", "peer", wireText(m.Name))
+		n.log.Warn("left a member out: its name cannot be a node's, or its metadata is not valid UTF-8 or is over 16 KiB", "peer", wireText(m.Name))
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -132,7 +131,7 @@ func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 
 // sameMember says whether two records of a member say the same.
 func sameMember(a, b Member) bool {
-	return a.Name == b.Name && a.Incarnation == b.Incarnation && a.Addr == b.Addr && maps.Equal(a.Metadata, b.Metadata)
+	return a.Name == b.Name && a.Incarnation == b.Incarnation && maps.Equal(a.Metadata, b.Metadata)
 }
 
 // memberChanged announces a change to Members: m listed (up) or unlisted.

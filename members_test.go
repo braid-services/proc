@@ -36,11 +36,11 @@ func TestStaticMembership(t *testing.T) {
 			synctest.Wait()
 			var out []string
 			for _, m := range a.Members() {
-				out = append(out, fmt.Sprintf("%s#%d@%s", m.Name, m.Incarnation, m.Addr))
+				out = append(out, fmt.Sprintf("%s#%d", m.Name, m.Incarnation))
 			}
 			return strings.Join(out, " ")
 		}
-		const all = "a#0@addr-a b#0@addr-b c#0@addr-c"
+		const all = "a#0 b#0 c#0"
 		if got := members(); got != all {
 			t.Fatalf("members %q", got)
 		}
@@ -67,7 +67,7 @@ func TestStaticMembership(t *testing.T) {
 			}
 			var names []string
 			for range len(static) {
-				if ev := <-events; ev.Up && ev.Member.Incarnation == 0 && ev.Member.Addr == static[ev.Member.Name] {
+				if ev := <-events; ev.Up && ev.Member.Incarnation == 0 && ev.Member.Metadata == nil {
 					names = append(names, ev.Member.Name)
 				}
 			}
@@ -125,7 +125,6 @@ func TestMembers(t *testing.T) {
 		// One whose text could not be a node's own is left out, never listed
 		// with it changed.
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "q\xff"}}
-		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "r", Addr: "\xff"}}
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "s", Metadata: map[string]string{"k": "\xff"}}}
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "t", Metadata: map[string]string{"k": strings.Repeat("v", 16<<10+1)}}}
 		m.events <- proc.MemberEvent{Up: true}
@@ -161,9 +160,10 @@ func listed(a *proc.Node) string {
 }
 
 // Each event changes the member it names as Members has it: up as whichever
-// incarnation, or reported up again moved or as a newer one, it is listed
-// anew; down as the incarnation listed, or up as whichever but unlistable,
-// it is unlisted. This node's own record is not replaced by an older one.
+// incarnation, or reported up again with other metadata or as a newer one,
+// it is listed anew, and reported again as it is, it is not; down as the
+// incarnation listed, or up as whichever but unlistable, it is unlisted.
+// This node's own record is not replaced by an older one.
 func TestMembersFollowEachEvent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &memberHooks{}
@@ -181,13 +181,13 @@ func TestMembersFollowEachEvent(t *testing.T) {
 		event(true, proc.Member{Name: "y", Incarnation: 5})
 		event(false, proc.Member{Name: "y", Incarnation: 5})
 		event(true, proc.Member{Name: "w", Incarnation: 1})
-		event(false, proc.Member{Name: "w", Incarnation: 1, Addr: "\xff"})
+		event(false, proc.Member{Name: "w", Incarnation: 1, Metadata: map[string]string{"k": "\xff"}})
 		event(true, proc.Member{Name: "v", Incarnation: 3})
 		event(true, proc.Member{Name: "v", Metadata: map[string]string{"k": "\xff"}})
-		event(true, proc.Member{Name: "u", Incarnation: 1, Addr: "p"})
-		event(true, proc.Member{Name: "u", Incarnation: 2, Addr: "p"})
-		event(true, proc.Member{Name: "u", Incarnation: 2, Addr: "q"})
-		event(true, proc.Member{Name: "u", Incarnation: 2, Addr: "q"})
+		event(true, proc.Member{Name: "u", Incarnation: 1, Metadata: map[string]string{"zone": "p"}})
+		event(true, proc.Member{Name: "u", Incarnation: 2, Metadata: map[string]string{"zone": "p"}})
+		event(true, proc.Member{Name: "u", Incarnation: 2, Metadata: map[string]string{"zone": "q"}})
+		event(true, proc.Member{Name: "u", Incarnation: 2, Metadata: map[string]string{"zone": "q"}})
 		flush(m)
 		if got := listed(a); got != "a#10 u#2 x#0" {
 			t.Fatalf("members %q", got)
@@ -198,7 +198,7 @@ func TestMembersFollowEachEvent(t *testing.T) {
 			"up y#5map[]", "down y#5map[]",
 			"up w#1map[]", "down w#1map[]",
 			"up v#3map[]", "down v#3map[]",
-			"up u#1map[]", "up u#2map[]", "up u#2map[]",
+			"up u#1map[zone:p]", "up u#2map[zone:p]", "up u#2map[zone:q]",
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()

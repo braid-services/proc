@@ -511,7 +511,7 @@ checked before it is queued, where its sender can be told (I20):
 | a reply | cannot be refused, or a caller would wait for ever: one that does not encode or fit reaches the caller as that error (`ErrTooLarge`, which `Reply` returns too) |
 | an exit reason, a handler's error | travels cut to 16 KiB, its invalid UTF-8 replaced |
 | a process name | one that could not travel is refused by `WithName`, so no process holds it; addressed anyway, it travels as no name, and the peer answers as for a process that does not exist, never as for another one |
-| a node name, a member's text | a node name is printable ASCII, the only text gRPC metadata carries, with no space at either end, which HTTP/2 forbids, and at most 16 KiB: `NewNode` refuses another, a peer whose name is not gets no link, and a member whose name is not, or whose address or metadata cannot travel, is not listed in `Members` |
+| a node name, a member's text | a node name is printable ASCII, the only text gRPC metadata carries, with no space at either end, which HTTP/2 forbids, and at most 16 KiB: `NewNode` refuses another, a peer whose name is not gets no link, and a member whose name is not, or whose metadata cannot travel, is not listed in `Members` |
 
 The limit is what this node sends, which every peer's server must take;
 nothing tells a node its peers' limits, so a larger one is raised on every
@@ -1026,7 +1026,7 @@ type StaticResolver map[string]string // a fixed node -> address map
 
 type Membership interface { Watch(ctx context.Context) (<-chan MemberEvent, error) }
 type MemberEvent struct { Member Member; Up bool }
-type Member struct { Name string; Incarnation uint64; Addr string; Metadata map[string]string }
+type Member struct { Name string; Incarnation uint64; Metadata map[string]string }
 // StaticMembership: a fixed member list, beside StaticResolver.
 
 Names interface{ Lookup(name string) (PID, bool) } // Config.Names, see Global names
@@ -1070,18 +1070,20 @@ backoff. None of these lifts the fence (I09).
 **`Members`** lists what the `Membership` reports up, ordered by name, each
 as the last record reported for it that is neither older than the one
 listed nor older than the newest incarnation seen (an `up` with incarnation
-0 replaces any), this node among them once it is
-reported: the input for placement by a member's metadata. A member whose
-name is empty or cannot be a node's (see the handshake), whose address or metadata is not
-valid UTF-8, or whose text is over 16 KiB, is left out with a warning, never listed with its text changed
-(I20). `Hooks.OnMemberUp` and `OnMemberDown` run on the goroutine reading
-the `Membership`, once `Members` shows the change, once per change; an
-event that changes nothing runs neither (I32).
+0 replaces any), this node among them once it is reported: the input for
+placement by a member's metadata. A member whose name is empty or cannot be
+a node's (see the handshake), or whose metadata is not valid UTF-8 or is
+over 16 KiB, is left out with a warning, never listed with its text
+changed (I20). `Hooks.OnMemberUp` and `OnMemberDown` run on the goroutine
+reading the `Membership`, once `Members` shows the change, once per change;
+an event that changes nothing, a member reported up again with the same
+incarnation and metadata, runs neither (I32).
 
 **`StaticMembership`** is the member list of a fixed cluster, as
 `StaticResolver` is its address book, and one map may be both, unchanged
-while a node uses it: its `Watch` reports each of its nodes up, in name
-order, as incarnation 0, an incarnation not known, and none down. A program
+while a node uses it: its `Watch` reads only the map's keys, and reports
+each of its nodes up, in name order, as incarnation 0, an incarnation not
+known, and none down. A program
 without a discovery service then has `Members`, which lists every node of
 the map, reachable or not; links still notice a dead peer by themselves.
 
@@ -1090,8 +1092,11 @@ publish, so the address and metadata a node registers under go through the
 discovery extension, after `Start` returns, and are withdrawn after `Stop`
 returns: then, unless `Stop`'s ctx cut it short, the node's processes have
 exited and their `Down`s have reached its peers, which see `shutdown`, not
-the `noconnection` a withdrawal first would give them. `Member.Addr`
-and `Member.Metadata` are what the `Membership` reports; proc reads neither.
+the `noconnection` a withdrawal first would give them. `Member.Metadata`
+is what the `Membership` reports; proc only checks that it can travel and
+compares it to tell a change, and never interprets it. A `Member` has no
+address: links are dialed through the `Resolver`, and a `Membership` says
+which nodes are alive, not where they listen.
 
 ## Observability
 
