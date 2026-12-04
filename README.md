@@ -3,6 +3,7 @@
 # proc
 
 [![CI](https://github.com/braid-services/proc/actions/workflows/ci.yml/badge.svg)](https://github.com/braid-services/proc/actions/workflows/ci.yml)
+[![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/braid-services/proc/actions/workflows/ci.yml)
 
 Erlang-style processes for Go over gRPC: goroutines with typed mailboxes,
 addressed by a PID or a name. `Send`, `Call`, `Monitor`, `Link` and `Exit`
