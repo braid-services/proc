@@ -17,6 +17,34 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// Of several WithNames the last applies, and an empty one registers
+// nothing, as none does.
+func TestTheLastWithNameApplies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		block := func(p *proc.Process[*testpb.Ping]) error { _, err := p.Receive(); return err }
+		named, err := a.Spawn[*testpb.Ping](block, proc.WithName("first"), proc.WithName("second"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		anon, err := a.Spawn[*testpb.Ping](block, proc.WithName("third"), proc.WithName(""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pid, ok := a.Whereis("second"); !ok || pid != named.PID() {
+			t.Fatalf("second is %v, %v", pid, ok)
+		}
+		for _, name := range []string{"first", "third", ""} {
+			if pid, ok := a.Whereis(name); ok {
+				t.Fatalf("%q is registered, as %v", name, pid)
+			}
+		}
+		if info, _ := a.Process(anon.PID()); info.Name != "" {
+			t.Fatalf("%+v", info)
+		}
+	})
+}
+
 func TestProcessAccessorsAndNames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var buf bytes.Buffer

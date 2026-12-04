@@ -80,7 +80,9 @@ type spawnOpts struct {
 // WithName registers the process under name on its node before it runs.
 // The name is held until the process exits; while another process holds it,
 // spawning fails with ErrNameTaken. A name must be valid UTF-8 and at most
-// 16 KiB, so that peers can address it, or the spawn fails.
+// 16 KiB, so that peers can address it, or the spawn fails. An empty name
+// registers nothing, as no WithName does, and of several the last applies:
+// a WithName after options a caller passed decides the name.
 func WithName(name string) SpawnOption { return func(o *spawnOpts) { o.name = name } }
 
 // WithLabel tags the process with a low-cardinality label, the key metrics
