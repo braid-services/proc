@@ -281,6 +281,12 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Name: "a", Admit: proc.AdmitAll, Resolver: proc.StaticResolver{}, DialTimeout: -time.Second}); err == nil {
 			t.Fatal("a negative DialTimeout taken")
 		}
+		for _, cfg := range []proc.Config{{MaxQueued: -1}, {MaxQueuedBytes: -1}} {
+			cfg.Name, cfg.Admit, cfg.Resolver = "a", proc.AdmitAll, proc.StaticResolver{}
+			if _, err := proc.NewNode(cfg); err == nil {
+				t.Fatalf("a negative bound taken: %+v", cfg)
+			}
+		}
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "\xff", Resolver: proc.StaticResolver{}}); err == nil {
 			t.Fatal("a name that is not UTF-8")
 		}

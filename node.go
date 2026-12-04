@@ -240,6 +240,9 @@ func NewNode(cfg Config) (*Node, error) {
 	if cfg.DialTimeout < 0 {
 		return nil, fmt.Errorf("proc: Config.DialTimeout is %v, negative", cfg.DialTimeout)
 	}
+	if cfg.MaxQueued < 0 || cfg.MaxQueuedBytes < 0 {
+		return nil, fmt.Errorf("proc: Config.MaxQueued is %d and MaxQueuedBytes %d: neither may be negative", cfg.MaxQueued, cfg.MaxQueuedBytes)
+	}
 	if cfg.Incarnation == 0 {
 		cfg.Incarnation = nextIncarnation()
 	}
