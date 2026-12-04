@@ -49,6 +49,12 @@ func TestLostStaleAndSendClosed(t *testing.T) {
 		if len(pc.ch) != 0 {
 			t.Fatal("losing links that were no longer registered failed a call to their peer")
 		}
+		n.mu.RLock()
+		_, kept := n.peers["b"]
+		n.mu.RUnlock()
+		if kept {
+			t.Fatal("losing links that were no longer registered made a record of their peer")
+		}
 		if n.Disconnect("nobody") {
 			t.Fatal("disconnect unknown must be false")
 		}
@@ -602,13 +608,15 @@ func TestGetOutLooksAgainBeforeDialing(t *testing.T) {
 			t.Fatalf("got %p, %v", got, err)
 		}
 		unlink()
+		t.Cleanup(func() { // before the node's Stop, which then is the first, and tears the node down
+			n.mu.Lock()
+			n.phase = phaseOpen
+			n.mu.Unlock()
+		})
 		stopped := errHook{t.Context(), func() { n.mu.Lock(); n.phase = phaseStopped; n.mu.Unlock() }}
 		if _, err := n.getOut(stopped, "b"); !errors.Is(err, ErrNodeStopped) {
 			t.Fatalf("got %v", err)
 		}
-		n.mu.Lock()
-		n.phase = phaseOpen // so that the cleanup's Stop is the first, and tears the node down
-		n.mu.Unlock()
 	})
 }
 

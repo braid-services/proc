@@ -22,7 +22,10 @@ func (n *Node) outTo(peer string) (*outLink, error) {
 	if n.phase == phaseStopped {
 		return nil, ErrNodeStopped
 	}
-	return n.known(peer).out, nil
+	if p := n.peers[peer]; p != nil { // in place, not a copy: every remote send reads it
+		return p.out, nil
+	}
+	return nil, nil
 }
 
 type dialOp struct {

@@ -192,12 +192,11 @@ func (n *Node) outLost(l *outLink, err error) {
 		why = wireText(ended.Error())
 	}
 	n.mu.Lock()
-	p := n.record(peer)
-	current := p.out == l
-	down := current && p.in == nil
+	current := n.known(peer).out == l
+	down := current && n.known(peer).in == nil
 	backOff := current && young && n.cfg.DialBackoff >= 0 //nomutant:conditionals-boundary DialBackoff is never 0: NewNode makes it 5s
 	if current {
-		p.out = nil
+		n.record(peer).out = nil
 	}
 	if backOff {
 		n.failedDial(peer, ended, why, l.wait)
@@ -206,6 +205,7 @@ func (n *Node) outLost(l *outLink, err error) {
 		n.closing++
 	}
 	if down {
+		p := n.record(peer)
 		p.epochs++
 		p.settling++
 	}
