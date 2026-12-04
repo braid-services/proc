@@ -220,30 +220,39 @@ func TestAStreamThatEndedUnderAWriteEndsAsRecvSays(t *testing.T) {
 	})
 }
 
+// finish closes its link however its waits end: at ctx, with the peer's
+// stream and the writer going on, or as they end, with ctx going on.
 func TestFinishArms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		mk := func() *outLink {
-			return &outLink{peer: NodeID{Name: "b"}, q: newLinkQueue(), done: make(chan struct{}),
-				cancel: func() {}}
-		}
-		// Caller's ctx expires before the peer ends the stream.
-		l := mk()
-		l.q.notify <- struct{}{} // notify already pending: the non-blocking push takes the default arm
+		n := newTestNode(t, "a")
+		l := testOutLink(t, n, NodeID{Name: "b"})
+		l.written = make(chan struct{}) // a writer that never ends
+		l.q.notify <- struct{}{}        // notify already pending: the non-blocking push takes the default arm
 		expired, cancel := context.WithCancel(t.Context())
 		cancel()
-		l.once.Do(func() {}) // neutralise close: these arms are about finish's waits
 		l.shutdown()
-		if !l.finish(expired) {
-			t.Fatal("an expired ctx did not cut the flush")
+		l.finish(expired)
+		select {
+		case <-l.done:
+		default:
+			t.Fatal("finish left the link open at ctx")
 		}
-		// The link closes first: the peer ended the stream, or it broke.
-		l = mk()
-		l.once.Do(func() {})
-		close(l.done)
+		// The peer ended the stream, or it broke: finish waits for the
+		// writer, with ctx going on.
+		l = testOutLink(t, n, NodeID{Name: "c"})
+		l.written = make(chan struct{})
+		l.close(nil)
 		l.shutdown()
-		if l.finish(t.Context()) {
-			t.Fatal("cut a flush that ended")
+		finished := make(chan struct{})
+		go func() { l.finish(t.Context()); close(finished) }()
+		synctest.Wait()
+		select {
+		case <-finished:
+			t.Fatal("finish returned before the writer was quiet")
+		default:
 		}
+		close(l.written)
+		<-finished
 	})
 }
 
@@ -617,10 +626,12 @@ func TestStopFlushesEveryLinkAtOnce(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 		defer cancel()
-		// No stream ends, so the flush runs to ctx, and Stop says so.
+		// No stream ends, so the flush runs to ctx, and Stop says so; the
+		// links it closes, after it if need be.
 		if err := n.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("stop: %v", err)
 		}
+		synctest.Wait()
 		mu.Lock()
 		defer mu.Unlock()
 		for _, peer := range []string{"b", "c", "d"} {

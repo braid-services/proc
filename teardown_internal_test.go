@@ -440,6 +440,39 @@ func TestStopFailsPendingCallsAndLetsGo(t *testing.T) {
 	n.pendingMu.Unlock()
 }
 
+// A call still queued on a link when a Stop that its ctx cut short closes
+// it fails as unsent, as after any Stop: the link's close answers it before
+// the calls still waiting fail as possibly handled.
+func TestACutStopFailsAQueuedCallAsUnsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		release := make(chan struct{})
+		defer close(release)
+		if _, err := n.Spawn(func(*Process[*testpb.Ping]) error { <-release; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		l := testOutLink(t, n, NodeID{Name: "b", Incarnation: 1}) // no writer: the call stays queued
+		n.mu.Lock()
+		n.out["b"] = l
+		n.mu.Unlock()
+		called := make(chan error, 1)
+		go func() {
+			_, err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Call[*testpb.Ping](context.Background(), n, &testpb.Ping{})
+			called <- err
+		}()
+		synctest.Wait()
+		cut, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := n.Stop(cut); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Stop: %v", err)
+		}
+		err := <-called
+		if le, ok := errors.AsType[*LinkError](err); !ok || !le.Unsent {
+			t.Fatalf("the queued call: %v", err)
+		}
+	})
+}
+
 // hold holds every goroutine that reaches it until open is closed; entered
 // is closed once the first is in.
 type hold struct {
@@ -535,6 +568,43 @@ func TestStopWaitsForALostLinksDeadLetters(t *testing.T) {
 		go n.outLost(l, errors.New("reset")) // as its reader does
 		if stopsAfter(t, n, h.dead) {
 			t.Fatal("Stop returned while a lost link ran OnDeadLetter")
+		}
+	})
+}
+
+// Stop's ctx bounds its close of an outbound link: the close runs
+// OnDeadLetter for what the link still holds, which Stop leaves running once
+// its ctx is done, and a later Stop waits for.
+// Guards I11.
+func TestStopLeavesALinksCloseToItsContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &heldHooks{dead: newHold()}
+		n := newTestNode(t, "a", h)
+		l := testOutLink(t, n, NodeID{Name: "b", Incarnation: 1}) // no writer: what it is sent stays queued
+		n.mu.Lock()
+		n.out["b"] = l
+		n.mu.Unlock()
+		if err := AddrOf[*testpb.Ping](PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		stopped := make(chan error, 1)
+		go func() { stopped <- n.Stop(ctx) }()
+		<-h.dead.entered
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		select {
+		case err := <-stopped:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Stop: %v", err)
+			}
+		default:
+			close(h.dead.open)
+			t.Fatal("Stop outlived its ctx while closing a link ran OnDeadLetter")
+		}
+		if stopping(t, n, h.dead)() {
+			t.Fatal("a later Stop returned while closing a link ran OnDeadLetter")
 		}
 	})
 }

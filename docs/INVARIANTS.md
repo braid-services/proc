@@ -256,16 +256,23 @@ fails nor fires it.
 A session's start is announced once, before its end (`OnLinkUp`, then
 `OnLinkDown`), whichever end linked first; no hook runs on the node's
 goroutines after a `Stop` returns nil, the first or a later one: not a
-session's end under way when it began, nor a writer's dead letters.
+session's end under way when it began, nor a writer's dead letters. A
+`Stop` returns once its ctx is done, even while a hook holds a link it
+closes, and leaves nothing of its own waiting behind it.
 
-- **Enforced by:** `began`, `announcing`, `linkUp`, `linkDown`; `Stop` waits
-  for `announcing`, `settling` (every teardown, `Disconnect`'s included,
-  until its hooks ran), `closing` (every outbound link dropped, until its
-  writer is quiet: `closed`), `n.dialWG` and the Membership's watch
-  (`watched`); the links it closed, until their writers are quiet
-  (`finish`, and `shut` for a later `Stop`); a `Stop` while the first runs
-  (`halted`) returns `ErrNodeStopped` at once, never nil; `Start` drains a
-  watch it gave up, which Stop does not wait for, running no hook
+- **Enforced by:** `began`, `announcing`, `linkUp`, `linkDown`; the first
+  `Stop` begins its work on a goroutine of its own (`tearDown`), which
+  closes the links, and every `Stop` waits, until its own ctx is done, for
+  the same channels: `gone` (`n.wg`), `quiet` (`announcing`; `settling`,
+  every teardown, `Disconnect`'s included, until its hooks ran; `closing`,
+  every outbound link dropped, until its writer is quiet, `closed`; and the
+  writers of the links it closed), `dialed` (`n.dialWG`, waited for once
+  the calls failed) and the Membership's watch (`watched`); `tearDown`'s
+  waits end early only once the first `Stop` has given up (`gaveUp`), which
+  then returns once the links are taken (`taken`); a
+  `Stop` while the first runs (`halted`) returns `ErrNodeStopped` at once,
+  never nil; `Start` drains a watch it gave up, which Stop does not wait
+  for, running no hook
 - **Guards:** TestLinkDownFollowsItsLinkUp,
   TestStopWaitsForTheMembershipWatch,
   TestStopWaitsForAnInboundLinkAnnouncing,
@@ -273,7 +280,9 @@ session's end under way when it began, nor a writer's dead letters.
   TestStopWaitsForASessionEndUnderWay,
   TestStopWaitsForALostLinksDeadLetters,
   TestStopWaitsForAWritersDeadLetters,
-  TestAStopAfterAnotherWaitsForWhatItLeft
+  TestAStopAfterAnotherWaitsForWhatItLeft,
+  TestStopLeavesWithItsContextWhileAHookHoldsALink,
+  TestStopLeavesALinksCloseToItsContext, TestStopsCutShortShareTheirWaits
 - **Broken on purpose:** `linkDown` did not wait for `announcing`:
   TestLinkDownFollowsItsLinkUp. `Stop` did not wait for the Membership's
   watch: TestStopWaitsForTheMembershipWatch. `Stop` did not wait for
@@ -289,9 +298,17 @@ session's end under way when it began, nor a writer's dead letters.
   TestStopWaitsForASessionEndUnderWay was written. `outLost` did not count
   in `closing` an outbound link lost with the inbound one up:
   TestStopWaitsForALostLinksDeadLetters. `finish` or `closed` did
-  not wait for the writer (`quiet`), or a later `Stop` for the writers of
-  `shut`: the TestStopWaitsForAWritersDeadLetters case for each. A second
-  `Stop` returned nil at once: TestAStopAfterAnotherWaitsForWhatItLeft.
+  not wait for the writer (`outLink.quiet`), or a later `Stop` for the
+  writers of the links the first closed: the
+  TestStopWaitsForAWritersDeadLetters case for each. A second `Stop`
+  returned nil at once: TestAStopAfterAnotherWaitsForWhatItLeft. `Stop`
+  closed the links itself, as it did until 2026-12-04, and waited for a
+  hook that held one past its ctx: nothing failed;
+  TestStopLeavesWithItsContextWhileAHookHoldsALink (an inbound link's
+  dispatch in `OnDeadLetter`) and TestStopLeavesALinksCloseToItsContext
+  (an outbound link's close in it) were written. Each `Stop` waited for the
+  processes on a goroutine of its own, as it did until then: nothing failed;
+  TestStopsCutShortShareTheirWaits was written.
 
 ## I12 Dispatch never waits for a dial
 
@@ -522,7 +539,11 @@ package starts carries none.
 
 The package opens no listener, reads no environment and sets nothing of the
 program's. `Stop` waits, until its ctx is done, for the goroutines it
-counts: processes, dials and the Membership's watch; it closes every link,
+counts: processes, dials and the Membership's watch, through the channels
+that goroutines the first `Stop` starts close last (`gone`, `quiet`,
+`dialed`); the one that closes the links (`tearDown`) starts the last two
+once it has, and ends after it starts `dialed`'s. A hook that never returns
+keeps them, as it keeps the goroutine it runs on. It closes every link,
 whose goroutines end with their stream, uncounted: an outbound link's writer
 and reader once `Stop` has flushed and closed it, an inbound link's reader
 once its handler returns to the gRPC server the application owns. The wait
@@ -531,7 +552,7 @@ for a dropped link's writer (`closed`) is counted in `closing`, which
 Membership's watch that `Start` gave up is drained, uncounted, until the
 Membership closes it.
 
-- **Enforced by:** `n.wg`, `n.dialWG`, `watched`, `Stop`, `outLink.finish`,
+- **Enforced by:** `n.wg`, `n.dialWG`, `watched`, `Stop`, `tearDown`, `outLink.finish`,
   `inLink.close`; no `init`, no process-wide setter, no package-level
   variable made by more than a value
 - **Guards:** TestGracefulStopSendsShutdown, TestStopWaitsForDials,

@@ -821,6 +821,23 @@ matches `ErrNodeStopped`, since it cannot say the node has stopped; a later
 one waits, until its own ctx is done, for what the first may have left
 running, and returns nil on the same terms.
 
+Closing a link can wait on user code: an inbound link closes under the lock
+its dispatch holds, through any hook a frame runs, and an outbound one's
+close reports what it still held as dead letters. So the first `Stop` does
+this work on a goroutine of its own (`tearDown`), and every `Stop` waits
+for the same channels, each until its own ctx is done: the processes
+exited, then, once the links are closed, no change to links under way and
+no dial. `tearDown`'s own waits end early only once the first `Stop` has
+given up, so one that returns nil has seen each part done. A `Stop` that
+its ctx cuts short returns then, once `tearDown` has taken the links and
+marked the node stopped, which runs no user code (`taken`): the node takes
+no new link, though a hook may still hold one it closes. The links then
+close, and the calls still waiting fail, after it: a call queued on a link
+fails as unsent when the link closes, which `failCalls` would answer as
+possibly handled had it come first. It leaves
+nothing waiting behind it: a retry adds no goroutine, and a later `Stop`
+that returns nil has seen every part done (I11).
+
 ### The protocol's version
 
 The handshake carries `protoVersion` both ways, and a node refuses a peer of

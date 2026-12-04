@@ -184,11 +184,14 @@ down. `announcing` counts the link-ups decided and not yet announced, and
 `linkDown` waits for it, so a session's end is never announced before its
 start; `Stop` waits for it too, for `settling` and `closing`, and for the
 writers of the links it closed, so no hook runs on the node's goroutines
-once it returns, a `Disconnect` under way included. A `Stop` while the
-first runs returns `ErrNodeStopped` at once; a later one waits for what the
-first left; no process or hook may call `Stop`. `Stop` announces
-no session's end. Member hooks
-(`memberChanged`) run on the goroutine reading the `Membership`, after
+once it returns, a `Disconnect` under way included. The first `Stop` does
+that work, closing the links included, on a goroutine of its own
+(`tearDown`), and every `Stop` waits for the same channels until its own
+ctx is done, so one cut short returns at once, the node stopped
+(`taken`), even while a hook holds a link, and leaves nothing waiting. A
+`Stop` while the first runs returns `ErrNodeStopped` at once; a later one
+waits for what the first left; no process or hook may call `Stop`. `Stop`
+announces no session's end. Member hooks (`memberChanged`) run on the goroutine reading the `Membership`, after
 `recordMember` changed `Members` and the member's links were judged
 (`memberEvent`); an event that changed nothing announces nothing. `Stop`
 waits for that goroutine to end (`watched`), which the `Membership` does

@@ -1,12 +1,17 @@
 package proc_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"runtime"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
@@ -52,6 +57,153 @@ func TestAStopAfterAnotherWaitsForWhatItLeft(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A Stop that its ctx cuts short has stopped the node when it returns,
+// though a process runs on: a send to a peer fails as after any Stop.
+func TestAStopCutShortHasStoppedTheNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := unstopped(t, proc.Config{})
+		release := make(chan struct{})
+		if _, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		cut, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := n.Stop(cut)
+		sent := proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{})
+		close(release)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Stop: %v", err)
+		}
+		if !errors.Is(sent, proc.ErrNodeStopped) {
+			t.Fatalf("a send once Stop was cut short: %v", sent)
+		}
+		if err := n.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// A Stop after one that returned nil returns nil, even with its ctx done.
+func TestAStopAfterAStoppedNodeReturnsNil(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := unstopped(t, proc.Config{})
+		if err := n.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		done, cancel := context.WithCancel(t.Context())
+		cancel()
+		for range 20 {
+			if err := n.Stop(done); err != nil {
+				t.Fatalf("a Stop with its ctx done, after the node stopped: %v", err)
+			}
+		}
+	})
+}
+
+// deadHooks holds the first dead letter at its gate.
+type deadHooks struct {
+	proc.NopHooks
+	dead *gate
+}
+
+func (h *deadHooks) OnDeadLetter(proc.PID, proc.PID, proto.Message, string) { h.dead.pass() }
+
+// A Stop leaves once its ctx is done, even while a hook holds a link it
+// closes: the frame b's link dispatches is in OnDeadLetter. What it began
+// goes on, and a later Stop waits for it. The test runs outside a bubble:
+// closing the link waits on the link's mutex, which a bubble does not see
+// as blocked; so its check that the later Stop waits is a window of real
+// time, which may miss a Stop that returns early, never fail one that
+// waits.
+// Guards I11.
+func TestStopLeavesWithItsContextWhileAHookHoldsALink(t *testing.T) {
+	h := &deadHooks{}
+	c := proctest.NewWith(t, []proctest.Option{hooksOn("b", h)}, "a", "b")
+	h.dead = newGate(t) // opened before the cluster stops
+	b := c.Node("b")
+	if err := proc.Named[*testpb.Ping]("b", "nobody").Send(t.Context(), c.Node("a"), &testpb.Ping{}); err != nil {
+		t.Fatal(err)
+	}
+	within(t, h.dead.entered, "dead letter")
+	short, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- b.Stop(short) }()
+	if err := within(t, stopped, "Stop, its ctx done, while a hook held a link"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Stop: %v", err)
+	}
+	later := make(chan error, 1)
+	go func() { later <- b.Stop(context.Background()) }()
+	select {
+	case err := <-later:
+		t.Fatalf("a later Stop returned while a hook held a link: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	h.dead.open()
+	if err := within(t, later, "the later Stop"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stopWaiters counts the goroutines of the caller's synctest bubble parked
+// in a WaitGroup's Wait for this package: what a Stop waits on.
+func stopWaiters() int {
+	self := make([]byte, 128)
+	self = self[:runtime.Stack(self, false)]
+	header, _, _ := bytes.Cut(self, []byte("\n"))
+	_, bubble, _ := bytes.Cut(header, []byte(", synctest bubble "))
+	var all bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&all, 2)
+	count := 0
+	for g := range strings.SplitSeq(all.String(), "\n\n") {
+		header, _, _ := strings.Cut(g, "\n")
+		if strings.HasSuffix(header, ", synctest bubble "+string(bubble)) &&
+			strings.Contains(g, "sync.(*WaitGroup).Wait") && strings.Contains(g, "braid.services/proc.") {
+			count++
+		}
+	}
+	return count
+}
+
+// Stops that their ctx cuts short share what they wait for: a retry leaves
+// no goroutine of its own waiting for a process that will not exit.
+// Guards I11.
+func TestStopsCutShortShareTheirWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := unstopped(t, proc.Config{})
+		release := make(chan struct{})
+		if _, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		short := func() {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := n.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Stop: %v", err)
+			}
+		}
+		short()
+		synctest.Wait()
+		first := stopWaiters()
+		if first == 0 {
+			close(release)
+			t.Fatal("no goroutine waits for the process: stopWaiters sees none")
+		}
+		for range 8 {
+			short()
+		}
+		synctest.Wait()
+		got := stopWaiters()
+		close(release)
+		if got > first {
+			t.Fatalf("%d goroutines wait for the process after 9 Stops, %d after one", got, first)
+		}
+		if err := n.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // A node name travels in the handshake's gRPC metadata, which carries

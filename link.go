@@ -193,28 +193,21 @@ func (l *outLink) shutdown() {
 	}
 }
 
-// finish reports whether ctx cut the flush short, or the wait for the
-// writer after it (see quiet).
-func (l *outLink) finish(ctx context.Context) (cut bool) {
+// finish waits for the flush, then closes the link and waits for its writer
+// (see quiet), each until ctx is done.
+func (l *outLink) finish(ctx context.Context) {
 	select {
 	case <-l.done:
 	case <-ctx.Done():
-		cut = true
 	}
 	l.close(ErrNodeStopped)
 	if l.written == nil {
-		return cut
+		return
 	}
 	select {
-	case <-l.written: // done already: not cut, whatever ctx says
-	default:
-		select {
-		case <-l.written:
-		case <-ctx.Done():
-			cut = true
-		}
+	case <-l.written:
+	case <-ctx.Done():
 	}
-	return cut
 }
 
 // quiet waits, once the link is closed, for its writer to have reported
