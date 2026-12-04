@@ -114,7 +114,8 @@ type Config struct {
 	// are queued regardless, and count: the peer waits for a reply or a
 	// Down, and a refused one would have to cut its link to this node. Zero,
 	// the default, is no bound: a send never fails for a slow peer, and the
-	// link holds whatever the peer has not yet taken.
+	// link holds whatever the peer has not yet taken. NewNode refuses a
+	// negative one.
 	MaxQueued int
 	// MaxMessageSize is the largest message this node sends a peer, encoded,
 	// metadata included. Every peer's server must take it, through its
@@ -129,7 +130,7 @@ type Config struct {
 	// bytes of the message bodies it holds (LinkInfo.QueuedBytes, counted as
 	// Bytes is): a message or a call fails while they come to this much, so
 	// the last one taken can carry the link past it. Zero, the default, is no
-	// bound.
+	// bound; NewNode refuses a negative one.
 	MaxQueuedBytes int
 }
 
@@ -189,7 +190,8 @@ type Node struct {
 	waiters   map[uint64]chan<- string
 
 	// mu guards the fields below, through closing, but hellos, which is
-	// atomic. Locks are taken in one order: an inbound link's mu, held while
+	// atomic, and stop, set in NewNode, whose channels only the first Stop
+	// closes. Locks are taken in one order: an inbound link's mu, held while
 	// it dispatches a frame and while it closes; mu, which Start takes while
 	// it holds starting; a process's mu, one at a time. pendingMu, waitersMu and
 	// a queue's mu are leaves: nothing is locked while one is held. No hook

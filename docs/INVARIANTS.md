@@ -134,8 +134,8 @@ it is carried out, so the peer's next link never waits for ever.
 - **Broken on purpose:** `installIn` without its `settle`:
   TestNewStreamsSettleInOrder. `outLost` without its:
   TestUnroutableReplyOrDownCutsThePeersLink. `linksLost` without its:
-  TestDialRefusedWhenANewerIncarnationCameMeanwhile. `settle` deleting the
-  count while it is above zero (gremlins' survivor): nothing failed;
+  TestDialRefusedWhenANewerIncarnationCameMeanwhile. `settle` undoing every
+  change under way, not one (gremlins' survivor): nothing failed;
   TestEachSettleUndoesOneChange was written.
 
 ## I06 Inbound links go in in the order of their Hellos

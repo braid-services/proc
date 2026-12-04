@@ -107,7 +107,7 @@ The package's files, each one concern:
 
 | File | What it holds |
 |---|---|
-| `node.go` | `Config`, `Node` and its lock order, `NewNode`, `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `Exit` |
+| `node.go` | `Config`, `Node` and its lock order, its `phase` and the `teardown` channels Stop waits on, `NewNode`, `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `Exit` |
 | `membership.go` | `Resolver`, `Membership` and their static forms, `Members`, and what a node does with the `Membership`'s events |
 | `link.go` | `protoVersion` and the handshake's metadata keys, the outbound link and its writer, the inbound link and `serveLink`, which takes it in (`dialerOf`, `helloSession`, `installIn`, `putIn`) and reads it (`readFrames`) |
 | `dial.go` | `getOut`, the backoff, `finishDial`, `dial` and `handshake` |
@@ -656,8 +656,8 @@ in Go:
 1. An inbound link from A waits in `admitIn` on B for `settling`, its
    `Hello` sent; its staleness was judged before the wait.
 2. B calls `Disconnect(A)`: it takes the links, counts one more ended
-   session, and forgets `newest[A]`.
-3. The held link resumes. `supersede` judges it again, and with `newest[A]`
+   session, and forgets A's `newest`.
+3. The held link resumes. `supersede` judges it again, and with A's `newest`
    gone it takes A's incarnation for a restart, so it takes A's count as it
    comes: the session `Disconnect` ended is forgotten.
 4. B dials A again at that count. A sees no ended session, and keeps as its

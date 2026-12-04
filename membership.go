@@ -133,11 +133,11 @@ func (n *Node) watchMembers(events <-chan MemberEvent) {
 // recordMember keeps Members up to date: a member reported up replaces one
 // of the same name, unless it is an older incarnation than the one kept or
 // than the newest this node has seen (fenced, see stale), and one reported
-// down goes, if it is the incarnation kept or the event says whichever. A member
-// whose name or metadata cannot travel (a name as a node's, see Config.Name,
-// and each key and value of the metadata valid UTF-8 and at most 16 KiB) is left out, so
-// that whatever lists Members can send them. It returns the member listed or unlisted, if the event changed
-// Members.
+// down goes, if it is the incarnation kept or the event says whichever. A
+// member whose name or metadata cannot travel (a name as a node's, see
+// Config.Name, and each key and value of the metadata valid UTF-8 and at
+// most 16 KiB) is left out, so that whatever lists Members can send them. It
+// returns the member listed or unlisted, if the event changed Members.
 func (n *Node) recordMember(ev MemberEvent) (m Member, up, changed bool) {
 	m = ev.Member
 	listable := m.Name != "" && validNode(m.Name) && validMetadata(m.Metadata)
@@ -189,11 +189,10 @@ func (n *Node) memberChanged(m Member, up bool) {
 }
 
 // Members lists the nodes Config.Membership reports up, this one among them
-// once it reports it,
-// ordered by name, each as the last incarnation reported up that is neither
-// older than the one listed nor fenced (older than the newest this node has
-// seen; an up with incarnation 0 replaces any), with the
-// Metadata reported: what placement chooses among, by version or zone
+// once it reports it, ordered by name, each as the last incarnation reported
+// up that is neither older than the one listed nor fenced (older than the
+// newest this node has seen; an up with incarnation 0 replaces any), with
+// the Metadata reported: what placement chooses among, by version or zone
 // say. It is this node's view, as current as the Membership's events, and
 // empty without a Membership. The Metadata maps are shared: do not modify
 // them.
