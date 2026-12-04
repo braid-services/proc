@@ -588,3 +588,32 @@ func TestAnOldIncarnationReportedUpLeavesTheBackoff(t *testing.T) {
 		}
 	})
 }
+
+// A dial that reaches an old incarnation backs off as a failed dial does,
+// and says why: the sends that then fail at once, and LastError, name the
+// incarnation it refused.
+func TestABackoffFromAnOldIncarnationSaysWhy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newTwins(t)
+		a := w.start("a", 1, func(cfg *proc.Config) { cfg.DialBackoff = time.Hour })
+		old := w.start("b", 1)
+		b := w.start("b", 2)
+		sink, got := collector(t, a)
+		if err := sink.Send(t.Context(), b, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		recv(t, got)
+		w.route(old)
+		to := proc.Named[*testpb.Ping]("b", "x")
+		if err := to.Send(t.Context(), a, &testpb.Ping{}); !isStale(err, "b#1", "b#2") {
+			t.Fatalf("got %v", err)
+		}
+		const why = "b#1 is an old incarnation: a has seen b#2"
+		if l := downLink(t, a); !strings.Contains(l.LastError, why) {
+			t.Fatalf("LastError %q", l.LastError)
+		}
+		if err := to.Send(t.Context(), a, &testpb.Ping{}); !backedOff(err) || !strings.Contains(err.Error(), why) {
+			t.Fatalf("got %v", err)
+		}
+	})
+}

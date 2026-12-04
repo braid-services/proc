@@ -12,38 +12,36 @@
 
 # A log record dropped: logs are not part of what the package promises.
 0a5df6393445bf8a  dispatch.go deadLetter: drops a log record only
-05f2b97576b58753  dispatch.go undecodable message: drops a log record only
-4fd71434085350a1  dispatch.go undecodable call: drops a log record only
-5d2da1464284063c  dial.go dialed an old incarnation: drops a log record only
+ffb1ea3e7e3b0bcc  dispatch.go dispatchSend undecodable message: drops a log record only
+96302e152ab42910  dispatch.go dispatchCall undecodable call: drops a log record only
+fd4eab5802c33a03  dial.go finishDial dialed an old incarnation: drops a log record only
 1fbfd53e7a79cfc1  membership.go old incarnation reported up: drops a log record only
 04aa2f0123876ac6  session.go link ended young: drops a log record only
 fcf8adbd2d3bfb55  session.go outbound link lost: drops a log record only
 64c4f6ad4b99da7b  session.go node down: drops a log record only
 7d58b5242da605e6  link.go rejected peer: drops a log record only
-b6106752a2f6ecc4  link.go late link ends the session: drops a log record only
-36e3dc8cc65c80f4  link.go refused a late link: drops a log record only
-cafa9c9d8f9f0cff  link.go refused a late link (the same, with a blank line added): drops a log record only
+2b8f398a3e471778  link.go installIn late link ends the session: drops a log record only
+764534291e392d8d  link.go installIn refused a late link: drops a log record only
+814ed6b252cd5c1a  link.go installIn refused a late link (the same, with a blank line added): drops a log record only
 0931d674208fef5f  link.go refuse: drops a log record only
 
 # A condition that cannot be false where it is read.
 6e8804105522e801  link.go lost kind == KIND_CALL && -> true &&: a message's ref is 0, and no pending call has ref 0 (refs count from 1)
-3bd7e5cb6464aff4  membership.go recordMember !ev.Up -> true: an up event reaches this case only with ok and an incarnation that is neither 0 nor at least kept's, which fails m.Incarnation == kept.Incarnation
-c00cd9fc48dc102c  membership.go recordMember !ok || -> false ||: with no member kept, kept is the zero Member, so m.Incarnation >= kept.Incarnation holds anyway
-dea6f63812f04300  membership.go recordMember !ok || -> false ||: sameMember(zero Member, m) is false for any listable m, whose Name is not empty
+33f4ac48f740524b  membership.go recordMember !ev.Up -> true: an up event reaches this case only listable and older, and older is never same
+76e8829822a0ea26  membership.go recordMember !ok || -> false ||: sameMember(zero Member, m) is false for any listable m, whose Name is not empty
 387dfeddd7e867ec  membership.go sameMember a.Name == b.Name -> true: it is only called with the member kept under m.Name
 
 # A statement or condition whose effect something else has already, or which
 # nothing reads.
-a952ea675ce64872  dial.go failedDial return under a negative DialBackoff removed: the backoff it records ends in the past, and backedOff forgets it on the next read, since any time since exceeds a negative limit
 9616494c6b772e92  dial.go dial scancel() dropped on a failed dial: cc.Close() next ends the stream, and sctx's parent is Background, which keeps no record of it
 b817efe7ae38fbbc  hooks.go joinDone "return dones[0]" removed: the closure that runs them in reverse then calls just that one; only an allocation differs
-107ff0cbb370de62  node.go Start unwatch() dropped for a watch given up: when late, the AfterFunc ran unwatch already; when stopping, Stop cancels n.ctx, watching's parent, right after setting stopping
+923ba495870fa9dc  membership.go watchMembership unwatch() dropped for a watch given up: when late, the AfterFunc ran unwatch already; when stopping, the first Stop cancels n.ctx, watching's parent, right after setting the phase
 60e20bbde7430e11  wire.go decodeBody empty-body error dropped: FindMessageByName("") fails anyway, and only the text, which is logged, differs
-e425358736be8518  node.go tearDown's quiet waiter without len(n.announcing) > 0: an inbound link's announcement is counted in settling too, and an outbound one's runs in finishDial, which Stop waits for too (dialed, n.dialWG); only failCalls may then run while that OnLinkUp does, which nothing orders, and the link is closed already (closeLinks)
-07cedc6241376a6c  node.go Stop's wait loop continue -> break for a nil channel: only watched is nil, and it is last in the list
+39b7ada6a6bb8dde  session.go unsettled without p.announcing != 0, for tearDown's quiet waiter, its only caller: an inbound link's announcement is counted in settling too (installIn settles after linkUp), and an outbound one's runs in finishDial, which Stop waits for too (dialed, n.dialWG); only failCalls may then run while that OnLinkUp does, which nothing orders, and the link is closed already (closeLinks)
+707c1580e295ca65  node.go Stop's wait loop continue -> break for a nil channel: only watched is nil, and it is last in the list
 c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it is sent and then taken back (holds is false), and a Down for it finds no watch of p's (dropWatch) or no p
 
-27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it from n.in (takeLinks, supersede, Stop) closes it
+27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it out of the peer's in (takeLinks, supersede, Stop) closes it
 
 # Only timing tells it apart, judged by hand.
 7c29031366d040d7  link.go writeLoop wrote() dropped after a failed Send: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
