@@ -210,7 +210,7 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 	if err == nil {
 		// Judged while the dial still holds the peer's senders back: links
 		// with an older incarnation go before this one comes in.
-		if err = n.admit(l.peer, l.session); err != nil {
+		if err = n.admitOut(l.peer, l.session); err != nil {
 			discard, l, why, refused = l, nil, err.Error(), true
 		} else if d.disconnected {
 			// Disconnect drops this link too, before anything is sent on

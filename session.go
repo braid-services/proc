@@ -16,8 +16,11 @@ var (
 	// session with the peer while it dialed (see finishDial).
 	errSessionEnded = errors.New("the session it was dialed in ended")
 	// errUnread is why a session ended when a link from the peer came after
-	// its next one, and was not read (see serveLink).
+	// its next one, and was not read (see installIn).
 	errUnread = errors.New("a link from it came after its next one, unread")
+	// errGivenUp is why admitIn refuses a link whose Hello came before that
+	// of a link from the peer that went in already.
+	errGivenUp = errors.New("a later link from it went in")
 )
 
 // peerState is what this node holds of one peer name, under n.mu. A peer
@@ -38,7 +41,7 @@ type peerState struct {
 	// n.mu and are still being carried out: a teardown until the peer is
 	// declared down, a new inbound link until it is announced. A new link
 	// waits for none to be under way (n.settled), an inbound one in
-	// serveLink and a dialed one in admit, so nothing the new session
+	// admitIn and a dialed one in admitOut, so nothing the new session
 	// carries overtakes the old session's Downs, and the old session's end
 	// fails nothing that went on the new one.
 	settling int
@@ -160,18 +163,42 @@ func (n *Node) supersede(peer NodeID, session uint64, replace bool) (dropped boo
 	return true, nil
 }
 
-// admit judges the incarnation a dial reached, before its link goes in: the
-// links with an older one go first. It waits, as an inbound link does, until
-// no change to the peer's links is under way: a session whose end is still
-// being carried out has yet to fail its calls and fire its monitors, which
-// must not reach what goes on the new link. Called with n.mu held, which it
-// lets go of while it waits and while it drops links.
-func (n *Node) admit(peer NodeID, session uint64) error {
+// admitOut judges the incarnation a dial reached, before its link goes in:
+// the links with an older one go first. It waits, as admitIn does for an
+// inbound link, until no change to the peer's links is under way: a session
+// whose end is still being carried out has yet to fail its calls and fire
+// its monitors, which must not reach what goes on the new link. Called with
+// n.mu held, which it lets go of while it waits and while it drops links.
+func (n *Node) admitOut(peer NodeID, session uint64) error {
 	for {
 		for n.known(peer.Name).settling > 0 && n.phase != phaseStopped {
 			n.settled.Wait()
 		}
 		if dropped, err := n.supersede(peer, session, false); !dropped {
+			return err
+		}
+	}
+}
+
+// admitIn is admitOut for an inbound link, numbered no. It waits the same
+// way, and refuses the link once the node has stopped (ErrNodeStopped), if a
+// link from the peer whose Hello came later went in already, which this one
+// was given up for (errGivenUp), or if a newer incarnation came up since its
+// Hello (see stale). Called with n.mu held, which it lets go of while it
+// waits and while it drops links.
+func (n *Node) admitIn(peer NodeID, no helloNo, session uint64) error {
+	for {
+		if n.phase == phaseStopped {
+			return ErrNodeStopped
+		}
+		if n.known(peer.Name).settling > 0 {
+			n.settled.Wait()
+			continue
+		}
+		if no.before(n.known(peer.Name).lastIn) && n.stale(peer) == nil {
+			return errGivenUp
+		}
+		if dropped, err := n.supersede(peer, session, true); !dropped {
 			return err
 		}
 	}

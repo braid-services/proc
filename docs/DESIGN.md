@@ -109,9 +109,9 @@ The package's files, each one concern:
 |---|---|
 | `node.go` | `Config`, `Node` and its lock order, `NewNode`, `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's `Exit` |
 | `membership.go` | `Resolver`, `Membership` and their static forms, `Members`, and what a node does with the `Membership`'s events |
-| `link.go` | `protoVersion` and the handshake's metadata keys, the outbound link and its writer, the inbound link and `serveLink`, which reads it |
+| `link.go` | `protoVersion` and the handshake's metadata keys, the outbound link and its writer, the inbound link and `serveLink`, which takes it in (`dialerOf`, `helloSession`, `installIn`, `putIn`) and reads it (`readFrames`) |
 | `dial.go` | `getOut`, the backoff, `finishDial`, `dial` and `handshake` |
-| `session.go` | `peerState`, what the node holds of each peer name; the fence (`stale`, `meet`), `supersede`, `admit`, a link's loss either way, `settling`, a peer declared down, the link events |
+| `session.go` | `peerState`, what the node holds of each peer name; the fence (`stale`, `meet`), `supersede`, `admitOut` and `admitIn`, a link's loss either way, `settling`, a peer declared down, the link events |
 | `send.go` | sends and exits, and the routing of answers (`routeOrCut`) |
 | `dispatch.go` | what arrives: `deliver`, and `dispatch` of a peer's envelopes |
 | `call.go` | calls both ways: a pending call, an open call, `Reply` |
@@ -629,8 +629,8 @@ down, a new inbound link until its session's start is announced. Every
 outbound link a teardown or its own break drops is counted apart
 (`closing`) until it is closed and its writer has reported what it could
 not write: `Stop` waits for that, and no new link does. A new link,
-either way, waits until none is under way: `serveLink` before an inbound
-link goes in, `admit` before a dial's link does (I04). So nothing the new
+either way, waits until none is under way: `admitIn` before an inbound
+link goes in, `admitOut` before a dial's link does (I04). So nothing the new
 session carries overtakes the old session's `Down`s, and the old session's
 end fails nothing that went on the new one: `nodeDown` matches by peer name,
 and without the wait it would drop the watcher a new monitor had just put on
@@ -653,7 +653,7 @@ operator's way to let a node with a lower incarnation back in. The model of
 Phase 0 found that this loses a `Down` (S1), and the path was then confirmed
 in Go:
 
-1. An inbound link from A waits in `serveLink` on B for `settling`, its
+1. An inbound link from A waits in `admitIn` on B for `settling`, its
    `Hello` sent; its staleness was judged before the wait.
 2. B calls `Disconnect(A)`: it takes the links, counts one more ended
    session, and forgets `newest[A]`.
@@ -1363,9 +1363,9 @@ What belongs to the core and is not done, roughly in order:
   `lastIn` for every peer name it meets (see
   [The fence never lifts](#the-fence-never-lifts-s1-d12-d13)). They could be
   forgotten once a name has had no link either way, no dial, no inbound link
-  held in `serveLink`, and no member record, for a while; but that lifts
+  held in `admitIn`, and no member record, for a while; but that lifts
   part of the fence, and S1 came from exactly such a lift with a link held
-  in `serveLink`, so it is checked in the model first. The reconnect count
+  in `admitIn`, so it is checked in the model first. The reconnect count
   is a statistic, not part of the fence, and could go when a session ends
   with no link left, at the price of `LinkInfo.Reconnects` starting over.
 - **The model, further.** I02 to I07 as properties of their own (what

@@ -94,7 +94,7 @@ func TestEachSettleUndoesOneChange(t *testing.T) {
 		n.record("b").settling += 2
 		n.mu.Unlock()
 		settled := make(chan struct{})
-		go func() { // as serveLink and admit wait
+		go func() { // as admitIn and admitOut wait
 			n.mu.Lock()
 			for n.known("b").settling > 0 {
 				n.settled.Wait()

@@ -351,93 +351,128 @@ func frameOf(batch []*procv1.Envelope, budget int) (n, body int) {
 func bodySize(env *procv1.Envelope) int { return len(env.GetBody()) }
 
 // serveLink is the server side of a link: the peer's stream of frames to
-// this node.
+// this node. It checks who dialed, answers with a Hello, puts the link in
+// once its turn comes, and reads it until it ends.
 func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
 	ctx := stream.Context()
-	md, _ := metadata.FromIncomingContext(ctx)
-	peer := NodeID{Name: first(md, mdNode)}
-	peer.Incarnation, _ = strconv.ParseUint(first(md, mdIncarnation), 10, 64)
-	version, _ := strconv.Atoi(first(md, mdVersion))
-	session, _ := strconv.ParseUint(first(md, mdSession), 10, 64)
-	switch {
-	case version != protoVersion:
-		return status.Errorf(codes.FailedPrecondition, "proc: protocol version %d, this node speaks %d", version, protoVersion)
-	case peer.Name == "" || peer.Name == n.id.Name || !validNode(peer.Name):
-		return status.Errorf(codes.InvalidArgument, "proc: bad node name %q", wireText(peer.Name))
-	case session > maxSessions:
-		return status.Errorf(codes.InvalidArgument, "proc: peer counts %d ended sessions, more than a node can", session)
+	peer, session, err := n.dialerOf(ctx)
+	if err != nil {
+		return err
 	}
 	pol, err := n.cfg.Admit(ctx, peer)
 	if err != nil {
 		n.log.Warn("rejected peer", "peer", peer, "err", err)
 		return status.Errorf(codes.PermissionDenied, "proc: %v", err)
 	}
-	// Refused before the Hello, so that the peer's dial fails, and backs off.
-	// The Hello counts the sessions ended as the link will go in: the
-	// peer's count if it is larger, which this node takes (see supersede).
-	n.mu.RLock()
-	err = n.stale(peer)
-	known := n.known(peer.Name)
-	n.mu.RUnlock()
-	ours := known.epochs
-	if peer.Incarnation > known.newest {
-		ours = 0 // a new incarnation counts from 0
-	}
+	hello, err := n.helloSession(peer, session)
 	if err != nil {
 		return n.refuse(peer, err)
 	}
-	no, hello := helloNo{incarnation: peer.Incarnation, n: n.hellos.Add(1)}, max(ours, session)
+	no := helloNo{incarnation: peer.Incarnation, n: n.hellos.Add(1)}
 	if err := stream.Send(&procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{
 		Node: n.id.Name, Incarnation: n.id.Incarnation, Version: protoVersion, Session: hello,
 	}}}}); err != nil {
 		return err
 	}
-
 	l := &inLink{peer: peer, policy: pol, done: make(chan struct{}), established: time.Now()}
-	// A new stream from a peer we already have one from means the peer lost
-	// its session with us (it restarted, or its side broke): the old one ends
-	// first, as do links with an older incarnation. The new link goes in only
-	// once no change to the peer's links is under way, so the old session's
-	// Downs are queued, and its end announced, before anything from the new
-	// one.
-	n.mu.Lock()
-	for {
-		if n.phase == phaseStopped {
-			n.mu.Unlock()
-			return status.Error(codes.Unavailable, ErrNodeStopped.Error())
-		}
-		if n.known(peer.Name).settling > 0 {
-			n.settled.Wait()
-			continue
-		}
-		if last := n.known(peer.Name).lastIn; no.before(last) && n.stale(peer) == nil {
-			// Given up for the later link: unread, and in a session still on,
-			// perhaps waited on, as a link that broke would be.
-			var out *outLink
-			var in *inLink
-			if p := n.known(peer.Name); p.in != nil && p.epochs == hello {
-				out, in = n.takeLinks(peer.Name)
-			}
-			n.mu.Unlock()
-			if in != nil {
-				n.log.Warn("a link the peer gave up came after its next one; ending the session", "peer", peer)
-				n.linksLost(out, in, errUnread)
-			} else {
-				n.log.Debug("refused a link the peer gave up", "peer", peer)
-			}
-			return status.Error(codes.Aborted, "proc: a later link from this peer went in")
-		}
-		dropped, err := n.supersede(peer, session, true)
-		if err != nil { // a newer incarnation came up since the Hello
-			n.mu.Unlock()
-			return n.refuse(peer, err)
-		}
-		if !dropped {
-			break
-		}
+	if err := n.installIn(l, no, session, hello); err != nil {
+		return err
 	}
-	p := n.record(peer.Name)
-	began := p.out == nil
+	return n.readFrames(stream, l)
+}
+
+// dialerOf reads who dialed, and its count of ended sessions, from the
+// stream's metadata (see dial), and checks them.
+func (n *Node) dialerOf(ctx context.Context) (peer NodeID, session uint64, err error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	peer = NodeID{Name: first(md, mdNode)}
+	peer.Incarnation, _ = strconv.ParseUint(first(md, mdIncarnation), 10, 64)
+	version, _ := strconv.Atoi(first(md, mdVersion))
+	session, _ = strconv.ParseUint(first(md, mdSession), 10, 64)
+	switch {
+	case version != protoVersion:
+		err = status.Errorf(codes.FailedPrecondition, "proc: protocol version %d, this node speaks %d", version, protoVersion)
+	case peer.Name == "" || peer.Name == n.id.Name || !validNode(peer.Name):
+		err = status.Errorf(codes.InvalidArgument, "proc: bad node name %q", wireText(peer.Name))
+	case session > maxSessions:
+		err = status.Errorf(codes.InvalidArgument, "proc: peer counts %d ended sessions, more than a node can", session)
+	}
+	return peer, session, err
+}
+
+// helloSession is the count of ended sessions the Hello to peer says, those
+// ended as its link will go in: the larger of the peer's (session) and this
+// node's, which it takes as 0 for an incarnation it has not met; this node
+// takes the peer's if it is larger (see supersede). It refuses a stale
+// incarnation before the Hello, so that the peer's dial fails, and backs off.
+func (n *Node) helloSession(peer NodeID, session uint64) (uint64, error) {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	if err := n.stale(peer); err != nil {
+		return 0, err
+	}
+	p := n.known(peer.Name)
+	ours := p.epochs
+	if peer.Incarnation > p.newest {
+		ours = 0 // a new incarnation counts from 0
+	}
+	return max(ours, session), nil
+}
+
+// installIn puts l in as its peer's inbound link once admitIn lets it, and
+// announces the session it begins, if it begins one. A new link from a peer
+// that has one in already means the peer lost its session with this node (it
+// restarted, or its side broke): the old one ends first (supersede), and the
+// new link goes in only once that end is carried out, so that the old
+// session's Downs are queued, and its end announced, before anything from
+// the new one.
+func (n *Node) installIn(l *inLink, no helloNo, session, hello uint64) error {
+	peer := l.peer
+	n.mu.Lock()
+	err := n.admitIn(peer, no, session)
+	if errors.Is(err, errGivenUp) {
+		// Unread, and in a session still on, perhaps waited on, as a link
+		// that broke would be: that session ends.
+		var out *outLink
+		var in *inLink
+		if p := n.known(peer.Name); p.in != nil && p.epochs == hello {
+			out, in = n.takeLinks(peer.Name)
+		}
+		n.mu.Unlock()
+		if in != nil {
+			n.log.Warn("a link the peer gave up came after its next one; ending the session", "peer", peer)
+			n.linksLost(out, in, errUnread)
+		} else {
+			n.log.Debug("refused a link the peer gave up", "peer", peer)
+		}
+		return status.Error(codes.Aborted, "proc: a later link from this peer went in")
+	}
+	began := false
+	if err == nil {
+		began = n.putIn(l, no)
+	}
+	n.mu.Unlock()
+	switch {
+	case errors.Is(err, ErrNodeStopped):
+		return status.Error(codes.Unavailable, ErrNodeStopped.Error())
+	case err != nil: // a newer incarnation came up since the Hello
+		return n.refuse(peer, err)
+	}
+	func() {
+		defer n.settle(peer.Name) // even if a hook panics and an interceptor recovers
+		if began {
+			n.linkUp(peer)
+		}
+	}()
+	return nil
+}
+
+// putIn makes l its peer's inbound link, numbered no, and reports whether it
+// begins a session, which the caller then announces: with no outbound link,
+// none was on. Called with n.mu held, not shared.
+func (n *Node) putIn(l *inLink, no helloNo) (began bool) {
+	p := n.record(l.peer.Name)
+	began = p.out == nil
 	if began {
 		p.announcing++
 	}
@@ -449,20 +484,18 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	if r := p.backoff; r != nil {
 		p.backoff = &redial{at: time.Now(), wait: r.wait, err: r.err, why: r.why}
 	}
-	n.mu.Unlock()
-	func() {
-		defer n.settle(peer.Name) // even if a hook panics and an interceptor recovers
-		if began {
-			n.linkUp(peer)
-		}
-	}()
+	return began
+}
 
-	// Recv cannot be interrupted, so it runs on its own goroutine, which also
-	// dispatches what it reads (no hop through a channel), and the handler
-	// can return when the link is closed from this side. The stream's own
-	// context is deliberately not selected on: it reads until Recv fails, so
-	// a stream the peer half-closes ends with EOF after every frame; one the
-	// peer cancels may lose frames gRPC had already buffered.
+// readFrames reads l's stream, dispatching each frame, until the peer ends
+// it or this node closes or cuts the link. Recv cannot be interrupted, so it
+// runs on its own goroutine, which also dispatches what it reads (no hop
+// through a channel), and the handler can return when the link is closed
+// from this side. The stream's own context is deliberately not selected on:
+// it reads until Recv fails, so a stream the peer half-closes ends with EOF
+// after every frame; one the peer cancels may lose frames gRPC had already
+// buffered.
+func (n *Node) readFrames(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame], l *inLink) error {
 	errs := make(chan error, 1)
 	go unlabelled(func() {
 		for {
@@ -476,12 +509,13 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 			}
 		}
 	})()
+	var err error
 	select {
 	case err = <-errs:
 	case <-l.done:
 		if l.why != nil {
 			n.inLost(l, l.why)
-			return status.Errorf(codes.Unavailable, "proc: %s cannot reach %s back: %v", n.id.Name, peer.Name, l.why)
+			return status.Errorf(codes.Unavailable, "proc: %s cannot reach %s back: %v", n.id.Name, l.peer.Name, l.why)
 		}
 		err = errors.New("closed")
 	}

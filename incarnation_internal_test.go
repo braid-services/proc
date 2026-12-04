@@ -38,7 +38,7 @@ func TestDialRefusedWhenANewerIncarnationCameMeanwhile(t *testing.T) {
 			e.n.mu.Lock()
 			defer e.n.mu.Unlock()
 			e.n.record("b").newest = 1
-			admitted <- e.n.admit(NodeID{Name: "b", Incarnation: 2}, 0)
+			admitted <- e.n.admitOut(NodeID{Name: "b", Incarnation: 2}, 0)
 		}()
 		<-e.h.entered
 		e.n.memberEvent(MemberEvent{Member: Member{Name: "b", Incarnation: 3}, Up: true})

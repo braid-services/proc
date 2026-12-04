@@ -21,10 +21,11 @@ and the `teardown` channels Stop waits on, `NewNode`,
 `Exit`), `membership.go` (`Resolver`, `Membership` and their
 static forms, `Members`, `recordMember`, `memberEvent`), `link.go`
 (`protoVersion` and the handshake's metadata keys, `outLink` and its writer,
-`inLink` and `serveLink`, which reads it), `dial.go` (`getOut`, `dialFor`, the
+`inLink` and `serveLink`, which reads it: `dialerOf`, `helloSession`,
+`installIn`, `putIn`, `readFrames`), `dial.go` (`getOut`, `dialFor`, the
 backoff, `finishDial`, `dial`, `handshake`), `session.go` (`peerState`,
 the per-peer record under `n.mu`, with `record`, `known` and `prune`; `stale`,
-`meet`, `supersede`, `admit`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
+`meet`, `supersede`, `admitOut` and `admitIn`, `outLost`, `inLost`, `takeLinks`, `settle`, `nodeDown`,
 `linkUp`, `linkDown`), `send.go` (`send`, `exit`, `route`, `routeOrCut`),
 `dispatch.go` (`deliver`, `dispatch`), `call.go` (calls both ways: a pending
 call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
@@ -167,8 +168,8 @@ under `n.mu` is counted in `settling` until it is carried out: a teardown
 declared down, a new inbound link until it is announced. An outbound link
 dropped, by either, is counted in `closing` until it is closed and its
 writer quiet (`closed`, `quiet`), which only `Stop` waits for. A new link either
-way waits on `settled` until none is under way — `serveLink` before it goes
-in, a dial in `admit` — so nothing the new session carries overtakes the old
+way waits on `settled` until none is under way — an inbound one in
+`admitIn`, a dialed one in `admitOut` — so nothing the new session carries overtakes the old
 session's `Down`s, and the old session's end fails nothing that went on the
 new one. Every `settling++` of a peer has its `settle(peer)`, or the peer's next
 link waits for ever.

@@ -40,10 +40,10 @@ alike, and a behaviour with the roles swapped is the mirror of one checked.
 | Action | Go |
 |---|---|
 | `Dial(n)` | `getOut`, `dialFor` and `dial`: a send with no link starts a dial, whose metadata carries the count |
-| `ServeHello(m, k)` | `serveLink` up to its `Hello`: `stale`, the `Hello`'s count (the larger, its own taken as 0 for an incarnation not met), `n.hellos` |
+| `ServeHello(m, k)` | `serveLink` up to its `Hello`: `helloSession` (`stale`, the `Hello`'s count, the larger, its own taken as 0 for an incarnation not met), `n.hellos` |
 | `ServeHelloFails(m, k)` | `serveLink` returning when `stream.Send` of its `Hello` fails: the stream broke, or its dialer gave up, first; its server end closes |
-| `ServeInstall(m, k)` | one turn of `serveLink`'s loop: the wait for `settling`, the `lastIn` refusal and its session end (`errUnread`), `stale`, `supersede` with `replace`, which, if it took links, sends the link round again; then the peer's `in` and `lastIn` |
-| `FinishDial(n)` | `finishDial`: one turn of `admit` (the wait for `settling`, `supersede`), then `dialOp.disconnected`, `errSessionEnded`, the peer's `out` |
+| `ServeInstall(m, k)` | `installIn`: one turn of `admitIn`'s loop (the wait for `settling`, the `lastIn` refusal, `errGivenUp`, and its session end, `errUnread`; `stale`; `supersede` with `replace`, which, if it took links, sends the link round again); then `putIn`, the peer's `in` and `lastIn` |
+| `FinishDial(n)` | `finishDial`: one turn of `admitOut` (the wait for `settling`, `supersede`), then `dialOp.disconnected`, `errSessionEnded`, the peer's `out` |
 | `DialFail(n)` | `dial` failing: refused before the `Hello`, or the stream broke |
 | `Break(k)` | a partition or a transport error under one stream |
 | `OutNotice(n)` | `outLost`: the peer is declared down only with no inbound link left |
@@ -59,7 +59,7 @@ alike, and a behaviour with the roles swapped is the mirror of one checked.
 The pure helpers stand for `supersede` (with `meet`), `takeLinks` and
 `nodeDown`. `supersede` is no longer one atomic step where it takes links:
 `takeLinks` counts a teardown in `settling`, `LinksLost` carries it out, and
-until then no link goes in either way, as `serveLink` and `admit` wait on
+until then no link goes in either way, as `admitIn` and `admitOut` wait on
 `settled`. A monitor fires, and a call fails, at `LinksLost`, not when the
 links are taken; `nodeDown` matches by peer name, so without the wait it
 would reach what a new link carried in meanwhile (`noSettling`).
@@ -145,7 +145,7 @@ Each takes one fix or mechanism out of the code as it is, and must fail.
 |---|---|---|---|
 | `noCounts` | `COUNTS`, `DROP_ENDED` false | no session counts on either end | `NoLostDown` |
 | `noLastIn` | `LAST_IN` false | no `lastIn` | `InOrder` |
-| `noSettling` | `SETTLE` false | a link goes in while a teardown is under way: no wait on `settled` in `serveLink` and `admit` | `NoLostDown` |
+| `noSettling` | `SETTLE` false | a link goes in while a teardown is under way: no wait on `settled` in `admitIn` and `admitOut` | `NoLostDown` |
 | `forgetNewest` | `FORGET` true | a `Disconnect` that forgets `newest` (S1) | `NoLostDown` |
 
 ## Bounds and the state space
@@ -233,7 +233,7 @@ The traces of the variants:
   the same trace with the wait).
 - `forgetNewest` (S1): A's dial reaches B's first incarnation, which is then
   replaced; A takes in the second's link and meets it. `Disconnect` takes the
-  links and forgets `newest`, and the dial it marked, judged by `admit`
+  links and forgets `newest`, and the dial it marked, judged by `admitOut`
   after the lift, meets the replaced incarnation as a restart and takes its
   count, 0: the session `Disconnect` ended is forgotten. A's next link tells
   B nothing, B keeps its link to A, closed at A's end, and the `Down` goes on

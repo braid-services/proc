@@ -105,18 +105,18 @@ Nothing a new session carries is dispatched before the old session's
 `Down`s, and the old session's end fails no call and fires no watch that
 went on the new one.
 
-- **Enforced by:** `settling`, `settled`: `serveLink` waits before its link
-  goes in, `admit` before a dialed link does
+- **Enforced by:** `settling`, `settled`: `admitIn` waits before an inbound
+  link goes in, `admitOut` before a dialed link does
 - **Guards:** TestNewSessionWaitsForTheOldOnesDown,
   TestNewStreamsSettleInOrder,
   TestAHeldLinkOfAReplacedIncarnationStaysFenced,
   TestLinkRefusedWhenANewerIncarnationCameMeanwhile,
   TestALateSessionEndSparesTheNextSessionsCall,
   TestALateSessionEndSparesTheNextSessionsMonitor
-- **Broken on purpose:** `serveLink` went in without waiting for `settling`:
+- **Broken on purpose:** `admitIn` let a link in without waiting for `settling`:
   TestNewSessionWaitsForTheOldOnesDown, TestNewStreamsSettleInOrder,
   TestAHeldLinkOfAReplacedIncarnationStaysFenced,
-  TestLinkRefusedWhenANewerIncarnationCameMeanwhile. `admit` did not wait:
+  TestLinkRefusedWhenANewerIncarnationCameMeanwhile. `admitOut` did not wait:
   TestALateSessionEndSparesTheNextSessions{Call,Monitor},
   TestACallJoiningAStaleDialIsDialedAgain.
 
@@ -125,13 +125,13 @@ went on the new one.
 Every change to a peer's links counted in `settling` is settled once, when
 it is carried out, so the peer's next link never waits for ever.
 
-- **Enforced by:** `takeLinks` with `linksLost`, `outLost`, `serveLink`
+- **Enforced by:** `takeLinks` with `linksLost`, `outLost`, `installIn`
   (`defer n.settle`, even if a hook panics), `settle`
 - **Guards:** TestNewStreamsSettleInOrder,
   TestUnroutableReplyOrDownCutsThePeersLink,
   TestDialRefusedWhenANewerIncarnationCameMeanwhile,
   TestEachSettleUndoesOneChange
-- **Broken on purpose:** `serveLink` without its `settle`:
+- **Broken on purpose:** `installIn` without its `settle`:
   TestNewStreamsSettleInOrder. `outLost` without its:
   TestUnroutableReplyOrDownCutsThePeersLink. `linksLost` without its:
   TestDialRefusedWhenANewerIncarnationCameMeanwhile. `settle` deleting the
@@ -144,9 +144,9 @@ No inbound link goes in after one from the same incarnation whose `Hello`
 was numbered later; such a link, unread, ends the session its `Hello` named
 if that session is still on.
 
-- **Enforced by:** `lastIn`, `hellos`, `serveLink`
+- **Enforced by:** `lastIn`, `hellos`, `admitIn`
 - **Guards:** TestLinkAfterTheNextOne
-- **Broken on purpose:** `serveLink` without the `lastIn` check:
+- **Broken on purpose:** `admitIn` without the `lastIn` check:
   TestLinkAfterTheNextOne.
 
 ## I07 A peer is declared down from its inbound link
@@ -156,11 +156,11 @@ what was read from it is dispatched, or when there is none; an outbound
 failure alone only drops the outbound link.
 
 - **Enforced by:** `outLost` (down only with no inbound link), `inLost`,
-  `peerDown`; `serveLink` waits for its reader, never for the stream's
+  `peerDown`; `readFrames` waits for its reader, never for the stream's
   context
 - **Guards:** TestOutboundLostWhileInboundAlive
 - **Broken on purpose:** `outLost` declared the peer down with an inbound
-  link up: TestOutboundLostWhileInboundAlive. `serveLink` selecting on its
+  link up: TestOutboundLostWhileInboundAlive. `readFrames` selecting on its
   stream's context as well: nothing fails, see below.
 
 ## I08 Both ends count the same sessions
@@ -173,9 +173,9 @@ the dialer ended since, and is dropped without backing off; a handshake that
 counts more than `MaxUint64/2`, which no node reaches, is refused either
 way, so a count taken is counted on without wrapping (S5).
 
-- **Enforced by:** `epochs`, `supersede`, `serveLink` (the `Hello` counts
+- **Enforced by:** `epochs`, `supersede`, `helloSession` (the `Hello` counts
   `max(ours, theirs)`, ours 0 for a new incarnation), `finishDial`
-  (`errSessionEnded`), `memberEvent`, `maxSessions` (`serveLink`,
+  (`errSessionEnded`), `memberEvent`, `maxSessions` (`dialerOf`,
   `handshake`)
 - **Guards:** TestHelloCountsMoreEndedSessions,
   TestHelloFromASessionThatEnded, TestLinkFromAPeerThatEndedItsSession,
@@ -192,14 +192,14 @@ way, so a count taken is counted on without wrapping (S5).
   count, not the larger: TestLinkFromAPeerThatEndedItsSession. `takeLinks`
   counted no ended session: TestACallJoiningAStaleDialIsDialedAgain,
   TestLinkAfterTheNextOne. `outLost` counted none:
-  TestHelloFromASessionThatEnded. `serveLink` not counting a new
+  TestHelloFromASessionThatEnded. `helloSession` not counting a new
   incarnation's sessions from 0, the check dropped:
   TestReplyToAnEarlierIncarnationIsDropped; the check negated (gremlins'
   survivor): nothing failed. TestBothEndsCountTheSameSessions was written,
   and fails for both. `memberEvent` keeping the count for an incarnation
   reported newer: nothing fails, see below. `supersede`'s `ended` ignoring a
   restart (go-mutesting's survivor): TestARestartEndsTheOldSessionAsOne,
-  which checks the reason the old session ends with. `serveLink` took the
+  which checks the reason the old session ends with. `dialerOf` took the
   dialer's count, or `handshake` the `Hello`'s, however large (S5): nothing
   failed; TestASessionCountNoNodeReachesIsRefused was written, and fails for
   each.
@@ -211,8 +211,8 @@ newest it has seen, for as long as it runs: nothing lifts the fence, not
 `Disconnect`, not Membership reporting the newest gone (D12, D13); a newer
 incarnation's links replace the older one's.
 
-- **Enforced by:** `newest`, `stale`, `meet`, `supersede`, `serveLink`,
-  `admit`, `memberEvent`, `recordMember`
+- **Enforced by:** `newest`, `stale`, `meet`, `supersede`, `helloSession`,
+  `admitIn`, `admitOut`, `memberEvent`, `recordMember`
 - **Guards:** TestOldIncarnationIsRefused,
   TestDialReachingAnOldIncarnationFails,
   TestNewIncarnationDropsTheOldOnesLinks, TestDisconnectKeepsTheFence,
@@ -409,7 +409,7 @@ and count only from the peer they answer.
 
 No bytes a peer sends make a node panic or stall.
 
-- **Enforced by:** `dispatch`, `serveLink`, `handshake`, the generated
+- **Enforced by:** `dispatch`, `serveLink` (`dialerOf`), `handshake`, the generated
   getters
 - **Guards:** FuzzDispatch, FuzzServeLink
 - **Broken on purpose:** `dispatch` cut an exit's reason to its first byte,
@@ -444,7 +444,7 @@ not, or whose text cannot travel, is not listed. A new string or unbounded
 field on an envelope goes through one of these.
 
 - **Enforced by:** `encode`, `fits`, `replyEnv`, `wireText`, `wireName`,
-  `validNode` (`NewNode`, `getOut`, `serveLink`, `recordMember`)
+  `validNode` (`NewNode`, `getOut`, `dialerOf`, `recordMember`)
 - **Guards:** TestMaxMessageSize, TestUnsendableIsRefusedAndTheLinkStays,
   TestUnsendableReplyIsAnError, TestNamesAndReasonsTravelAsText,
   TestPeerTextThatCannotTravel, TestMembers, TestANodeNameIsPrintableASCII
@@ -452,7 +452,7 @@ field on an envelope goes through one of these.
   TestUnsendableIsRefusedAndTheLinkStays, TestUnsendableReplyIsAnError.
   `wireText` cut nothing: TestNamesAndReasonsTravelAsText. `wireName` sent a
   name that cannot travel: TestNamesAndReasonsTravelAsText. `getOut` dialed
-  a name that cannot travel: TestPeerTextThatCannotTravel; `serveLink` took
+  a name that cannot travel: TestPeerTextThatCannotTravel; `dialerOf` took
   one: TestPeerTextThatCannotTravel. `recordMember` listed any member:
   TestMembers, TestMemberHooks. `encode` took metadata that is not UTF-8:
   TestUnsendableIsRefusedAndTheLinkStays. Node names were held to valid
@@ -590,7 +590,7 @@ say whether nodes of the last release and this one can share a cluster;
 until v0.1.0, which version 1 is first spoken by, it replaces version 1's
 hash instead (D8).
 
-- **Enforced by:** `protoVersion`, checked by `handshake` and `serveLink`;
+- **Enforced by:** `protoVersion`, checked by `handshake` and `dialerOf`;
   the hash of each version's wire in `wireHashes`
 - **Guards:** TestTheWireChangesWithItsVersion
 - **Broken on purpose:** the handshake's session key renamed, with
@@ -725,7 +725,7 @@ metadata is its own, not a map the application may change once `Send` or
   - A link's writer started without `unlabelled`: the dial's goroutine that
     starts it is unlabelled already, so it inherits nothing; the same holds
     of the inbound reader, which starts on gRPC's handler goroutine.
-  - `serveLink` selecting on its stream's context: it would drop only frames
+  - `readFrames` selecting on its stream's context: it would drop only frames
     of a peer that cancelled its stream, and gRPC's server may return that
     cancel from `Recv` ahead of frames still buffered anyway (its
     `recvBufferReader` selects between the two). What I07 promises holds
