@@ -57,18 +57,19 @@ test named was written then, and fails with the edit.
 Messages from one sender to one process arrive in the order they were sent,
 local or remote.
 
-- **Enforced by:** the mailbox and each link's queue are FIFO (`queue`); one
+- **Enforced by:** the mailbox and each link's queue are FIFO (`mailbox`,
+  `linkQueue`); one
   outbound link per peer (`getOut`), one writer (`writeLoop`) that keeps a
   batch's order and puts what it did not write back in front (`putBack`);
   `inLink.deliver` dispatches a frame's envelopes in order
 - **Guards:** TestRemoteOrdering, TestDispatchAnswersKeepTheirOrder,
-  TestQueuePutBack, FuzzScenario
+  TestLinkQueuePutBack, FuzzScenario
 - **FuzzScenario:** per-sender order
 - **Model:** InOrder (`messages`)
 - **Broken on purpose:** `inLink.deliver` dispatched a frame's envelopes
   last first: TestRemoteOrdering, TestDispatchAnswersKeepTheirOrder,
   FuzzScenario. `putBack` put what the writer did not write behind what was
-  queued since: TestQueuePutBack.
+  queued since: TestLinkQueuePutBack.
 
 ## I02 A process's last message comes before its Down
 
@@ -403,7 +404,7 @@ A local `Send` allocates nothing and never panics; a configuration error is
 `NewNode`'s, never later.
 
 - **Enforced by:** the send path passes `dest` and `item` by value, and the
-  mailbox reuses its buffers (`queue`); `NewNode` validates
+  mailbox reuses its buffers (`mailbox`); `NewNode` validates
 - **Guards:** TestNewNodeValidation, TestALocalSendAllocatesNothing,
   TestANodeNameIsPrintableASCII
 - **Broken on purpose:** a debug log of the target on every send, which

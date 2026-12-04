@@ -18,7 +18,7 @@ import (
 func TestLinkEdges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, name: "me", mbox: newQueue[item](true)}
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, name: "me", mbox: newMailbox()}
 		p.ctx, p.cancel = n.ctx, func(error) { t.Fatal("ended by an unlinked process") }
 		n.mu.Lock()
 		n.procs[5] = p
@@ -56,8 +56,8 @@ func TestWatchPlacedAsTheWatcherExits(t *testing.T) {
 	func() {
 		for _, link := range []bool{false, true} {
 			n := newTestNode(t, "a")
-			target := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 6}, mbox: newQueue[item](true)}
-			p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+			target := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 6}, mbox: newMailbox()}
+			p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 			n.mu.Lock()
 			n.procs[6] = target
 			n.mu.Unlock()

@@ -23,7 +23,7 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 		type ping = procv1.Hello
 		peer := Addr[*ping]{pid: PID{Node: "b", Incarnation: 2, ID: 1}}
 		queued := func() *procv1.Envelope {
-			for deadline := time.Now().Add(5 * time.Second); l.q.len() == 0; time.Sleep(time.Millisecond) {
+			for deadline := time.Now().Add(5 * time.Second); waiting(l.q) == 0; time.Sleep(time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the call was never queued")
 				}
@@ -69,7 +69,7 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 func TestFailLocalCalls(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 		local, peer := make(chan callResult, 1), openCall{from: PID{Node: "b", Incarnation: 2, ID: 7}, ref: 3}
 		for _, c := range []struct {
 			from PID

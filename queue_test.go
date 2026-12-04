@@ -5,62 +5,122 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
+
+	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-func TestQueue(t *testing.T) {
+// it is a mailbox item told apart by n.
+func it(n uint64) item { return item{ref: n} }
+
+// refs are the items' n.
+func refs(items []item) []uint64 {
+	var out []uint64
+	for _, v := range items {
+		out = append(out, v.ref)
+	}
+	return out
+}
+
+// env is an envelope told apart by n.
+func env(n uint64) *procv1.Envelope { return &procv1.Envelope{Ref: n} }
+
+// envRefs are the envelopes' n.
+func envRefs(envs []*procv1.Envelope) []uint64 {
+	var out []uint64
+	for _, e := range envs {
+		out = append(out, e.GetRef())
+	}
+	return out
+}
+
+// offerUnbounded offers v to q with no bound, as a test queues an envelope
+// by hand.
+func offerUnbounded(q *linkQueue, v *procv1.Envelope) bool {
+	ok, _ := q.offer(v, int64(bodySize(v)), bound{})
+	return ok
+}
+
+// waiting is how many envelopes wait in q to be drained.
+func waiting(q *linkQueue) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.in)
+}
+
+// The mailbox's producers' fields take its first 64 bytes, and the
+// consumer's start after them.
+func TestMailboxKeepsItsSidesApart(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) != 8 {
+		t.Skip("the layout is for 64-bit")
+	}
+	if off := unsafe.Offsetof(mailbox{}.out); off != 64 {
+		t.Fatalf("the consumer's fields start at %d", off)
+	}
+}
+
+func TestMailbox(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		q := newQueue[int](true)
+		q := newMailbox()
 		if _, ok := q.tryPop(); ok || q.oldestStamp() != 0 {
 			t.Fatal("empty")
 		}
 		before := time.Now().UnixNano()
-		for i := 1; i <= 3; i++ {
-			q.push(i)
+		for i := uint64(1); i <= 3; i++ {
+			q.push(it(i))
 		}
 		// Before the consumer takes a batch, the oldest is when the first came.
 		first := q.oldestStamp()
 		if q.len() != 3 || first < before || first > time.Now().UnixNano() {
 			t.Fatalf("len %d oldest %d", q.len(), first)
 		}
-		if v, _ := q.tryPop(); v != 1 || q.oldestStamp() != first || !q.tookBatch() {
-			t.Fatalf("pop %d oldest %d", v, q.oldestStamp())
+		if v, _ := q.tryPop(); v.ref != 1 || q.oldestStamp() != first || !q.tookBatch() {
+			t.Fatalf("pop %d oldest %d", v.ref, q.oldestStamp())
 		}
-		q.push(4) // lands in the producers' buffer while the consumer holds 2, 3
-		for want := 2; want <= 4; want++ {
-			if v, ok := q.tryPop(); !ok || v != want {
-				t.Fatalf("pop %d: %d %v", want, v, ok)
+		q.push(it(4)) // lands in the producers' buffer while the consumer holds 2, 3
+		for want := uint64(2); want <= 4; want++ {
+			if v, ok := q.tryPop(); !ok || v.ref != want {
+				t.Fatalf("pop %d: %d %v", want, v.ref, ok)
 			}
 		}
 		if q.len() != 0 || q.oldestStamp() != 0 {
-			t.Fatal("drained queue reports items")
+			t.Fatal("drained mailbox reports items")
 		}
-		// Buffers are reused: a queue that is kept up with stops allocating.
-		if n := testing.AllocsPerRun(100, func() { q.push(1); q.tryPop() }); n != 0 {
+		// Buffers are reused: a mailbox that is kept up with stops allocating.
+		if n := testing.AllocsPerRun(100, func() { q.push(it(1)); q.tryPop() }); n != 0 {
 			t.Fatalf("%v allocs per push and pop", n)
 		}
 		// What the consumer swapped in but did not pop, and what producers
-		// queued since, are both returned once the queue closes.
-		q.push(5)
-		q.push(6)
+		// queued since, are both returned once the mailbox closes.
+		q.push(it(5))
+		q.push(it(6))
 		q.tryPop()
-		q.push(7)
+		q.push(it(7))
 		rest := append(q.taken(), q.close()...)
-		if len(rest) != 2 || rest[0] != 6 || rest[1] != 7 || q.len() != 0 {
-			t.Fatalf("rest %v, len %d", rest, q.len())
+		if !slices.Equal(refs(rest), []uint64{6, 7}) || q.len() != 0 {
+			t.Fatalf("rest %v, len %d", refs(rest), q.len())
 		}
-		if q.push(8) {
+		if q.push(it(8)) {
 			t.Fatal("push after close")
 		}
-		// drain hands over batches.
-		d := newQueue[int](false)
-		d.push(1)
-		d.push(2)
-		if b := d.drain(); len(b) != 2 || d.len() != 0 {
-			t.Fatalf("batch %v", b)
+	})
+}
+
+// A link's queue hands over batches.
+func TestLinkQueueDrains(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newLinkQueue()
+		offerUnbounded(d, env(1))
+		offerUnbounded(d, env(2))
+		if b := d.drain(); len(b) != 2 || waiting(d) != 0 {
+			t.Fatalf("batch %v", envRefs(b))
 		}
-		d.push(3)
-		if b := d.drain(); len(b) != 1 || b[0] != 3 {
-			t.Fatalf("batch %v", b)
+		offerUnbounded(d, env(3))
+		if b := d.drain(); !slices.Equal(envRefs(b), []uint64{3}) {
+			t.Fatalf("batch %v", envRefs(b))
+		}
+		if d.drain() != nil {
+			t.Fatal("an empty queue drained a batch")
 		}
 	})
 }
@@ -68,18 +128,18 @@ func TestQueue(t *testing.T) {
 // putBack returns items to the front of an open queue, and refuses a closed
 // one.
 // Guards I01.
-func TestQueuePutBack(t *testing.T) {
+func TestLinkQueuePutBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		q := newQueue[int](false)
-		q.push(3)
-		if !q.putBack([]int{1, 2}) || q.len() != 3 {
+		q := newLinkQueue()
+		offerUnbounded(q, env(3))
+		if !q.putBack([]*procv1.Envelope{env(1), env(2)}) || waiting(q) != 3 {
 			t.Fatal("put back refused")
 		}
-		if got := q.drain(); !slices.Equal(got, []int{1, 2, 3}) {
-			t.Fatalf("got %v", got)
+		if got := q.drain(); !slices.Equal(envRefs(got), []uint64{1, 2, 3}) {
+			t.Fatalf("got %v", envRefs(got))
 		}
 		q.close()
-		if q.putBack([]int{4}) {
+		if q.putBack([]*procv1.Envelope{env(4)}) {
 			t.Fatal("put back into a closed queue")
 		}
 	})
@@ -87,15 +147,15 @@ func TestQueuePutBack(t *testing.T) {
 
 // A queue sealed once its consumer has everything refuses what comes later,
 // and one that still holds items stays open.
-func TestQueueSealIfEmpty(t *testing.T) {
+func TestLinkQueueSealIfEmpty(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		q := newQueue[int](false)
-		q.push(1)
+		q := newLinkQueue()
+		offerUnbounded(q, env(1))
 		if q.sealIfEmpty() {
 			t.Fatal("sealed with an item waiting")
 		}
 		q.drain()
-		if !q.sealIfEmpty() || q.push(2) {
+		if !q.sealIfEmpty() || offerUnbounded(q, env(2)) {
 			t.Fatal("a sealed queue took an item")
 		}
 	})
@@ -104,31 +164,31 @@ func TestQueueSealIfEmpty(t *testing.T) {
 // A bound refuses what is offered under it once the queue holds as much as
 // it allows, by items or by bytes, counting everything offered until the
 // consumer releases it: taking it is not enough.
-func TestQueueBound(t *testing.T) {
+func TestLinkQueueBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		q := newQueue[int](false)
+		q := newLinkQueue()
 		two := bound{items: 2}
-		for i := range 2 {
-			if ok, full := q.offer(i, 10, two); !ok || full {
+		for i := range uint64(2) {
+			if ok, full := q.offer(env(i), 10, two); !ok || full {
 				t.Fatalf("offer %d refused", i)
 			}
 		}
-		if ok, full := q.offer(2, 10, two); ok || !full {
+		if ok, full := q.offer(env(2), 10, two); ok || !full {
 			t.Fatal("a full queue took an item")
 		}
 		// No bound: taken, and counted.
-		if ok, _ := q.offer(3, 10, bound{}); !ok {
+		if ok, _ := q.offer(env(3), 10, bound{}); !ok {
 			t.Fatal("an offer with no bound refused")
 		}
 		if items, bytes := q.holding(); items != 3 || bytes != 30 {
 			t.Fatalf("holding %d, %d bytes", items, bytes)
 		}
 		q.drain()
-		if ok, _ := q.offer(4, 10, two); ok {
+		if ok, _ := q.offer(env(4), 10, two); ok {
 			t.Fatal("room before the consumer released anything")
 		}
 		q.release(2, 20)
-		if ok, _ := q.offer(4, 10, two); !ok {
+		if ok, _ := q.offer(env(4), 10, two); !ok {
 			t.Fatal("no room after a release")
 		}
 		if items, bytes := q.holding(); items != 2 || bytes != 20 {
@@ -136,42 +196,42 @@ func TestQueueBound(t *testing.T) {
 		}
 
 		// The item that reaches the bytes goes in; the next waits for room.
-		b := newQueue[int](false)
+		b := newLinkQueue()
 		kb := bound{bytes: 1000}
 		for _, size := range []int64{600, 600} {
-			if ok, _ := b.offer(0, size, kb); !ok {
+			if ok, _ := b.offer(env(0), size, kb); !ok {
 				t.Fatalf("%d bytes refused", size)
 			}
 		}
-		if ok, full := b.offer(0, 1, kb); ok || !full {
+		if ok, full := b.offer(env(0), 1, kb); ok || !full {
 			t.Fatal("took an item past the bytes")
 		}
 		b.release(1, 600)
-		if ok, _ := b.offer(0, 1, kb); !ok {
+		if ok, _ := b.offer(env(0), 1, kb); !ok {
 			t.Fatal("no room after a release")
 		}
 
 		// Closed is not full.
 		b.close()
-		if ok, full := b.offer(0, 0, bound{}); ok || full {
+		if ok, full := b.offer(env(0), 0, bound{}); ok || full {
 			t.Fatal("a closed queue")
 		}
 	})
 }
 
-// A stamped queue's oldest item is the first of what waits, one alone
-// included: a later push does not restamp it, and a queue its consumer has
-// used up holds nothing old, even once the consumer looks again.
-func TestQueueStampsTheFirstOfABatch(t *testing.T) {
+// A mailbox's oldest item is the first of what waits, one alone included: a
+// later push does not restamp it, and a mailbox its consumer has used up
+// holds nothing old, even once the consumer looks again.
+func TestMailboxStampsTheFirstOfABatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		q := newQueue[int](true)
+		q := newMailbox()
 		first := time.Now().UnixNano()
-		q.push(1)
+		q.push(it(1))
 		if got := q.oldestStamp(); got != first {
 			t.Fatalf("one item: oldest %d, want %d", got, first)
 		}
 		time.Sleep(time.Second)
-		q.push(2)
+		q.push(it(2))
 		if got := q.oldestStamp(); got != first {
 			t.Fatalf("two items: oldest %d, want %d", got, first)
 		}
@@ -179,7 +239,7 @@ func TestQueueStampsTheFirstOfABatch(t *testing.T) {
 			q.tryPop()
 		}
 		if _, ok := q.tryPop(); ok {
-			t.Fatal("popped from an empty queue")
+			t.Fatal("popped from an empty mailbox")
 		}
 		if got := q.oldestStamp(); got != 0 {
 			t.Fatalf("empty: oldest %d", got)
@@ -189,7 +249,7 @@ func TestQueueStampsTheFirstOfABatch(t *testing.T) {
 
 // A bound is reached at its count exactly, in items or in bytes, the
 // smallest included.
-func TestQueueBoundIsReachedExactly(t *testing.T) {
+func TestLinkQueueBoundIsReachedExactly(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		limit bound
@@ -199,21 +259,21 @@ func TestQueueBoundIsReachedExactly(t *testing.T) {
 		{"one byte", bound{bytes: 1}, 1},
 		{"the bytes exactly", bound{bytes: 1000}, 1000},
 	} {
-		q := newQueue[int](false)
-		if ok, _ := q.offer(0, c.size, c.limit); !ok {
+		q := newLinkQueue()
+		if ok, _ := q.offer(env(0), c.size, c.limit); !ok {
 			t.Fatalf("%s: the first offer refused", c.name)
 		}
-		if ok, full := q.offer(0, 0, c.limit); ok || !full {
+		if ok, full := q.offer(env(0), 0, c.limit); ok || !full {
 			t.Fatalf("%s: took an item past the bound", c.name)
 		}
 	}
 }
 
 // An offer a closed queue refuses lets go of the queue's lock.
-func TestQueueOfferToAClosedQueueUnlocks(t *testing.T) {
-	q := newQueue[int](false)
+func TestLinkQueueOfferToAClosedQueueUnlocks(t *testing.T) {
+	q := newLinkQueue()
 	q.close()
-	if ok, _ := q.offer(0, 0, bound{}); ok {
+	if ok, _ := q.offer(env(0), 0, bound{}); ok {
 		t.Fatal("a closed queue took an item")
 	}
 	if !q.mu.TryLock() {
@@ -224,19 +284,19 @@ func TestQueueOfferToAClosedQueueUnlocks(t *testing.T) {
 
 // What taken returns is taken: the consumer finds none of it again, and
 // pops what comes later.
-func TestQueueTakenLeavesNothingToPop(t *testing.T) {
-	q := newQueue[int](false)
-	q.push(1)
-	q.push(2)
+func TestMailboxTakenLeavesNothingToPop(t *testing.T) {
+	q := newMailbox()
+	q.push(it(1))
+	q.push(it(2))
 	q.tryPop()
-	if rest := q.taken(); !slices.Equal(rest, []int{2}) {
-		t.Fatalf("taken %v", rest)
+	if rest := q.taken(); !slices.Equal(refs(rest), []uint64{2}) {
+		t.Fatalf("taken %v", refs(rest))
 	}
 	if v, ok := q.tryPop(); ok {
-		t.Fatalf("popped %d again", v)
+		t.Fatalf("popped %d again", v.ref)
 	}
-	q.push(3)
-	if v, ok := q.tryPop(); !ok || v != 3 {
-		t.Fatalf("pop %d %v", v, ok)
+	q.push(it(3))
+	if v, ok := q.tryPop(); !ok || v.ref != 3 {
+		t.Fatalf("pop %d %v", v.ref, ok)
 	}
 }

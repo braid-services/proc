@@ -56,7 +56,7 @@ func TestDispatchMalformed(t *testing.T) {
 		delete(n.pending, 8)
 		// Down for a process that does not exist, and for a ref it never held.
 		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: 1})
-		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 		n.procs[5] = p
 		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: p.pid.Incarnation, ToId: p.pid.ID, Ref: 1})
 		if p.mbox.len() != 0 {
@@ -158,7 +158,7 @@ func TestAnAnswerOnceStoppedDialsNoOne(t *testing.T) {
 func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 		p.ctx, p.cancel = n.ctx, func(error) { t.Fatal("ended by a link") }
 		p.trapExit.Store(true)
 		n.mu.Lock()
@@ -216,7 +216,7 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 func TestADownForAWatchTakenBackEndsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 		for _, node := range []string{"", "b"} {
 			if _, _, ok := p.dropWatch(Ref{Node: "a", ID: 1}, node); ok {
 				t.Fatalf("a Down from %q ended a watch p does not hold", node)

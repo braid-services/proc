@@ -74,7 +74,7 @@ type outLink struct {
 	cc      *grpc.ClientConn
 	stream  grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]
 	cancel  context.CancelFunc
-	q       *queue[*procv1.Envelope]
+	q       *linkQueue
 	done    chan struct{}
 	once    sync.Once
 	closing atomic.Bool

@@ -67,7 +67,7 @@ func testConn(t *testing.T) *grpc.ClientConn {
 // testOutLink is an outbound link from n to peer built by hand, with no
 // stream and no writer until the test gives it them.
 func testOutLink(t *testing.T, n *Node, peer NodeID) *outLink {
-	return &outLink{node: n, peer: peer, cc: testConn(t), q: newQueue[*procv1.Envelope](false), done: make(chan struct{}),
+	return &outLink{node: n, peer: peer, cc: testConn(t), q: newLinkQueue(), done: make(chan struct{}),
 		cancel: func() {}}
 }
 

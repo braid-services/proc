@@ -121,7 +121,7 @@ The package's files, each one concern:
 | `mailbox.go` | `Msg`, `Receive`, and the busy clock |
 | `addr.go` | `Addr[M]`, typed `Send` and `Call`, `Caller`, metadata |
 | `pid.go` | `PID`, `Name`, `Target`, `Ref`, `Down`, `Exited`, `Metadata`, reasons, the errors |
-| `queue.go` | the mailbox's and a link's queue |
+| `queue.go` | a process's queue (`mailbox`) and an outbound link's (`linkQueue`) |
 | `admit.go` | `AdmitAll`, `Op`, `Policy` |
 | `names.go` | `Global` and `Names` |
 | `hooks.go` | `Hooks` and what they are given, `NopHooks`, `JoinHooks`, `NodeID` |

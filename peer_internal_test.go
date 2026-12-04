@@ -223,7 +223,7 @@ func TestAStreamThatEndedUnderAWriteEndsAsRecvSays(t *testing.T) {
 func TestFinishArms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mk := func() *outLink {
-			return &outLink{peer: NodeID{Name: "b"}, q: newQueue[*procv1.Envelope](false), done: make(chan struct{}),
+			return &outLink{peer: NodeID{Name: "b"}, q: newLinkQueue(), done: make(chan struct{}),
 				cancel: func() {}}
 		}
 		// Caller's ctx expires before the peer ends the stream.
@@ -251,7 +251,7 @@ func TestFinishArms(t *testing.T) {
 func TestOutboundLostWhileInboundAlive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		out := &outLink{peer: NodeID{Name: "b"}, q: newQueue[*procv1.Envelope](false), done: make(chan struct{}),
+		out := &outLink{peer: NodeID{Name: "b"}, q: newLinkQueue(), done: make(chan struct{}),
 			cancel: func() {}}
 		out.once.Do(func() {})
 		in := &inLink{peer: NodeID{Name: "b"}, done: make(chan struct{})}

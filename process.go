@@ -25,7 +25,7 @@ type proc struct {
 	label   string
 	typ     string
 	parent  PID
-	mbox    *queue[item]
+	mbox    *mailbox
 	limit   int64 // WithMailboxLimit; 0 is none
 	sys     chan inspectReq
 	inspect func() map[string]string
@@ -218,7 +218,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 		label:   o.label,
 		typ:     typ,
 		parent:  parentPID(parent),
-		mbox:    newQueue[item](true),
+		mbox:    newMailbox(),
 		limit:   int64(o.mailboxLimit),
 		sys:     make(chan inspectReq),
 		inspect: o.inspect,

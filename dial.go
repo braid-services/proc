@@ -335,7 +335,7 @@ func (n *Node) dial(peer string) (*outLink, error) {
 		cc:          cc,
 		stream:      stream,
 		cancel:      scancel,
-		q:           newQueue[*procv1.Envelope](false),
+		q:           newLinkQueue(),
 		done:        make(chan struct{}),
 		written:     make(chan struct{}),
 	}

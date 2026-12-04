@@ -56,7 +56,7 @@ func newSettleEnv(t *testing.T) settleEnv {
 			close(h.release)
 		}
 	})
-	p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newQueue[item](true)}
+	p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 	n.mu.Lock()
 	n.procs[5] = p
 	n.mu.Unlock()
@@ -72,7 +72,7 @@ func (e settleEnv) links(t *testing.T, inc uint64) *inLink {
 	if err := encodeBody(env, &procv1.Hello{}); err != nil {
 		t.Fatal(err)
 	}
-	out.q.push(env)
+	offerUnbounded(out.q, env)
 	in := &inLink{peer: NodeID{Name: "b", Incarnation: inc}, done: make(chan struct{})}
 	e.n.mu.Lock()
 	e.n.out["b"], e.n.in["b"] = out, in
