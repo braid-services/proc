@@ -299,7 +299,7 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts, monitor bool) (Ref, erro
 // admitChild's locks, n.mu and the parent's, while the child is not yet
 // registered, so that nothing else reaches it.
 func (n *Node) spawnWatch(watched, by *proc, into *map[Ref]monitorTarget) Ref {
-	r := Ref{Node: n.id.Name, ID: n.nextRef.Add(1)}
+	r := n.newRef()
 	if *into == nil {
 		*into = map[Ref]monitorTarget{}
 	}

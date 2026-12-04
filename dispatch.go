@@ -14,17 +14,11 @@ import (
 func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	p := n.lookup(to, name)
 	if p == nil {
-		n.deadLetter(it.from, to, it.body, ReasonNoProc)
-		if it.ref != 0 {
-			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
-		}
+		n.undelivered(to, it, reply, ReasonNoProc, procv1.Status_STATUS_NOPROC)
 		return
 	}
 	if !p.accept(it.body) {
-		n.deadLetter(it.from, p.pid, it.body, ReasonType)
-		if it.ref != 0 {
-			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_TYPE, "", true)
-		}
+		n.undelivered(p.pid, it, reply, ReasonType, procv1.Status_STATUS_TYPE)
 		return
 	}
 	if n.hooks != nil {
@@ -39,15 +33,19 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 	switch {
 	case queued:
 	case full:
-		n.deadLetter(it.from, p.pid, it.body, ReasonMailboxFull)
-		if it.ref != 0 {
-			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_MAILBOX_FULL, "", true)
-		}
+		n.undelivered(p.pid, it, reply, ReasonMailboxFull, procv1.Status_STATUS_MAILBOX_FULL)
 	default:
-		n.deadLetter(it.from, p.pid, it.body, ReasonNoProc)
-		if it.ref != 0 {
-			_ = n.reply(it.from, it.ref, answerTo{ch: reply, via: it.via}, nil, procv1.Status_STATUS_NOPROC, "", true)
-		}
+		n.undelivered(p.pid, it, reply, ReasonNoProc, procv1.Status_STATUS_NOPROC)
+	}
+}
+
+// undelivered counts it, which went to to, a dead letter for reason, and, if
+// it is a call, refuses it with status: its caller of this node waits on
+// reply.
+func (n *Node) undelivered(to PID, it item, reply chan<- callResult, reason string, status procv1.Status) {
+	n.deadLetter(it.from, to, it.body, reason)
+	if it.ref != 0 {
+		n.refuseCall(it.from, it.ref, answerTo{ch: reply, via: it.via}, status)
 	}
 }
 
@@ -78,9 +76,9 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 		n.deadLetter(from, to, nil, ReasonDenied)
 		switch op {
 		case OpCall:
-			_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_NOPROC, "", true)
+			n.refuseCall(from, ref, answerTo{via: via}, procv1.Status_STATUS_NOPROC)
 		case OpMonitor:
-			_ = n.down(to, from, ref, ReasonNoProc, via, true)
+			n.downNoProc(to, from, ref, via)
 		}
 		return
 	}
@@ -123,7 +121,7 @@ func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.
 	if err != nil {
 		n.log.Warn("undecodable call", "err", err)
 		n.deadLetter(from, to, nil, ReasonType)
-		_ = n.reply(from, ref, answerTo{via: via}, nil, procv1.Status_STATUS_TYPE, "", true)
+		n.refuseCall(from, ref, answerTo{via: via}, procv1.Status_STATUS_TYPE)
 		return
 	}
 	it := item{from: from, body: body, md: env.GetMetadata(), ref: ref, via: via}

@@ -234,6 +234,12 @@ func (n *Node) reply(to PID, ref uint64, a answerTo, body proto.Message, status 
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }
 
+// refuseCall answers a call this node did not hand to a process with status
+// alone, as dispatch does: it never waits for a dial (see routeOrCut).
+func (n *Node) refuseCall(to PID, ref uint64, a answerTo, status procv1.Status) {
+	_ = n.reply(to, ref, a, nil, status, "", true)
+}
+
 // replyEnv is the envelope of a reply to a caller of a peer, with no body if
 // body is nil, and why it cannot be sent as it is, if it cannot. It names no
 // sender: the peer reads only its ref, by the link it came on.
