@@ -15,7 +15,8 @@ its phases say what comes next and when each is done. Read it before starting
 work, and keep it current: an open question that is settled moves into the
 decisions table, and a phase's step that changes is changed there first.
 
-The package: `node.go` (`Config`, `Node` and its lock order, `NewNode`,
+The package: `node.go` (`Config`, `Node` and its lock order, its `phase`
+and the `teardown` channels Stop waits on, `NewNode`,
 `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's
 `Exit`), `membership.go` (`Resolver`, `Membership` and their
 static forms, `Members`, `recordMember`, `memberEvent`), `link.go`

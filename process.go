@@ -243,7 +243,7 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, opts []SpawnOpt
 	switch {
 	case parent != nil && parent.exited:
 		err = ErrNoProc // a process that has exited spawns nothing
-	case n.stopping:
+	case n.phase != phaseOpen:
 		err = ErrNodeStopped
 	case n.names[o.name] != nil: // "" is never registered
 		err = ErrNameTaken

@@ -485,7 +485,7 @@ func TestDialSharingAndStopWhileDialing(t *testing.T) {
 		go func() {
 			for {
 				n.mu.Lock()
-				stopped := n.stopped
+				stopped := n.phase == phaseStopped
 				n.mu.Unlock()
 				if stopped {
 					close(release)
@@ -602,10 +602,13 @@ func TestGetOutLooksAgainBeforeDialing(t *testing.T) {
 			t.Fatalf("got %p, %v", got, err)
 		}
 		unlink()
-		stopped := errHook{t.Context(), func() { n.mu.Lock(); n.stopped = true; n.mu.Unlock() }}
+		stopped := errHook{t.Context(), func() { n.mu.Lock(); n.phase = phaseStopped; n.mu.Unlock() }}
 		if _, err := n.getOut(stopped, "b"); !errors.Is(err, ErrNodeStopped) {
 			t.Fatalf("got %v", err)
 		}
+		n.mu.Lock()
+		n.phase = phaseOpen // so that the cleanup's Stop is the first, and tears the node down
+		n.mu.Unlock()
 	})
 }
 

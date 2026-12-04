@@ -396,7 +396,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	// one.
 	n.mu.Lock()
 	for {
-		if n.stopped {
+		if n.phase == phaseStopped {
 			n.mu.Unlock()
 			return status.Error(codes.Unavailable, ErrNodeStopped.Error())
 		}

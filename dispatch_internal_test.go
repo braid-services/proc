@@ -136,9 +136,13 @@ func TestAnAnswerOnceStoppedDialsNoOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = n.Stop(context.Background()) }()
+		defer func() {
+			if err := n.Stop(context.Background()); err != nil {
+				t.Error(err)
+			}
+		}()
 		n.mu.Lock()
-		n.stopped = true // as Stop leaves it while its outbound links flush, before it closes the inbound ones
+		n.phase = phaseStopped // as Stop leaves it while its outbound links flush, before it closes the inbound ones
 		n.mu.Unlock()
 		down := wire(procv1.Kind_KIND_DOWN, PID{Node: "a", Incarnation: 1, ID: 1}, PID{Node: "b", Incarnation: 1, ID: 1}, "")
 		if err := n.routeOrCut("b", down, nil, true); err != nil {
@@ -148,6 +152,9 @@ func TestAnAnswerOnceStoppedDialsNoOne(t *testing.T) {
 		if dialed.Load() {
 			t.Fatal("dialed b")
 		}
+		n.mu.Lock()
+		n.phase = phaseOpen // so that the deferred Stop is the first, and tears the node down
+		n.mu.Unlock()
 	})
 }
 

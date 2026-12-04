@@ -19,7 +19,7 @@ import (
 // outTo returns the link to peer, or nil if there is none. The caller holds
 // n.mu, shared or not.
 func (n *Node) outTo(peer string) (*outLink, error) {
-	if n.stopped {
+	if n.phase == phaseStopped {
 		return nil, ErrNodeStopped
 	}
 	return n.known(peer).out, nil
@@ -221,7 +221,7 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 	answers, cut := d.answers, d.cut
 	d.answers, d.cut = nil, nil
 	if err != nil {
-		if !n.stopped && !d.forgotten && err != errSessionEnded {
+		if n.phase != phaseStopped && !d.forgotten && err != errSessionEnded {
 			n.failedDial(peer, err, why, 0)
 		}
 		err = &LinkError{Peer: peer, Err: err, Unsent: true}
@@ -232,7 +232,7 @@ func (n *Node) finishDial(peer string, d *dialOp) {
 		}
 		p := n.record(peer)
 		p.backoff = nil
-		if n.stopped {
+		if n.phase == phaseStopped {
 			discard, l, err = l, nil, ErrNodeStopped
 		} else {
 			// Ahead of anything a sender queues once it sees the link.

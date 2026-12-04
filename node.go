@@ -133,6 +133,28 @@ type Config struct {
 	MaxQueuedBytes int
 }
 
+// phase is where a node is in its life, under n.mu. It only moves on.
+type phase uint8
+
+const (
+	phaseOpen     phase = iota // processes spawn, links go in
+	phaseStopping              // Stop began: no new processes
+	phaseStopped               // the links are taken to be closed: no new links
+)
+
+// teardown is the work the first Stop begins (tearDown), which every Stop
+// waits for, each until its own ctx is done. Each channel is closed once,
+// when its part is done: gone, taken, quiet and dialed in that order, unless
+// the first Stop gives up, which stops tearDown waiting for each; halted
+// once the first Stop returns.
+type teardown struct {
+	gone   chan struct{} // the processes have exited
+	taken  chan struct{} // the node is stopped, and its links taken from it to be closed
+	quiet  chan struct{} // no change to links is under way, and the writers of the links Stop closed are quiet
+	dialed chan struct{} // no dial is under way, and the calls still waiting have failed
+	halted chan struct{} // the first Stop returned
+}
+
 // Node hosts processes and links to peers. It is a plain value the
 // application constructs, registers on its gRPC server, starts and stops.
 // Its methods may be called from any goroutine.
@@ -174,23 +196,15 @@ type Node struct {
 	// or user code runs under mu or a process's mu (I23), so mu is let go
 	// before a link closes or a peer is declared down. Deliveries, and sends
 	// over a live link, only read, so they take mu shared.
-	mu       sync.RWMutex
-	procs    map[uint64]*proc      // this node's processes, by ID
-	names    map[string]*proc      // this node's processes, by name (WithName)
-	peers    map[string]*peerState // per peer name, its links, its dial and its sessions (see peerState)
-	hellos   atomic.Uint64         // numbers the Hellos of inbound links
-	members  map[string]Member     // what Membership reports up, by name (see Members)
-	watched  chan struct{}         // closed once the Membership's watch ends; nil before Start
-	stopping bool                  // Stop began: no new processes
-	stopped  bool                  // links closed: no new links
-	halted   chan struct{}         // closed once the first Stop returns
-	// The work the first Stop begins (tearDown), which every Stop waits for,
-	// each until its own ctx is done: each channel is closed once its part
-	// is done, quiet and dialed only once the links are closed.
-	taken  chan struct{} // the node is stopped, and its links taken from it to be closed
-	gone   chan struct{} // the processes have exited
-	quiet  chan struct{} // no change to links is under way, and the writers of the links Stop closed are quiet
-	dialed chan struct{} // no dial is under way, and the calls still waiting have failed
+	mu      sync.RWMutex
+	procs   map[uint64]*proc      // this node's processes, by ID
+	names   map[string]*proc      // this node's processes, by name (WithName)
+	peers   map[string]*peerState // per peer name, its links, its dial and its sessions (see peerState)
+	hellos  atomic.Uint64         // numbers the Hellos of inbound links
+	members map[string]Member     // what Membership reports up, by name (see Members)
+	watched chan struct{}         // closed once the Membership's watch ends; nil before Start
+	phase   phase                 // only moves on: open, stopping, stopped
+	stop    teardown              // what the first Stop began, which every Stop waits for
 	// closing counts the outbound links outLost or a teardown dropped,
 	// until each is closed and its writer quiet (closed): Stop waits for
 	// their dead letters, which no new link does.
@@ -245,11 +259,13 @@ func NewNode(cfg Config) (*Node, error) {
 		peers:    map[string]*peerState{},
 		members:  map[string]Member{},
 		starting: make(chan struct{}, 1),
-		halted:   make(chan struct{}),
-		taken:    make(chan struct{}),
-		gone:     make(chan struct{}),
-		quiet:    make(chan struct{}),
-		dialed:   make(chan struct{}),
+		stop: teardown{
+			gone:   make(chan struct{}),
+			taken:  make(chan struct{}),
+			quiet:  make(chan struct{}),
+			dialed: make(chan struct{}),
+			halted: make(chan struct{}),
+		},
 	}
 	n.settled = sync.NewCond(&n.mu)
 	n.linkBound = bound{items: int64(cfg.MaxQueued), bytes: int64(cfg.MaxQueuedBytes)}
@@ -302,7 +318,7 @@ func (n *Node) Start(ctx context.Context) error {
 	}
 	defer func() { <-n.starting }()
 	n.mu.Lock()
-	stopping := n.stopping
+	stopping := n.phase != phaseOpen
 	n.mu.Unlock()
 	if stopping {
 		return ErrNodeStopped
@@ -322,7 +338,7 @@ func (n *Node) Start(ctx context.Context) error {
 		}
 		watched := make(chan struct{})
 		n.mu.Lock()
-		stopping = n.stopping
+		stopping = n.phase != phaseOpen
 		if !late && !stopping {
 			n.watched = watched
 		}
@@ -377,19 +393,19 @@ func (n *Node) Start(ctx context.Context) error {
 func (n *Node) Stop(ctx context.Context) error {
 	giveUp := func() {}
 	n.mu.Lock()
-	again := n.stopping
-	n.stopping = true
+	again := n.phase != phaseOpen
+	n.phase = max(n.phase, phaseStopping)
 	watched := n.watched
 	n.mu.Unlock()
 	if again {
 		select {
-		case <-n.halted:
+		case <-n.stop.halted:
 		default:
 			// The caller may be a process the first Stop waits for.
 			return fmt.Errorf("proc: stop: %w: another Stop is under way", ErrNodeStopped)
 		}
 	} else {
-		defer close(n.halted)
+		defer close(n.stop.halted)
 		n.cancel()
 		// Only once this Stop gives up are tearDown's waits cut short, so
 		// one that returns nil has seen each part done.
@@ -397,13 +413,13 @@ func (n *Node) Stop(ctx context.Context) error {
 		defer cancel()
 		giveUp = func() {
 			cancel()
-			<-n.taken // closeLinks takes the links under mu, which no user code holds
+			<-n.stop.taken // closeLinks takes the links under mu, which no user code holds
 		}
 		go unlabelled(func() { n.tearDown(gaveUp) })()
 	}
 	// Every Stop waits for the same work, so one its ctx cuts short leaves
 	// nothing behind it waiting.
-	for _, done := range []<-chan struct{}{n.gone, n.quiet, n.dialed, watched} {
+	for _, done := range []<-chan struct{}{n.stop.gone, n.stop.quiet, n.stop.dialed, watched} {
 		if done == nil {
 			continue // no Membership watched
 		}
@@ -435,9 +451,9 @@ func (n *Node) tearDown(gaveUp context.Context) {
 	}
 	go unlabelled(func() {
 		n.wg.Wait()
-		close(n.gone)
+		close(n.stop.gone)
 	})()
-	wait(n.gone)
+	wait(n.stop.gone)
 	shut := n.closeLinks(gaveUp)
 	// A link that came up before the node stopped may still be announced
 	// (OnLinkUp), and a session's end that began before may still be
@@ -453,9 +469,9 @@ func (n *Node) tearDown(gaveUp context.Context) {
 		for _, written := range shut {
 			<-written
 		}
-		close(n.quiet)
+		close(n.stop.quiet)
 	})()
-	wait(n.quiet)
+	wait(n.stop.quiet)
 	n.failCalls()
 	// A dial that was in flight when the node stopped completes, and
 	// finishDial discards its link: wait for it to let go of the node. One
@@ -463,7 +479,7 @@ func (n *Node) tearDown(gaveUp context.Context) {
 	// waited for, not only those under way.
 	go unlabelled(func() {
 		n.dialWG.Wait()
-		close(n.dialed)
+		close(n.stop.dialed)
 	})()
 }
 
@@ -472,7 +488,7 @@ func (n *Node) tearDown(gaveUp context.Context) {
 // the channel closed once it is quiet.
 func (n *Node) closeLinks(gaveUp context.Context) (shut []<-chan struct{}) {
 	n.mu.Lock()
-	n.stopped = true
+	n.phase = phaseStopped
 	var outs []*outLink
 	var ins []*inLink
 	for _, p := range n.peers {
@@ -485,7 +501,7 @@ func (n *Node) closeLinks(gaveUp context.Context) (shut []<-chan struct{}) {
 		p.out, p.in = nil, nil
 	}
 	n.mu.Unlock()
-	close(n.taken)
+	close(n.stop.taken)
 	n.settled.Broadcast() // a dial or a link waiting for a peer's links to settle gives up
 	// Let the Down{shutdown} envelopes reach their peers before the links go:
 	// every link flushes at once, then each is waited for.

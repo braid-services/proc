@@ -176,7 +176,7 @@ func (n *Node) supersede(peer NodeID, session uint64, replace bool) (dropped boo
 // lets go of while it waits and while it drops links.
 func (n *Node) admit(peer NodeID, session uint64) error {
 	for {
-		for n.known(peer.Name).settling > 0 && !n.stopped {
+		for n.known(peer.Name).settling > 0 && n.phase != phaseStopped {
 			n.settled.Wait()
 		}
 		if dropped, err := n.supersede(peer, session, false); !dropped {
