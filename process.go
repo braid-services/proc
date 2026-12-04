@@ -433,19 +433,20 @@ func (p *proc) terminate(reason string) {
 	}
 	p.endHandling(err)
 	p.setState(StateExiting)
+	// Exited and out of the registry in one step: whoever finds it exited
+	// (Wait, a watch's noproc) finds its PID and name free.
+	n := p.n
+	n.mu.Lock()
 	p.mu.Lock()
 	p.exited = true
 	watchers, monitors, links, open := p.watchers, p.monitors, p.links, p.open
 	p.watchers, p.monitors, p.links, p.open = nil, nil, nil, nil
-	p.mu.Unlock()
-	p.cancel(nil)
-
-	n := p.n
-	n.mu.Lock()
 	delete(n.procs, p.pid.ID)
 	delete(n.names, p.name) // only its holder's exit frees a name
+	n.exited.Add(1)         // with the delete, so Info's counts add up
+	p.mu.Unlock()
 	n.mu.Unlock()
-	n.exited.Add(1)
+	p.cancel(nil)
 
 	// Whatever is still queued goes nowhere, and a call not yet answered
 	// never will be: fail them now rather than let callers time out. The

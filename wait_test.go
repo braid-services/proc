@@ -3,10 +3,12 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 
 	"braid.services/proc"
+	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
 )
 
@@ -99,4 +101,57 @@ func TestWaitForAGlobalName(t *testing.T) {
 			t.Fatalf("no node: %v", err)
 		}
 	})
+}
+
+// A process found exited has left the registry, its name free, however it
+// is found: by Wait, or by a monitor's Down, noproc for one placed as it
+// exits. The race is between goroutines, so the test repeats it.
+// Guards I34.
+func TestAProcessFoundExitedHasLeftTheRegistry(t *testing.T) {
+	n := proctest.New(t, "a").Node("a")
+	quick := func(*proc.Process[*testpb.Ping]) error { return nil }
+	gone := func(i int, pid proc.PID) error {
+		if _, ok := n.Process(pid); ok {
+			return fmt.Errorf("spawn %d: registered once found exited", i)
+		}
+		return nil
+	}
+	for i := range 10000 {
+		a, err := n.Spawn(quick, proc.WithName("x"))
+		if err != nil {
+			t.Fatalf("spawn %d: %v", i, err)
+		}
+		if _, err := n.Wait(t.Context(), a.PID()); err != nil && !errors.Is(err, proc.ErrNoProc) {
+			t.Fatal(err)
+		}
+		if err := gone(i, a.PID()); err != nil {
+			t.Fatal("Wait:", err)
+		}
+	}
+	errc := make(chan error, 1)
+	_, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		errc <- func() error {
+			for i := range 10000 {
+				a, err := n.Spawn(quick, proc.WithName("x"))
+				if err != nil {
+					return fmt.Errorf("spawn %d: %w", i, err)
+				}
+				ref := p.Monitor(a.PID())
+				if m, err := p.Receive(); err != nil || m.Down == nil || m.Down.Ref != ref {
+					return fmt.Errorf("spawn %d: %+v, %v", i, m, err)
+				}
+				if err := gone(i, a.PID()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatal("Monitor:", err)
+	}
 }

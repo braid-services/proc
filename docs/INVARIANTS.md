@@ -50,6 +50,7 @@ test named was written then, and fails with the edit.
 - [I31](#i31-a-link-fires-once-when-it-is-due): A link fires once, when it is due
 - [I32](#i32-member-hooks-announce-each-change-once): Member hooks announce each change once
 - [I33](#i33-a-frame-handed-to-grpc-is-not-changed-after): A frame handed to gRPC is not changed after
+- [I34](#i34-a-process-found-exited-has-left-the-registry): A process found exited has left the registry
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -716,6 +717,22 @@ metadata is its own, not a map the application may change once `Send` or
   and `callRemote` put the caller's map in the envelope, as they did until
   2026-12-04: nothing failed; TestAWrittenFrameKeepsItsMetadata was
   written, and its send, call and OnSend cases fail.
+
+## I34 A process found exited has left the registry
+
+A process that is found to have exited is out of the registry: once `Wait`
+returns its reason or `ErrNoProc`, or a watch placed as it exits is
+`Down{noproc}`, `Node.Process` does not find it and its name is free, so a
+spawn may take the name at once.
+
+- **Enforced by:** `terminate` sets `exited` and deletes the process from
+  `procs` and `names` in one critical section, `n.mu` with its `mu` inside
+- **Guards:** TestAProcessFoundExitedHasLeftTheRegistry
+- **Broken on purpose:** `terminate` deleted the process under `n.mu`
+  after setting `exited` under its `mu`, as it did until 2026-12-05:
+  nothing failed; TestAProcessFoundExitedHasLeftTheRegistry was written,
+  and fails in 10 runs of 10 on 2, 4 and 8 CPUs, never on 1; its
+  monitor half alone fails in 8 of 10 on 2 CPUs, and 10 of 10 on 4 and 8.
 
 ## What this map leaves open
 
