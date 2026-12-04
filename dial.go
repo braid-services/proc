@@ -37,8 +37,8 @@ type dialOp struct {
 	// the link it makes; guarded by n.mu.
 	disconnected bool
 	// answers are replies and Downs that dispatch made while the dial was
-	// under way, written first once the link is up, and cut the inbound
-	// links they answer, to be cut if they cannot go; guarded by n.mu.
+	// under way, written first once the link is up; cut holds the inbound
+	// links they answer, which a dial that fails cuts. Guarded by n.mu.
 	answers []*procv1.Envelope
 	cut     []*inLink
 }
