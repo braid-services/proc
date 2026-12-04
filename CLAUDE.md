@@ -118,8 +118,8 @@ go test -count=1 -coverprofile=coverage.out -coverpkg=./proctest ./proctest . >/
 
 ## Architecture
 
-The pieces below only make sense together; the long form of each comes to
-`docs/DESIGN.md` in Phase 4.
+The pieces below only make sense together; the long form of each is in
+`docs/DESIGN.md`.
 
 **One link per direction, and the inbound one ending is the node-down
 signal.** A node sends to a peer over the client stream it opened

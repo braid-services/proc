@@ -1,6 +1,6 @@
 name: Model
 
-# The formal model of links and sessions in spec/ (PLAN.md 2c). On every
+# The formal model of links and sessions in spec/. On every
 # push, its typecheck and the replays of known traces, with Node alone;
 # weekly, TLC over its whole state space, which needs Java and takes the
 # better part of an hour. spec/README.md says what each check is.

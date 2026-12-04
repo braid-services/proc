@@ -5,8 +5,7 @@ nodes link and count their sessions, as `link.go` and `node.go` do on main:
 `Disconnect` and Membership reporting the newest incarnation gone take the
 links and never lift the incarnation fence (PLAN.md D12, D13). TLC checks it
 over its whole state space within the bounds below; `replay.qnt` replays the
-traces of known bugs with Quint's own evaluator. PLAN.md's Phase 2c is the
-plan this follows.
+traces of known bugs with Quint's own evaluator.
 
 | File | What it holds |
 |---|---|
@@ -88,9 +87,9 @@ would reach what a new link carried in meanwhile (`noSettling`).
   notice a moment sooner than it could.
 - Refs reused across incarnations: a reply to a caller that restarted is
   dropped (the call is `gone`), as `dispatch`'s incarnation check does.
-- Liveness under fairness (PLAN.md 2c's list). A lost `Down` or a lost call
-  is a safety property here instead: a state where the answer can no longer
-  come and nothing is left to end the session (`Stuck`).
+- Liveness under fairness (`docs/DESIGN.md`'s Open work). A lost `Down` or
+  a lost call is a safety property here instead: a state where the answer
+  can no longer come and nothing is left to end the session (`Stuck`).
 
 ## Properties
 
