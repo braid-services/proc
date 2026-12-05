@@ -272,11 +272,11 @@ only for a watch of its process (`dropWatch`).
 [`docs/INVARIANTS.md`](docs/INVARIANTS.md) lists what the package promises,
 a section each (`I01`, `I02`, ...): the code that keeps it, and the tests
 that failed when it was broken on purpose. Each such test says so above its
-func, `// Guards I07.`, and `scripts/invariants.sh` fails CI when an
-invariant has none, or its section's **Guards** item and the marked tests
-differ: a new promise comes with its section and a test that fails without
-it. The rules
-most easily broken:
+func, `// Guards I07.`, as a property of `spec/` does above it, and
+`scripts/invariants.sh` fails CI when an invariant has none, two sections
+share an ID, or its section's **Guards** or **Model** item and the marked
+tests or properties differ: a new promise comes with its section and a test
+that fails without it. The rules most easily broken:
 
 - A change to the wire, the handshake's metadata or what a peer may send
   bumps `protoVersion` in `link.go` and records the new wire's hash in

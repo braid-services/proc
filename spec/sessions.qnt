@@ -645,6 +645,7 @@ module sessions {
   // No node keeps an outbound link whose server end the peer closed while it
   // reads a live inbound link from the peer: what it sends for its session
   // would go where the peer no longer reads.
+  // Guards I08.
   val NoStaleOut: bool = NODES.forall(n => {
     val k = s.out.get(n)
     not(k != 0 and s.links.get(k).srv == "closed" and alive(s, s.inb.get(n)))

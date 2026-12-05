@@ -4,10 +4,14 @@ What `proc` promises, a section each, as the code keeps it now. Each says
 where the code keeps the promise and which tests fail when it does not:
 every test named under **Guards** failed when the invariant was broken on
 purpose (the edit is under **Broken on purpose**), and says so in the line
-above its func (`// Guards I07.`). `scripts/invariants.sh` fails CI when an
-invariant has no guard, or a guard names none. **FuzzScenario** names the
-property its check enforces, where one does; **Model** names the properties
-of the formal model in `spec/` that check it.
+above its func (`// Guards I07.`). **FuzzScenario** names the property its
+check enforces, where one does; **Model** names the properties of the formal
+model in `spec/` that check it, comma-separated, each marked as a test is,
+in the line above it; in a Model item, words in parentheses after a name,
+and all after a colon, are prose. `scripts/invariants.sh` fails CI when no
+test guards an invariant, a guard names none, two sections share an ID, or
+a section's **Guards** or **Model** item differs from the tests or
+properties marked for it.
 
 IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
@@ -184,7 +188,7 @@ way, so a count taken is counted on without wrapping (S5).
   TestACallJoiningAStaleDialIsDialedAgain,
   TestReplyToAnEarlierIncarnationIsDropped,
   TestBothEndsCountTheSameSessions, TestASessionCountNoNodeReachesIsRefused
-- **Model:** Agreement
+- **Model:** Agreement, NoStaleOut
 - **Broken on purpose:** `supersede` counted one more on a larger count
   instead of taking it: TestHelloCountsMoreEndedSessions,
   TestHelloFromASessionThatEnded,

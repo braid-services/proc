@@ -1279,9 +1279,11 @@ promise: an ID, the promise in a sentence, the code that keeps it, the
 tests that failed when it was broken on purpose, and how it was broken.
 Every invariant was broken by hand, each edit run with `-race` and undone;
 where nothing failed, a test that fails was written. A test that guards one
-says so above its func (`// Guards I07.`), and `scripts/invariants.sh` fails
-CI when an invariant has no guard or a guard names none. A new promise comes
-with its section and a test.
+says so above its func (`// Guards I07.`), as a property of the formal model
+does above it, and `scripts/invariants.sh` fails CI when no test guards an
+invariant, a guard names none, two sections share an ID, or a section's
+Guards or Model item differs from the tests or properties marked for it. A
+new promise comes with its section and a test.
 
 **The fuzzers check promises, not outputs.** `FuzzScenario` reads bytes as
 operations on a three-node `proctest` cluster in a synctest bubble: spawns,
