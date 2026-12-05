@@ -20,7 +20,9 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// Protocol version carried in the handshake. Bumped on incompatible change.
+// protoVersion is carried in the handshake both ways, and a peer of another
+// version is refused. Any change to what peers send each other bumps it
+// (I27).
 const protoVersion = 1
 
 // maxFrame is how large a Frame the writer builds, at most, from many

@@ -853,9 +853,7 @@ were (a comment, a rename), the hash added under the same version (I27).
 The release notes say whether nodes of the last release and the new one can
 share a cluster.
 
-`protoVersion` is 1, and stays 1 until v0.1.0, the first release to speak
-it: no node of an earlier version 1 exists, so until then a change to the
-wire replaces version 1's hash rather than bumping it.
+`protoVersion` is 1, the wire of v0.1.0, the first release.
 
 ## Links, monitors and exits
 

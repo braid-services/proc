@@ -594,9 +594,7 @@ sends to the node's own PID answers no waiter.
 
 A change to the wire, `proc.proto` or the handshake's metadata keys
 (`link.go`'s `md` constants), bumps `protoVersion`, and the release notes
-say whether nodes of the last release and this one can share a cluster;
-until v0.1.0, which version 1 is first spoken by, it replaces version 1's
-hash instead.
+say whether nodes of the last release and this one can share a cluster.
 
 - **Enforced by:** `protoVersion`, checked by `handshake` and `dialerOf`;
   the hash of each version's wire in `wireHashes`

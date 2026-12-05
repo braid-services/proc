@@ -17,9 +17,8 @@ go get braid.services/proc
 
 Go 1.27.1 or later: `Addr.Call` is a generic method.
 
-**Pre-1.0.** v0.1.0, the first release, is not tagged yet. Until 1.0 a
-minor release may change the API and the wire; [CHANGES.md](CHANGES.md)
-says what changed and how to move.
+**Pre-1.0.** Until 1.0 a minor release may change the API and the wire;
+[CHANGES.md](CHANGES.md) says what changed and how to move.
 
 ## Example
 

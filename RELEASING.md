@@ -51,13 +51,17 @@ there. A release that was a mistake is retracted by the next one, with a
 ## After the tag
 
 - The GitHub release, with the notes:
-  `gh release create vX.Y.Z --title vX.Y.Z --notes-file notes.md`, the
+  `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md`
+  (`--verify-tag`, or a tag missing from origin is made from main), the
   file holding CHANGES.md's section with its links made absolute
   (`https://github.com/braid-services/proc/blob/vX.Y.Z/docs/DESIGN.md`): a
   release page resolves a relative one under `/releases`.
 - The proxy fetches it, after which pkg.go.dev lists it:
   `GOPROXY=https://proxy.golang.org go list -m braid.services/proc@vX.Y.Z`.
-- braid.services/actor requires proc: it moves to the release with
-  `go get braid.services/proc@vX.Y.Z`, and copies the release's
-  `proto/braid/proc/v1/proc.proto` over its own
+- Each module of the organization that requires proc moves to the
+  release with `go get braid.services/proc@vX.Y.Z`; from the
+  organization's checkout, `find . -name go.mod -not -path
+  '*/node_modules/*' -exec grep -l 'braid\.services/proc v' {} +` lists
+  them, the site's docs module included. actor also copies
+  the release's `proto/braid/proc/v1/proc.proto` over its own
   `third_party/braid/proc/v1/proc.proto`.

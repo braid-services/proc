@@ -4,7 +4,7 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## v0.1.0 (unreleased)
+## v0.1.0 (2026-12-05)
 
 The first release of `braid.services/proc`: Erlang-style processes for Go
 over gRPC, with typed mailboxes, and `Send`, `Call`, `Monitor`, `Link` and
@@ -18,11 +18,6 @@ say how to move. Nodes speak protocol version 1, the service
 ```sh
 go get braid.services/proc@v0.1.0
 ```
-
-A node's name is printable ASCII with no space at either end, at most 16
-KiB: the handshake carries it as gRPC metadata, which takes nothing else,
-so `NewNode` refuses another name, rather than start a node that cannot
-dial.
 
 [pkg.go.dev/braid.services/proc](https://pkg.go.dev/braid.services/proc)
 has the API, [docs/DESIGN.md](docs/DESIGN.md) why each part is as it is,
@@ -48,6 +43,18 @@ v0.17.0.
   knows and gets `Unimplemented`. Move a cluster at once. The two modules
   register nothing under the same name, so one binary can link both, as a
   bridge between an old cluster and a new one would.
+- **Node names.** A node's name is printable ASCII with no space at either
+  end, at most 16 KiB, where v0.17.0 took any valid UTF-8: the handshake
+  carries it as gRPC metadata, which takes nothing else. `NewNode` refuses
+  another name, `Members` leaves out a member reported with one, and a send
+  to a peer named so fails without a dial.
+- **Starting and stopping.** `Start` after `Stop` began fails with
+  `ErrNodeStopped`, even after a `Start` that succeeded, and concurrent
+  `Start`s each wait only until their own ctx is done. A `Stop` while the
+  first still runs returns at once with an error that matches
+  `ErrNodeStopped`, where v0.17.0's returned nil: it cannot say the node
+  has stopped. A later one waits, until its own ctx is done, for what the
+  first began, and returns nil once that is done.
 - **Names.** Errors say `proc: `, and pprof labels are `proc.label`,
   `proc.pid` and `proc.name`. `ProcessInfo` is `Info` and `ProcessState`
   is `State`, as `Node.Process`, `Node.Processes` and the `Hooks` give
@@ -80,7 +87,13 @@ v0.17.0.
   `time.AfterFunc` and a send, its timer stopped when the process ends, as
   `SendAfter`'s were. `Config.CopyLocal` is gone: a local send
   passes the pointer, so a sender that changes what it sent clones it
-  first.
+  first. A send, call or exit to a target that names no node fails before
+  any hook, `OnSend` included, with an error that names the target, where
+  v0.17.0 ran `OnSend` and failed with "empty destination node".
+- **Goroutines.** A `Process`'s methods, `Receive` and `ReceiveTimeout`
+  aside, may be called from any goroutine; v0.17.0's let another goroutine
+  only send, call, ask for an exit, and read the process's PID, `Addr`,
+  `Node`, `Context` and `Log`.
 - **Watching what a call returns.** `Addr.CallMonitor`, `Addr.CallLink`,
   `Msg.Watch` and `WatchedBy` are gone: call, then monitor or link to the
   PID the answer names; a process that ended in between gives
@@ -112,12 +125,24 @@ v0.17.0.
 
 ### Fixed since floatdrop/grpcproc v0.17.0
 
+Among v0.17.0's bugs, these are fixed;
+[docs/INVARIANTS.md](docs/INVARIANTS.md) gives, for each promise (`I01`,
+`I02`, ...), the code that keeps it and the tests that fail when it breaks.
+
+- An admitted peer could answer another peer's call, or fire any monitor
+  or link, by its ref: a reply or a `Down` now counts only from the peer it
+  answers (I17, I21, I30, I31).
+- A second `Reply` to a peer's call could reach the caller first, with the
+  wrong answer (I30).
+- A process could be found exited while still registered: `Wait` said it
+  was gone, and a spawn of its name failed with `ErrNameTaken` (I34).
 - `Disconnect`, or a `Membership` reporting a peer's newest incarnation
   gone, lifted the incarnation fence, after which a monitor's `Down` could
   be lost (I09, I21).
 - A peer could send a count of ended sessions that made the next one wrap,
   and the two ends then compared their counts the wrong way round (I08).
-- `Node.Stop` raced a goroutine joining one of its WaitGroups (I28).
+- A link's writer reused the buffer of a frame gRPC had, so a stats
+  handler or tracer that read the frame after `Send` saw the next one (I33).
 - A process whose `OnSpawn` hook panicked never ran (I29).
 - `Start` left a `Membership` watch it gave up unread, when its ctx ended
   during `Watch`, and read one that a `Stop` begun meanwhile did not wait

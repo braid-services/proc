@@ -10,11 +10,6 @@ braid.services, and nothing more: actors and supervisors, pub/sub, the
 Inspector, groups, cron, leader election, sagas, discovery and telemetry
 adapters, the CLI and the protoc plugin are not in it.
 
-[`PLAN.md`](PLAN.md) is the plan. Its decisions are settled;
-its phases say what comes next and when each is done. Read it before starting
-work, and keep it current: an open question that is settled moves into the
-decisions table, and a phase's step that changes is changed there first.
-
 The package: `node.go` (`Config`, `Node` and its lock order, its `phase`
 and the `teardown` channels Stop waits on, `NewNode`,
 `Start`, `Stop`, `Disconnect`, `Dial`, the registry, the node's
@@ -281,8 +276,7 @@ that fails without it. The rules most easily broken:
 - A change to the wire, the handshake's metadata or what a peer may send
   bumps `protoVersion` in `link.go` and records the new wire's hash in
   `wireHashes` (I27), and the release notes say whether nodes of the last
-  release and this one can share a cluster. Until v0.1.0 no release speaks
-  version 1, so a change replaces its hash instead.
+  release and this one can share a cluster.
 - No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`
   (I23); every `settling++` of a peer has its `settle(peer)` (I05).
 - A peer is declared down from its inbound link, never from an outbound
