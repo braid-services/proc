@@ -1,8 +1,10 @@
 package proc_test
 
 import (
+	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -127,6 +129,39 @@ func TestLinkToNothing(t *testing.T) {
 		trap.Link(proc.Name{Node: "a", Name: "nobody"})
 		if m := recv(t, ch); m.Exited == nil || *m.Exited != (proc.Exited{PID: proc.PID{Node: "a"}, Name: "nobody", Reason: proc.ReasonNoProc}) {
 			t.Fatalf("got %+v", m)
+		}
+	})
+}
+
+// A monitor or link of a target that names no node fires with noconnection
+// without asking the Resolver for a node "": there is none to dial.
+func TestNoNodeIsNeverResolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var asked atomic.Int32
+		n, err := proc.NewNode(proc.Config{Name: "a", Admit: proc.AdmitAll,
+			Resolver: proc.ResolverFunc(func(context.Context, string) (string, error) {
+				asked.Add(1)
+				return "", errors.New("no address")
+			})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = n.Stop(context.Background()) }()
+		p, ch := watcher(t, n)
+		p.Monitor(proc.Name{Name: "nobody"})
+		if m := recv(t, ch); m.Down == nil || m.Down.Reason != proc.ReasonNoConnection {
+			t.Fatalf("monitor: got %+v", m)
+		}
+		p.SetTrapExit(true)
+		p.Link(proc.Name{Name: "nobody"})
+		if m := recv(t, ch); m.Exited == nil || m.Exited.Reason != proc.ReasonNoConnection {
+			t.Fatalf("link: got %+v", m)
+		}
+		if got := asked.Load(); got != 0 {
+			t.Fatalf("the Resolver was asked %d times", got)
 		}
 	})
 }
