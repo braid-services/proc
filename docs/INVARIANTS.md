@@ -177,7 +177,7 @@ incarnation counts from 0 and its count is taken as it comes; a dial
 answered with a smaller count than the dialer's own was made in a session
 the dialer ended since, and is dropped without backing off; a handshake that
 counts more than `MaxUint64/2`, which no node reaches, is refused either
-way, so a count taken is counted on without wrapping (S5).
+way, so a count taken is counted on without wrapping.
 
 - **Enforced by:** `epochs`, `supersede`, `helloSession` (the `Hello` counts
   `max(ours, theirs)`, ours 0 for a new incarnation), `overtook`
@@ -206,7 +206,7 @@ way, so a count taken is counted on without wrapping (S5).
   reported newer: nothing fails, see below. `supersede`'s `ended` ignoring a
   restart (go-mutesting's survivor): TestARestartEndsTheOldSessionAsOne,
   which checks the reason the old session ends with. `dialerOf` took the
-  dialer's count, or `handshake` the `Hello`'s, however large (S5): nothing
+  dialer's count, or `handshake` the `Hello`'s, however large: nothing
   failed; TestASessionCountNoNodeReachesIsRefused was written, and fails for
   each.
 
@@ -214,8 +214,9 @@ way, so a count taken is counted on without wrapping (S5).
 
 A node refuses every link with an incarnation of a peer older than the
 newest it has seen, for as long as it runs: nothing lifts the fence, not
-`Disconnect`, not Membership reporting the newest gone (D12, D13); a newer
-incarnation's links replace the older one's.
+`Disconnect`, not Membership reporting the newest gone (`docs/DESIGN.md`,
+The fence never lifts); a newer incarnation's links replace the older
+one's.
 
 - **Enforced by:** `newest`, `stale`, `meet`, `supersede`, `helloSession`,
   `admitIn`, `admitOut`, `judgeMember`, `recordMember`
@@ -297,8 +298,8 @@ closes, and leaves nothing of its own waiting behind it.
   `n.dialWG`); TestStopWaitsForAnInboundLinkAnnouncing was written.
   `putOut` announced a link-up with an inbound link already in: nothing
   failed; TestLinkUpOnceWhenThePeerLinksFirst was written. `Start` read a
-  watch that Stop, begun meanwhile, did not wait for, as it did until Phase
-  3: its member hooks ran after Stop returned;
+  watch that Stop, begun meanwhile, did not wait for, as floatdrop/grpcproc
+  v0.17.0's did: its member hooks ran after Stop returned;
   TestStartFindsStopBeganWhileWatching was made to check it, and fails.
   `Stop` did not wait for `settling`: an inbound link's end ran
   `OnLinkDown` after Stop returned nil;
@@ -574,10 +575,10 @@ Membership closes it.
   from the environment, or expanded `$PROC` in a string: nothing failed;
   TestThePackageLeavesTheProgramAlone was written, and fails too for a
   package-level variable made by `strings.ToUpper`. `Start` left a watch it
-  gave up unread, as it did until Phase 3 when its ctx ended during `Watch`:
-  a Membership that sent on it blocked for good; TestStartBoundsTheWatch and
-  TestStartFindsStopBeganWhileWatching were made to check it, and end in
-  synctest's deadlock panic.
+  gave up unread, as floatdrop/grpcproc v0.17.0's did, when its ctx ended
+  during `Watch`: a Membership that sent on it blocked for good;
+  TestStartBoundsTheWatch and TestStartFindsStopBeganWhileWatching were made
+  to check it, and end in synctest's deadlock panic.
 
 ## I26 Wait is local only
 
@@ -595,7 +596,7 @@ A change to the wire, `proc.proto` or the handshake's metadata keys
 (`link.go`'s `md` constants), bumps `protoVersion`, and the release notes
 say whether nodes of the last release and this one can share a cluster;
 until v0.1.0, which version 1 is first spoken by, it replaces version 1's
-hash instead (D8).
+hash instead.
 
 - **Enforced by:** `protoVersion`, checked by `handshake` and `dialerOf`;
   the hash of each version's wire in `wireHashes`
@@ -607,7 +608,7 @@ hash instead (D8).
 ## I28 The node's WaitGroups are joined only while safe
 
 A goroutine joins one of the node's WaitGroups only before `Stop` waits on
-it, or while it counts above zero (S3).
+it, or while it counts above zero.
 
 - **Enforced by:** `admitChild` adds to `n.wg` under `n.mu`, never once stopping;
   `dialFor` adds to `n.dialWG` under `n.mu`, never once stopped
@@ -621,7 +622,7 @@ it, or while it counts above zero (S3).
 
 ## I29 A spawned process runs even if a hook panics
 
-A process runs once it is spawned, even if a hook panics (S4).
+A process runs once it is spawned, even if a hook panics.
 
 - **Enforced by:** `spawn` starts the goroutine in a call deferred before
   `OnSpawn`
@@ -740,8 +741,8 @@ spawn may take the name at once.
 
 ## What this map leaves open
 
-- Breaks that change nothing a test can see, for 2b to mark equivalent or
-  kill:
+- Breaks that change nothing a test can see, for mutation testing to mark
+  equivalent or kill:
   - `judgeMember` keeping `epochs` for an incarnation Membership reports
     newer: both ends count on from the old count rather than from 0, and
     still agree (TestBothEndsCountTheSameSessions passes).

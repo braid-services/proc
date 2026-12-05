@@ -66,8 +66,10 @@ the tag:
 - every failure becomes a seed under `testdata/fuzz` with its fix, and the
   campaign starts again.
 
-`RELEASING.md`: one module, so a tag and release notes (`CHANGES.md`) that
-say what broke and how to move. No release script.
+`RELEASING.md` says how a release is made: one module, so a tag and its
+notes in `CHANGES.md`, and no script. `CHANGES.md`'s v0.1.0 says how to move
+from floatdrop/grpcproc v0.17.0, what D8 and D12 to D19 owe the release
+notes included.
 
 v0.1.0 is tagged when:
 - no question is left open;
@@ -85,10 +87,9 @@ v0.1.0 is tagged when:
   with the same `go-import` meta (`go get` would fall back to the module's
   path). Checked before the tag, since a tag the proxy cannot fetch is one
   nobody can use;
-- what cites this file stands without it, since it is deleted at the tag:
-  the decision numbers in `CLAUDE.md`, `docs/DESIGN.md`,
-  `docs/INVARIANTS.md`, `spec/README.md` and the tests, and `CLAUDE.md`'s
-  pointer to this file.
+- nothing cites this file, its decisions, suspects or phases, since it is
+  deleted at the tag, but `CLAUDE.md`'s paragraph that points to it, which
+  the commit that deletes the file deletes too.
 
 ## Risks
 

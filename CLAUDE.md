@@ -65,7 +65,7 @@ clusters over bufconn; `internal/testpb` holds the tests' messages;
 - **Dependencies are the standard library, gRPC and protobuf.** Anything that
   needs another belongs in another repository, plugged into an interface
   this one defines.
-- **Names on the wire say `braid`, names seen from Go say `proc`** (D5, D9):
+- **Names on the wire say `braid`, names seen from Go say `proc`:**
   the proto package `braid.proc.v1` and the `braid-*` metadata keys; error
   prefixes `proc: ` and pprof label keys `proc.*`.
 - **Comments are short.** State what the code does or which invariant it
@@ -81,7 +81,7 @@ clusters over bufconn; `internal/testpb` holds the tests' messages;
   sentence about what the package does is a claim a reviewer verifies line by
   line; write it as one.
 - **Before 1.0, prefer the cleaner API and the cleaner wire.** A minor
-  release may break either (D8). The release notes say how to move.
+  release may break either. The release notes say how to move.
 - **Before pushing:** fetch `origin/main` and rebase on it, then run the
   gate.
 
@@ -282,7 +282,7 @@ that fails without it. The rules most easily broken:
   bumps `protoVersion` in `link.go` and records the new wire's hash in
   `wireHashes` (I27), and the release notes say whether nodes of the last
   release and this one can share a cluster. Until v0.1.0 no release speaks
-  version 1, so a change replaces its hash instead (D8).
+  version 1, so a change replaces its hash instead.
 - No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`
   (I23); every `settling++` of a peer has its `settle(peer)` (I05).
 - A peer is declared down from its inbound link, never from an outbound

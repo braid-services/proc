@@ -25,10 +25,10 @@ module replayWatches {
       .then(SendDown).then(DeliverDown)
       .expect(s.watch.st == "delivered" and Safety)
 
-  // S1's trace: the link of B's replaced incarnation, held at A across
-  // Disconnect, is refused, as A keeps the newest incarnation it met; B's
-  // next link tells A's new link that the session ended.
-  run s1ClosedTest =
+  // forgetNewest's trace: the link of B's replaced incarnation, held at A
+  // across Disconnect, is refused, as A keeps the newest incarnation it
+  // met; B's next link tells A's new link that the session ended.
+  run forgetNewestClosedTest =
     init
       .then(Dial("B")).then(Restart("B")).then(Dial("B"))
       .then(ServeHello("A", 1)).then(ServeHello("A", 2))
@@ -43,11 +43,11 @@ module replayWatches {
       .then(FinishDial("A"))
       .expect(NoStaleOut and s.out.get("B") == 0 and s.epochs.get("A") == 1 and s.epochs.get("B") == 1)
 
-  // TLC's S1 trace, found with Disconnect forgetting newest: A's dial,
+  // TLC's trace found with Disconnect forgetting newest: A's dial,
   // reaching B's replaced incarnation and marked by Disconnect, is refused
   // as stale, so the count stays; B, whose link A closed, learns from A's
   // next link that the session ended.
-  run s1DialClosedTest =
+  run forgetNewestDialClosedTest =
     init
       .then(Dial("A")).then(ServeHello("B", 1)).then(Restart("B"))
       .then(Dial("B")).then(ServeHello("A", 2)).then(ServeInstall("A", 2))
@@ -131,13 +131,13 @@ module replayNoSettling {
       .expect(s.watch.st == "dropped" and Stuck and not(NoLostDown))
 }
 
-// S1: Disconnect forgets the newest incarnation, the held link of
+// Disconnect forgets the newest incarnation: the held link of
 // B's replaced incarnation goes in as a restart and takes its count back,
 // and the session Disconnect ended is forgotten.
 module replayForgetNewest {
   import sessions(COUNTS = true, DROP_ENDED = true, LAST_IN = true, SETTLE = true, FORGET = true, WATCH = true, CALL = false, MSGS = 0, MAX_LINKS = 3, MAX_INC = 2).* from "./sessions"
 
-  run s1StaleOutTest =
+  run forgetNewestStaleOutTest =
     init
       .then(Dial("B")).then(Restart("B")).then(Dial("B"))
       .then(ServeHello("A", 1)).then(ServeHello("A", 2))
@@ -153,7 +153,7 @@ module replayForgetNewest {
   // TLC's shortest trace (17 steps): Disconnect marks A's dial to B's
   // replaced incarnation, whose admit, after the lift, meets it as a restart
   // and takes its count, 0. B keeps a link A closed, and the Down goes on it.
-  run s1DialLostDownTest =
+  run forgetNewestDialLostDownTest =
     init
       .then(Dial("A")).then(ServeHello("B", 1)).then(Restart("B"))
       .then(Dial("B")).then(ServeHello("A", 2)).then(ServeInstall("A", 2))
@@ -165,8 +165,8 @@ module replayForgetNewest {
       .then(RecordWatch).then(SendDown)
       .expect(DownLost and Stuck and not(NoLostDown))
 
-  run s1LostDownTest =
-    s1StaleOutTest
+  run forgetNewestLostDownTest =
+    forgetNewestStaleOutTest
       .then(PlaceWatch).then(RecordWatch).then(SendDown)
       .expect(DownLost and Stuck and not(NoLostDown))
 }

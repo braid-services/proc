@@ -31,7 +31,7 @@ release.
   [a peer going down](#a-peer-going-down),
   [sessions](#sessions-are-counted-on-both-ends), [`lastIn`](#two-links-of-one-session-lastin),
   [`settling`](#one-session-after-another-settling),
-  [the fence never lifts](#the-fence-never-lifts-s1-d12-d13),
+  [the fence never lifts](#the-fence-never-lifts),
   [backoff](#a-failed-dial-backs-off), [queues](#queues-are-per-peer-and-may-be-bounded),
   [stopping](#a-graceful-stop-flushes-first), [versions](#the-protocols-version)
 - [Links, monitors and exits](#links-monitors-and-exits)
@@ -192,7 +192,7 @@ counts its own from 0 (see [Sessions](#sessions-are-counted-on-both-ends)).
 Nothing lifts the fence: not `Disconnect`, not `Membership` reporting the
 newest incarnation gone. A node refuses an older incarnation of a peer for
 as long as it runs. Why, at the cost of keeping per-peer state for the
-node's life, is the subject of [The fence never lifts](#the-fence-never-lifts-s1-d12-d13).
+node's life, is the subject of [The fence never lifts](#the-fence-never-lifts).
 The fence covers proc's traffic only: an old instance can still write to a
 database, which needs fencing of its own.
 
@@ -444,7 +444,7 @@ it answers, in this order:
 |---|---|
 | the protocol version is this node's | `FailedPrecondition` |
 | the name is not empty, not the server's own, printable ASCII with no space at either end, and at most 16 KiB | `InvalidArgument` |
-| the session count is at most `MaxUint64/2`, which no node reaches (S5) | `InvalidArgument` |
+| the session count is at most `MaxUint64/2`, which no node reaches | `InvalidArgument` |
 | `Config.Admit` admits it, and gives the `Policy` for the link | `PermissionDenied` |
 | it is not an incarnation older than the newest the server has seen (I09) | `FailedPrecondition` |
 
@@ -597,8 +597,8 @@ count: one that keeps growing is a peer whose links keep breaking.
 
 **The counts are bounded.** A count taken from a peer is counted on from,
 so a peer that sent `MaxUint64` would make the next session end wrap the
-count to 0, and the two ends would compare their counts the wrong way round
-(S5). No node counts anywhere near it, so a handshake that counts more than
+count to 0, and the two ends would compare their counts the wrong way
+round. No node counts anywhere near it, so a handshake that counts more than
 `MaxUint64/2`, the dialer's or the `Hello`'s, is refused as malformed.
 
 ### Two links of one session: `lastIn`
@@ -645,13 +645,13 @@ once `getOut` has returned the link it goes on (I10): a session that ends
 while it waits for a dial is not the one it went on, and that session's end
 must neither fail nor fire it.
 
-### The fence never lifts (S1, D12, D13)
+### The fence never lifts
 
 A node that forgets the newest incarnation of a peer on `Disconnect`, or
 when `Membership` reports it gone, lets an older one link again: an
-operator's way to let a node with a lower incarnation back in. The model of
-Phase 0 found that this loses a `Down` (S1), and the path was then confirmed
-in Go:
+operator's way to let a node with a lower incarnation back in, which
+floatdrop/grpcproc v0.17.0 had. The formal model found that this loses a
+`Down`, and the path was then confirmed in Go:
 
 1. An inbound link from A waits in `admitIn` on B for `settling`, its
    `Hello` sent; its staleness was judged before the wait.
@@ -677,11 +677,11 @@ tried in the model show what the bug is:
 - **The cause they share:** after a lift any incarnation is judged
   "restarted", and its count is taken as it comes, so the count goes back
   and forgets a session that ended.
-- **Keeping the fence** on `Disconnect` (D12) holds every property of the
+- **Keeping the fence** on `Disconnect` holds every property of the
   model over the whole three-link space. `Membership`'s lift has the same
   hole: the two ways of keeping it lose a `Down` in 12 and 16 steps, each
   through a report that a live incarnation is gone, which a lease that
-  expires during a partition gives. Keeping the fence there too (D13) holds
+  expires during a partition gives. Keeping the fence there too holds
   every property.
 
 So nothing lifts the fence (I09; the model's `Fenced`, and `forgetNewest`, a
@@ -855,7 +855,7 @@ share a cluster.
 
 `protoVersion` is 1, and stays 1 until v0.1.0, the first release to speak
 it: no node of an earlier version 1 exists, so until then a change to the
-wire replaces version 1's hash rather than bumping it (D8).
+wire replaces version 1's hash rather than bumping it.
 
 ## Links, monitors and exits
 
@@ -1328,15 +1328,15 @@ model in the same pull request. Its properties are I01 (`InOrder`), I08
 vacuously. A model that cannot find a bug already known is not checking
 enough, so four variants take a fix out and must fail: without the counts
 on both ends, without `lastIn`, without the wait on `settling`, and with the
-fence lifted (S1). Quick checks run on every push, the full TLC run (about
+fence lifted. Quick checks run on every push, the full TLC run (about
 45 minutes on 4 workers) weekly.
 
 **The stress run and coverage.** Nightly, the whole suite runs 25 times on
 1, 2, 4 and 8 CPUs under `-race`, where flakes show and where a lock taken
-in the wrong order would deadlock. Run by hand over `proctest` in Phase 2,
-it found S3. Coverage of the package and of `proctest` is 100% of
-statements, every one, not a rounded total: a new branch with no test is a
-branch nobody has read.
+in the wrong order would deadlock. Run by hand over `proctest` before
+v0.1.0, it found a race in `Node.Stop` (I28). Coverage of the package and of
+`proctest` is 100% of statements, every one, not a rounded total: a new
+branch with no test is a branch nobody has read.
 
 ## What was rejected, and why
 
@@ -1354,28 +1354,28 @@ branch nobody has read.
 | A send acknowledged once it is queued | ergo `SendImportant` | A `Call` is that round trip already: a callee that is gone or full answers `ErrNoProc` or `ErrMailboxFull`, and never saw the request; a `Monitor` reports a missing target as `Down{noproc}`. An ack confirms a mailbox, not that the message was handled |
 | Delivery beyond at-most-once in the core | Akka Reliable Delivery, GoAkt | Every send would pay for a store and acknowledgements most do not need, and both made it a layer one opts into. It belongs in an extension, which `LinkError.Unsent` tells what is safe to send again |
 | One membership across installations | Orleans multi-cluster (removed in 3.2), Akka ClusterClient (deprecated in 2.6) | Two installations are operated apart: a registry spanning both needs agreement over a network neither side controls. The boundary is `Admit`, a `Policy` and `DialOptions` by peer |
-| Lifting the incarnation fence, on `Disconnect` or when `Membership` reports the newest gone | — | It loses a `Down` (S1): after a lift any incarnation counts as restarted and its count is taken as it comes, forgetting a session that ended. See [The fence never lifts](#the-fence-never-lifts-s1-d12-d13) |
-| Refusing a link held across the lift, instead | the first fix tried for S1 | Other traces lose a `Down`: TLC breaks `NoStaleOut` in 9 steps and `NoLostDown` in 12 |
-| Opening `Target`, so global names live wholly outside the core | the Phase 3 audit | An address of a name would resolve once or box on every send, and `Down.Name` and `Unlink` by name would be lost |
+| Lifting the incarnation fence, on `Disconnect` or when `Membership` reports the newest gone | — | It loses a `Down`: after a lift any incarnation counts as restarted and its count is taken as it comes, forgetting a session that ended. See [The fence never lifts](#the-fence-never-lifts) |
+| Refusing a link held across the lift, instead | the first fix tried for the lost `Down` | Other traces lose a `Down`: TLC breaks `NoStaleOut` in 9 steps and `NoLostDown` in 12 |
+| Opening `Target`, so global names live wholly outside the core | the audit before v0.1.0 | An address of a name would resolve once or box on every send, and `Down.Name` and `Unlink` by name would be lost |
 | Two taps, `Hooks` and `Subscribe` | — | Every event would be a hook call with the same data |
-| A tap attached at run time (`Node.Tap`) | the Phase 3 audit | An atomic load on every hooked path; not before a user needs it, as `JoinHooks` covers several taps fixed at `NewNode` |
-| `StaticResolver` with a `Watch` method, one value for both | the Phase 3 audit | `Config.Membership = proc.StaticResolver(peers)` reads wrong; `StaticMembership` is its own type |
-| Apalache, or Quint's random simulator, as the model's checker | the Phase 0 trial | Apalache took 468 s for 6 steps where TLC covered the whole three-link space in 107 s; the simulator missed a bug TLC finds in seconds |
-| One mutation tool | the Phase 0 trial | On one tree gremlins and go-mutesting left survivors on 41 and 151 lines, 13 of them shared: each reaches what the other cannot |
+| A tap attached at run time (`Node.Tap`) | the audit before v0.1.0 | An atomic load on every hooked path; not before a user needs it, as `JoinHooks` covers several taps fixed at `NewNode` |
+| `StaticResolver` with a `Watch` method, one value for both | the audit before v0.1.0 | `Config.Membership = proc.StaticResolver(peers)` reads wrong; `StaticMembership` is its own type |
+| Apalache, or Quint's random simulator, as the model's checker | the first model's trial | Apalache took 468 s for 6 steps where TLC covered the whole three-link space in 107 s; the simulator missed a bug TLC finds in seconds |
+| One mutation tool | a trial of both before v0.1.0 | On one tree gremlins and go-mutesting left survivors on 41 and 151 lines, 13 of them shared: each reaches what the other cannot |
 
 ## Open work
 
 What belongs to the core and is not done, roughly in order:
 
 - **Forgetting a quiet peer name.** A node keeps `newest`, `epochs` and
-  `lastIn` for every peer name it meets (see
-  [The fence never lifts](#the-fence-never-lifts-s1-d12-d13)). They could be
-  forgotten once a name has had no link either way, no dial, no inbound link
-  held in `admitIn`, and no member record, for a while; but that lifts
-  part of the fence, and S1 came from exactly such a lift with a link held
-  in `admitIn`, so it is checked in the model first. The reconnect count
-  is a statistic, not part of the fence, and could go when a session ends
-  with no link left, at the price of `LinkInfo.Reconnects` starting over.
+  `lastIn` for every peer name it meets (see [The fence never
+  lifts](#the-fence-never-lifts)). They could be forgotten once a name has
+  had no link either way, no dial, no inbound link held in `admitIn`, and no
+  member record, for a while; but that lifts part of the fence, and the lost
+  `Down` came from exactly such a lift with a link held in `admitIn`, so it
+  is checked in the model first. The reconnect count is a statistic, not
+  part of the fence, and could go when a session ends with no link left, at
+  the price of `LinkInfo.Reconnects` starting over.
 - **The model, further.** I02 to I07 as properties of their own (what
   `settling` orders within a mailbox needs mailboxes in the model); I13,
   I15, I22; `Membership` reporting a newer incarnation up; a third node;

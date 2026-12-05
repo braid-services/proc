@@ -94,6 +94,7 @@ mutual-TLS example does.
 - [spec/](spec/): the model of links and sessions, in Quint, checked with
   TLC.
 - [CHANGES.md](CHANGES.md): what changed, release by release.
+- [RELEASING.md](RELEASING.md): how a release is made.
 
 ## License
 

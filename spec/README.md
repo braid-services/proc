@@ -3,7 +3,8 @@
 `sessions.qnt` models, in [Quint](https://quint-lang.org) 0.35.0, how two
 nodes link and count their sessions, as `link.go` and `node.go` do on main:
 `Disconnect` and Membership reporting the newest incarnation gone take the
-links and never lift the incarnation fence (PLAN.md D12, D13). TLC checks it
+links and never lift the incarnation fence (`docs/DESIGN.md`, The fence
+never lifts). TLC checks it
 over its whole state space within the bounds below; `replay.qnt` replays the
 traces of known bugs with Quint's own evaluator.
 
@@ -146,14 +147,14 @@ Each takes one fix or mechanism out of the code as it is, and must fail.
 | `noCounts` | `COUNTS`, `DROP_ENDED` false | no session counts on either end | `NoLostDown` |
 | `noLastIn` | `LAST_IN` false | no `lastIn` | `InOrder` |
 | `noSettling` | `SETTLE` false | a link goes in while a teardown is under way: no wait on `settled` in `admitIn` and `admitOut` | `NoLostDown` |
-| `forgetNewest` | `FORGET` true | a `Disconnect` that forgets `newest` (S1) | `NoLostDown` |
+| `forgetNewest` | `FORGET` true | a `Disconnect` that forgets `newest` | `NoLostDown` |
 
 ## Bounds and the state space
 
 Two nodes, two incarnations each (`MAX_INC = 2`), three links in all
 (`MAX_LINKS = 3`), and one monitor, one call, or two messages. The bugs
 above need no more: the lack of counts, of `lastIn` and of `settling` need
-two links, S1 three.
+two links, forgetting `newest` three.
 
 Quint's TLC backend takes no `VIEW` and no `SYMMETRY` (its configuration
 sets workers and memory only), so the reduction is in the model:
@@ -231,16 +232,16 @@ The traces of the variants:
   matches by peer name, drops that watcher, and A's session, up, has
   nothing left to end it (`settlingDropsWatchTest`; `settlingWaitsTest` is
   the same trace with the wait).
-- `forgetNewest` (S1): A's dial reaches B's first incarnation, which is then
+- `forgetNewest`: A's dial reaches B's first incarnation, which is then
   replaced; A takes in the second's link and meets it. `Disconnect` takes the
   links and forgets `newest`, and the dial it marked, judged by `admitOut`
   after the lift, meets the replaced incarnation as a restart and takes its
   count, 0: the session `Disconnect` ended is forgotten. A's next link tells
   B nothing, B keeps its link to A, closed at A's end, and the `Down` goes on
-  it (`s1DialLostDownTest`; `s1LostDownTest` is the trial's path, through a
-  held inbound link).
+  it (`forgetNewestDialLostDownTest`; `forgetNewestLostDownTest` is the
+  first model's path, through a held inbound link).
 
-For comparison, the Phase 0 trial's `keepNewestMemberKeep3` (the same
+For comparison, the first model's trial `keepNewestMemberKeep3` (the same
 bounds and one monitor, but no normal form, no `settling`, no `lastIn`, and
 `Disconnect` dropping a dial at once) had 4,182,784 distinct states at depth
 26, in 2 min 28 s at 4 workers.

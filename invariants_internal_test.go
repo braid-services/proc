@@ -215,7 +215,7 @@ func TestStopWaitsForAnInboundLinkAnnouncing(t *testing.T) {
 // wires it was spoken on. A change to proc.proto that leaves what peers
 // send each other as it was, a comment or a rename, adds its hash under the
 // same version. Until v0.1.0 no release speaks version 1, so a change to
-// its wire replaces its hash (D8).
+// its wire replaces its hash.
 var wireHashes = map[int][]string{
 	1: {"4a7a489a89d423a2"},
 }
