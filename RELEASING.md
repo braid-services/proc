@@ -65,3 +65,6 @@ there. A release that was a mistake is retracted by the next one, with a
   them, the site's docs module included. actor also copies
   the release's `proto/braid/proc/v1/proc.proto` over its own
   `third_party/braid/proc/v1/proc.proto`.
+- The site, braid-services/site, gives the release: `src/modules.ts`'s
+  `release` for proc names the version, and its pages that say which
+  version is out say so. Pushing its main publishes braid.services.
