@@ -1,0 +1,97 @@
+name: Campaign
+
+# The campaign before a release, started by hand on main at the commit to
+# tag: each fuzz target for hours, in two jobs whose fuzzers make their own
+# random choices, each within GitHub's 6-hour limit; and the stress run
+# beside them. Each job saves the corpus it grew in the cache, under its
+# shard, and starts from both shards' last, which the nightly fuzz job reads
+# too, so GitHub does not drop them for want of use. A failing input, and
+# the stacks of one that hung, are kept as an artifact: the input goes under
+# testdata/fuzz with its fix, then the campaign starts again.
+on:
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: How long each of a target's two jobs fuzzes
+        type: choice
+        options: [1h, 2h, 4h, 5h30m]
+        default: 4h
+
+permissions:
+  contents: read
+
+# One at a time: each shard's newest corpus is the one the next run takes.
+concurrency:
+  group: campaign
+  cancel-in-progress: false
+
+jobs:
+  stress:
+    name: stress
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: Test, 25 times on each of 1, 2, 4 and 8 CPUs
+        run: go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...
+
+  fuzz:
+    name: fuzz (${{ matrix.target }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [FuzzDispatch, FuzzServeLink, FuzzScenario]
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - id: corpus
+        name: Find the corpus the fuzzer grows
+        run: echo "dir=$(go env GOCACHE)/fuzz/braid.services/proc/${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+      # Each shard's newest corpus, into one: files are named by content.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.corpus.outputs.dir }}
+          key: corpus-${{ matrix.target }}-1-
+          restore-keys: corpus-${{ matrix.target }}-1-
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.corpus.outputs.dir }}
+          key: corpus-${{ matrix.target }}-2-
+          restore-keys: corpus-${{ matrix.target }}-2-
+      - name: Fuzz for ${{ inputs.fuzztime }}
+        env:
+          FUZZTIME: ${{ inputs.fuzztime }}
+          PROC_HANGS: ${{ runner.temp }}/failing
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime "$FUZZTIME" .
+      # Saved whether or not the fuzzer failed; only on main, whose caches
+      # the nightly fuzz job and the next campaign read.
+      - if: always() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.corpus.outputs.dir }}
+          key: corpus-${{ matrix.target }}-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # What the fuzzer wrote under testdata/fuzz, the input that failed, and
+      # the stacks of one that hung.
+      - name: Print the failing input
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/failing"
+          git ls-files --others --exclude-standard testdata/fuzz | while IFS= read -r f; do
+            cp --parents "$f" "$RUNNER_TEMP/failing"
+          done
+          find "$RUNNER_TEMP/failing" -type f -print -exec cat {} \;
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failing-${{ matrix.target }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/failing
+          if-no-files-found: ignore

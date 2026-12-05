@@ -14,7 +14,8 @@ Phases 0 to 4 are done (2026-12-04): bootstrap, import, the safety net
 (invariant map, mutation testing, the formal model, `proctest` at 100%,
 suspects S1 to S5 fixed), audit and shrink, documentation. What each did
 and measured is in this file as of `f6258ff`. CI, the nightly stress and
-fuzz jobs, and the weekly mutation and model jobs are in place. What is
+fuzz jobs, the weekly mutation and model jobs, and the campaign's
+workflow are in place. What is
 left is Phase 5's campaign and the release. Work that belongs to the core
 but not to v0.1.0, the model's gaps included, is `docs/DESIGN.md`'s Open
 work.
@@ -28,7 +29,7 @@ work.
 | D3 | Fresh history: one import commit naming floatdrop/grpcproc@v0.17.0 | The rationale that lived in old commit messages moves into `docs/DESIGN.md` as it is needed, or is read in the old repository |
 | D4 | Dependencies: the standard library, gRPC and protobuf | `fsm` is not required: leader and saga, its only users, are not imported |
 | D5 | The wire is named for the organization: proto package `braid.proc.v1`, service `braid.proc.v1.Node`, file `proto/braid/proc/v1/proc.proto`, Go package `braid.services/proc/proto/braid/proc/v1` (`procv1`) | Nothing is registered under a name floatdrop/grpcproc uses, so the two modules can be linked into one binary, as a bridge between an old cluster and a new one would be |
-| D6 | Verification: an invariant map, mutation testing, a formal model of links and sessions, a long fuzz campaign | `docs/INVARIANTS.md`, `mutation.yml`, `spec/` and `model.yml` are in place; the campaign is Phase 5 |
+| D6 | Verification: an invariant map, mutation testing, a formal model of links and sessions, a long fuzz campaign | `docs/INVARIANTS.md`, `mutation.yml`, `spec/` and `model.yml` are in place; the campaign is Phase 5, run by `campaign.yml` |
 | D7 | The first tag is v0.1.0 | The module path is new, so its versions start over; never tag a version not meant to exist, as the proxy keeps it |
 | D8 | No wire compatibility with floatdrop/grpcproc: a fresh restart | The wire may change in any way until v0.1.0. A v0.17 node dialling a new one finds no `grpcproc.v1.Node` served and gets `Unimplemented`, so the new protocol counts its versions from 1 again |
 | D9 | Names on the wire say `braid`, names seen from Go say `proc` | The proto package and file (D5), metadata keys `braid-*`, the test proto `braid.proc.test.v1`, error prefixes `proc: `, pprof label keys `proc.label`, `.pid`, `.name`. Reasons (`noproc`, `noconnection`, ...) are Erlang's words and stay |
@@ -54,10 +55,14 @@ settles it, and moves to the decisions once settled. None is open.
 The campaign, after the last change to links, sessions or locking before
 the tag:
 - FuzzScenario, FuzzDispatch and FuzzServeLink for 8 hours each, on a machine
-  with many cores, or a manual workflow sharded into 6-hour jobs (the GitHub
-  Actions limit; no such workflow exists yet);
+  with many cores, or with `campaign.yml`, started by hand: two jobs of 4
+  hours a target, on 4-core runners and within GitHub's 6-hour limit, each
+  starting from the corpora both jobs of the last campaign grew, which the
+  nightly fuzz job reads so that GitHub keeps them (an input that hangs for
+  a minute fails, `HangAfter`); dispatched on main, whose caches those are;
 - the stress run 25 times on 1, 2, 4 and 8 CPUs
-  (`go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...`);
+  (`go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...`), which
+  `campaign.yml` runs too;
 - every failure becomes a seed under `testdata/fuzz` with its fix, and the
   campaign starts again.
 
@@ -66,7 +71,8 @@ say what broke and how to move. No release script.
 
 v0.1.0 is tagged when:
 - no question is left open;
-- the campaign ran clean after the last change to link or session code;
+- the campaign ran clean after the last change to links, sessions or
+  locking;
 - the model checks (`spec/run.sh`), and both mutation passes have no
   unexplained survivor;
 - every invariant of `docs/INVARIANTS.md` has a guard, and nothing says any
@@ -74,9 +80,11 @@ v0.1.0 is tagged when:
   `docs/INVARIANTS.md`, `docs/DESIGN.md`'s protocol version, `CLAUDE.md`'s
   rule for the wire and `wireHashes`' doc in `invariants_internal_test.go`;
 - braid.services serves the import path (D1): from a clean module outside the
-  repository, `GOPROXY=direct go list -m braid.services/proc@main` and the
-  same for `braid.services/proc/proctest` resolve. Checked before the tag,
-  since a tag the proxy cannot fetch is one nobody can use;
+  repository, `GOPROXY=direct go list -m braid.services/proc@main`
+  resolves, and `https://braid.services/proc/proctest?go-get=1` answers
+  with the same `go-import` meta (`go get` would fall back to the module's
+  path). Checked before the tag, since a tag the proxy cannot fetch is one
+  nobody can use;
 - what cites this file stands without it, since it is deleted at the tag:
   the decision numbers in `CLAUDE.md`, `docs/DESIGN.md`,
   `docs/INVARIANTS.md`, `spec/README.md` and the tests, and `CLAUDE.md`'s

@@ -1,9 +1,14 @@
 package proc
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -140,6 +145,26 @@ func fuzzSeeds() []*procv1.Frame {
 	}
 }
 
+// HangAfter panics once a fuzz input has run for d of real time, unless the
+// stop it returns comes first, and the fuzzer records the input. Every
+// goroutine's stack goes first to hang-<pid>.txt in $PROC_HANGS, or the temp
+// directory: a fuzz worker's output is discarded.
+func HangAfter(d time.Duration) (stop func() bool) {
+	return time.AfterFunc(d, func() {
+		buf := make([]byte, 1<<20)
+		n := runtime.Stack(buf, true)
+		for n == len(buf) {
+			buf = make([]byte, 2*len(buf))
+			n = runtime.Stack(buf, true)
+		}
+		msg := fmt.Sprintf("a fuzz input ran for %v: hung\n\n%s", d, buf[:n])
+		dir := cmp.Or(os.Getenv("PROC_HANGS"), os.TempDir())
+		_ = os.MkdirAll(dir, 0o755)
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("hang-%d.txt", os.Getpid())), []byte(msg), 0o644)
+		panic(msg)
+	}).Stop
+}
+
 // Guards I18.
 func FuzzDispatch(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
@@ -154,6 +179,7 @@ func FuzzDispatch(f *testing.F) {
 		if proto.Unmarshal(data, &fr) != nil {
 			return // not a frame: the stream's decoder refuses it before dispatch
 		}
+		defer HangAfter(time.Minute)()
 		synctest.Test(t, func(t *testing.T) {
 			n, pending := fuzzNode(t)
 			for _, env := range fr.GetEnvelopes() {
@@ -207,6 +233,7 @@ func FuzzServeLink(f *testing.F) {
 		if proto.Unmarshal(data, &fr) != nil {
 			return
 		}
+		defer HangAfter(time.Minute)()
 		synctest.Test(t, func(t *testing.T) {
 			n, _ := fuzzNode(t)
 			ln := bufconn.Listen(1 << 20)

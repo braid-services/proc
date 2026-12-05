@@ -37,10 +37,30 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+      - id: corpus
+        name: Find the corpus the fuzzer grows
+        run: echo "dir=$(go env GOCACHE)/fuzz/braid.services/proc/${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+      # The corpus each shard of the last campaign grew (campaign.yml): read
+      # every night, so GitHub keeps it.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.corpus.outputs.dir }}
+          key: corpus-${{ matrix.target }}-1-
+          restore-keys: corpus-${{ matrix.target }}-1-
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.corpus.outputs.dir }}
+          key: corpus-${{ matrix.target }}-2-
+          restore-keys: corpus-${{ matrix.target }}-2-
       - name: Fuzz for 15 minutes
+        env:
+          PROC_HANGS: ${{ runner.temp }}/hangs
         run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 15m .
-      # The input that failed, to add under testdata/fuzz, where every CI run
-      # replays it.
+      # The input that failed, which the fuzzer wrote under testdata/fuzz, to
+      # add there, where every CI run replays it; and the stacks of one that
+      # hung.
       - name: Print the failing input
         if: failure()
-        run: find testdata/fuzz -type f -newer go.mod -print -exec cat {} \;
+        run: |
+          git ls-files --others --exclude-standard testdata/fuzz | while IFS= read -r f; do echo "$f"; cat "$f"; echo; done
+          if [ -d "$RUNNER_TEMP/hangs" ]; then find "$RUNNER_TEMP/hangs" -type f -print -exec cat {} \;; fi

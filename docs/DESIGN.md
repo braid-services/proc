@@ -1295,7 +1295,13 @@ once for a target that ended, a link likewise, nothing is left running.
 `FuzzDispatch` and `FuzzServeLink` feed a node arbitrary envelopes and
 streams (I18). CI replays the seed corpus; a nightly job fuzzes each target
 for 15 minutes, and a failing input becomes a seed under `testdata/fuzz`.
-Before a release the campaign runs each for hours.
+Before a release the campaign runs each for hours. The fuzzer has no
+timeout for an input, and goroutines of a bubble that wait on a mutex are no
+deadlock to synctest, so an input that hangs so would run until the
+fuzzing time ends and pass: each input arms a minute of real time
+(`HangAfter`), past which it panics and the fuzzer records it; one that
+starts to hang in the last minute is lost when the time ends. A fuzz
+worker's output is discarded, so the stacks go to a file first.
 
 **Mutation testing, in two passes,** checks that a test fails when the code
 changes, which coverage cannot: a line that runs but whose effect nothing

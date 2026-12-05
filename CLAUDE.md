@@ -324,7 +324,13 @@ that fails without it. The rules most easily broken:
   calling themselves keep the cluster busy. `FuzzDispatch` and
   `FuzzServeLink` feed a node arbitrary frames. CI replays the corpus; the
   nightly job fuzzes each target for 15 minutes and prints a failing input,
-  which goes under `testdata/fuzz` as a seed.
+  which goes under `testdata/fuzz` as a seed. Before a release,
+  `campaign.yml`, started by hand, fuzzes each for hours in two jobs and
+  runs the stress beside them. An input that runs for a minute of real time
+  panics (`HangAfter`), its goroutines' stacks written to
+  `$PROC_HANGS/hang-<pid>.txt` (the temp directory if unset), as the fuzzer
+  has no timeout and goroutines waiting on a mutex are no deadlock to
+  synctest.
 - **Flakes are measured, not guessed.** The nightly job runs the suite 25
   times on 1, 2, 4 and 8 CPUs under `-race`: flakes have shown up in about 2%
   of race runs. Run that locally for any change to links, sessions or

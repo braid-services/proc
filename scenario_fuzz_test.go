@@ -48,6 +48,7 @@ func FuzzScenario(f *testing.F) {
 		if len(data) > 256 {
 			data = data[:256]
 		}
+		defer proc.HangAfter(time.Minute)()
 		synctest.Test(t, func(t *testing.T) {
 			s := newScenario(t)
 			s.run(data)
