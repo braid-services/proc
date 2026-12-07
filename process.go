@@ -138,7 +138,7 @@ func parentPID(p *proc) PID {
 // other methods may be called from any goroutine, and a message's Reply from
 // anywhere. A goroutine that sends or calls as the process acts as it,
 // though: a send inherits the metadata of the message the process is
-// handling at that moment, and a call shows the process as waiting on a
+// handling at that moment, unless made with [WithOnlyMetadata], and a call shows the process as waiting on a
 // reply. So a goroutine that feeds a process, one blocked on a read say,
 // sends to it as the node instead:
 //

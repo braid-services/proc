@@ -347,8 +347,12 @@ trace context, a tenant, whatever the application's interceptors would
 carry, unchanged by proc. A process's sends and calls carry the metadata of
 the message it is handling, with what the call's ctx adds (`WithMetadata`)
 merged over it, so a chain of processes propagates it without every message
-type carrying a field and every handler copying it. `Hooks.OnSend` and
-`OnReceive` may rewrite it. Replies carry none.
+type carrying a field and every handler copying it. A process that forwards
+what it received earlier, with the metadata that came with it, sends with
+`WithOnlyMetadata`, whose metadata is merged over nothing: what it inherits
+belongs to the message it handles now, and would add keys the forwarded
+message never had. `Hooks.OnSend` and `OnReceive` may rewrite it. Replies
+carry none.
 
 **Exit reasons:** `normal` for a function that returned nil, the error's
 text for one that returned an error, `panic: …` for a panic (logged with its

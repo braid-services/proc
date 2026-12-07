@@ -107,3 +107,44 @@ func TestWithMetadataMergesOverOneEntry(t *testing.T) {
 		t.Fatal(md)
 	}
 }
+
+// A send or call with WithOnlyMetadata carries its metadata alone: nothing
+// the process inherited or ctx held, and what a WithMetadata over it adds.
+func TestWithOnlyMetadataInheritsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		for _, at := range []string{"a", "b"} {
+			sink, got := collector(t, c.Node(at))
+			probe, asked := answering(t, c.Node(at))
+			called := make(chan struct{})
+			p, err := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+				defer close(called)
+				if _, err := p.Receive(); err != nil {
+					return err
+				}
+				only := proc.WithOnlyMetadata(proc.WithMetadata(t.Context(), proc.Metadata{"ctx": "1"}), proc.Metadata{"own": "1"})
+				if err := sink.Send(only, p, &testpb.Ping{}); err != nil {
+					t.Error(err)
+				}
+				if _, err := probe.Call[*testpb.Pong](proc.WithMetadata(only, proc.Metadata{"more": "1"}), p, &testpb.Ping{}); err != nil {
+					t.Error(err)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Send(proc.WithMetadata(t.Context(), proc.Metadata{"tenant": "acme"}), a, &testpb.Ping{}); err != nil {
+				t.Fatal(err)
+			}
+			if md := recv(t, got).Metadata; !maps.Equal(md, proc.Metadata{"own": "1"}) {
+				t.Fatalf("send to %s: %v", at, md)
+			}
+			if md := recv(t, asked).Metadata; !maps.Equal(md, proc.Metadata{"own": "1", "more": "1"}) {
+				t.Fatalf("call to %s: %v", at, md)
+			}
+			within(t, called, "the call's return")
+		}
+	})
+}

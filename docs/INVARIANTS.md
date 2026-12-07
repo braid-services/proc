@@ -16,8 +16,8 @@ properties marked for it.
 IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
 
-The breaks were made on 2026-12-03, each edit run with `go test -race` and
-undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
+The breaks were made on 2026-12-03, I35's and I36's on 2026-12-07, each
+edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
 deadlock panic, which stops the package there. Where nothing failed, the
 test named was written then, and fails with the edit.
 
@@ -55,6 +55,8 @@ test named was written then, and fails with the edit.
 - [I32](#i32-member-hooks-announce-each-change-once): Member hooks announce each change once
 - [I33](#i33-a-frame-handed-to-grpc-is-not-changed-after): A frame handed to gRPC is not changed after
 - [I34](#i34-a-process-found-exited-has-left-the-registry): A process found exited has left the registry
+- [I35](#i35-a-reply-comes-after-what-its-callee-sent-before-it): A reply comes after what its callee sent before it
+- [I36](#i36-an-unanswered-call-fails-with-the-sentinel): An unanswered call fails with the sentinel
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -737,6 +739,48 @@ spawn may take the name at once.
   and fails in 10 runs of 10 on 2, 4 and 8 CPUs, never on 1; its
   monitor half alone fails in 8 of 10 on 2 CPUs, and 10 of 10 on 4 and 8.
 
+## I35 A reply comes after what its callee sent before it
+
+A call returns once every message its callee sent the caller before
+answering is in the caller's mailbox, in the order sent, the callee on the
+caller's node or another.
+
+- **Enforced by:** a send to a process of this node is in its mailbox when
+  `send` returns (`deliver`), and an answer to a caller of this node goes
+  on its channel after (`reply`). To a peer's caller, the reply is queued
+  on the outbound link the callee's sends took (`routeOrCut`, `route`),
+  which keeps their order (I01), and `inLink.deliver` dispatches a frame's
+  envelopes in order, the sends into the mailbox before the reply wakes
+  the caller (`dispatchReply`)
+- **Guards:** TestAReplyComesAfterWhatItsCalleeSentBefore
+- **Broken on purpose:** `send` delivered to a process of this node on a
+  goroutine of its own: TestAReplyComesAfterWhatItsCalleeSentBefore, in
+  10 runs of 10 on 1 and 4 CPUs. `writeLoop` moved each reply of a batch
+  ahead of the messages before it: TestAReplyComesAfterWhatItsCalleeSentBefore,
+  in 10 runs of 10 on 1 CPU, 7 on 2, 3 on 4 and 1 on 8.
+
+## I36 An unanswered call fails with the sentinel
+
+A call no handler answered fails with the sentinel itself, never a
+`*RemoteError`: `ErrNoProc` when its callee does not exist, exits first or
+a `Policy` refuses it, `ErrType`, `ErrMailboxFull`. An error a handler
+answers with is a `*RemoteError`, which `errors.Is` matches with a
+sentinel of the same text: so a caller tells a callee that is gone from
+one that answered for another with `errors.AsType`.
+
+- **Enforced by:** `Reply` sends a handler's error as `STATUS_ERROR` with
+  its text; what no handler answers goes out with a status of its own
+  (`terminate`, `refuseCall`, `undelivered`), and `outcome` turns each
+  status but `STATUS_ERROR` into its sentinel
+- **Guards:** TestAnUnansweredCallFailsWithTheSentinel
+- **Broken on purpose:** `outcome` turned `STATUS_NOPROC` into a
+  `RemoteError` with `ErrNoProc`'s text:
+  TestAnUnansweredCallFailsWithTheSentinel. `outcome` turned
+  `STATUS_TYPE` and `STATUS_MAILBOX_FULL` into a `RemoteError` with their
+  sentinel's text: TestAnUnansweredCallFailsWithTheSentinel. `Reply` sent a
+  handler's `ErrNoProc` as `STATUS_NOPROC`:
+  TestAnUnansweredCallFailsWithTheSentinel.
+
 ## What this map leaves open
 
 - Breaks that change nothing a test can see, for mutation testing to mark
@@ -754,6 +798,11 @@ spawn may take the name at once.
     either way; that "a peer's cancel is seen through Recv, after everything
     that preceded it" does not, for a cancelled stream. A stream the peer
     half-closes, as `Stop` does, ends with `io.EOF` after every frame.
+- `inLink.deliver` dispatching a frame's replies ahead of its other
+  envelopes breaks I35 only until it has dispatched the rest of the
+  frame, which it does in one pass: nothing failed in 10 runs on each of
+  1, 2, 4 and 8 CPUs. Reordering the batch before it is split into
+  frames (`writeLoop`) is what the guard sees.
 - The lock order beyond hooks (I23): taking two of its locks the other way
   deadlocks only when two goroutines interleave, which `-race` does not
   report and no deterministic test shows. The stress run is what would.

@@ -177,6 +177,133 @@ func TestWhatAPolicyRefusesIsNoProcess(t *testing.T) {
 	})
 }
 
+// A call returns once what its callee sent the caller before answering is in
+// the caller's mailbox, in order, the callee on the caller's node or another:
+// sends enough to take several frames, written while the reply is queued.
+// Guards I35.
+func TestAReplyComesAfterWhatItsCalleeSentBefore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		const sent = 1000
+		for _, at := range []string{"a", "b"} {
+			callee, err := c.Node(at).Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				padded := proc.WithMetadata(t.Context(), proc.Metadata{"pad": strings.Repeat("x", 4<<10)})
+				for i := range sent {
+					if err := proc.AddrOf[*testpb.Ping](m.From).Send(padded, p, &testpb.Ping{N: int64(i)}); err != nil {
+						return err
+					}
+				}
+				return m.Reply(&testpb.Pong{}, nil)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			queued := make(chan int, 1)
+			if _, err := c.Node("a").Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				if _, err := callee.Call[*testpb.Pong](ctx(t), p, &testpb.Ping{}); err != nil {
+					t.Errorf("callee on %s: %v", at, err)
+					queued <- -1
+					return nil
+				}
+				n := 0
+				for ; n < sent; n++ {
+					if m, err := p.ReceiveTimeout(0); err != nil || m.Body.GetN() != int64(n) {
+						break
+					}
+				}
+				queued <- n
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if n := within(t, queued, "the caller's count"); n != sent {
+				t.Fatalf("callee on %s: %d of its %d sends were queued, in order, when its reply came", at, n, sent)
+			}
+		}
+	})
+}
+
+// A call no handler answered fails with the sentinel itself, the callee on
+// the caller's node or another: ErrNoProc for a process that exits first or
+// does not exist, or that a Policy refuses, ErrType, ErrMailboxFull. One a
+// handler answered with an error is a *RemoteError, which errors.Is matches
+// with a sentinel of the same text.
+// Guards I36.
+func TestAnUnansweredCallFailsWithTheSentinel(t *testing.T) {
+	type call struct {
+		what     string
+		to       proc.Addr[*testpb.Ping]
+		want     error
+		answered bool
+	}
+	check := func(t *testing.T, from *proc.Node, at string, calls []call) {
+		t.Helper()
+		for _, tc := range calls {
+			_, err := tc.to.Call[*testpb.Pong](ctx(t), from, &testpb.Ping{})
+			_, remote := errors.AsType[*proc.RemoteError](err)
+			if !errors.Is(err, tc.want) || remote != tc.answered {
+				t.Errorf("%s on %s: %v, a RemoteError: %v; want %v", tc.what, at, err, remote, tc.want)
+			}
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		for _, at := range []string{"a", "b"} {
+			n := c.Node(at)
+			spawn := func(fn func(*proc.Process[*testpb.Ping]) error, opts ...proc.SpawnOption) proc.Addr[*testpb.Ping] {
+				addr, err := n.Spawn(fn, opts...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return addr
+			}
+			answers := spawn(func(p *proc.Process[*testpb.Ping]) error {
+				for {
+					m, err := p.Receive()
+					if err != nil {
+						return err
+					}
+					_ = m.Reply(nil, proc.ErrNoProc)
+				}
+			})
+			exits := spawn(func(p *proc.Process[*testpb.Ping]) error {
+				_, err := p.Receive()
+				return err
+			})
+			full := spawn(func(p *proc.Process[*testpb.Ping]) error {
+				<-p.Context().Done() // takes nothing
+				return nil
+			}, proc.WithMailboxLimit(1))
+			if err := full.Send(ctx(t), a, &testpb.Ping{}); err != nil {
+				t.Fatal(err)
+			}
+			pongs, err := n.Spawn(func(p *proc.Process[*testpb.Pong]) error {
+				_, err := p.Receive()
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, a, at, []call{
+				{"a handler's ErrNoProc", answers, proc.ErrNoProc, true},
+				{"the callee's exit", exits, proc.ErrNoProc, false},
+				{"no such process", proc.Named[*testpb.Ping](at, "nobody"), proc.ErrNoProc, false},
+				{"another type", proc.AddrOf[*testpb.Ping](pongs.PID()), proc.ErrType, false},
+				{"a full mailbox", full, proc.ErrMailboxFull, false},
+			})
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		c := admitted(t, func(proc.Op, string) bool { return false })
+		check(t, c.Node("a"), "b", []call{{"a Policy's refusal", spawnEcho(t, c.Node("b")), proc.ErrNoProc, false}})
+	})
+}
+
 // A send to a process of this node allocates nothing, once the mailbox's two
 // buffers have grown to what it holds at once: the program's count of
 // allocations does not move over a round of sends and the process taking

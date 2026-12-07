@@ -63,7 +63,7 @@ func (a Addr[M]) globalName() string    { return a.global }
 //
 // from is the [Node], or a [Process] calling from its handler. req carries
 // ctx's metadata; from a process, merged over that of the message it is
-// handling. The callee sees ctx's deadline as the call's ([Msg.Context]).
+// handling, unless ctx comes from [WithOnlyMetadata]. The callee sees ctx's deadline as the call's ([Msg.Context]).
 // The reply does not pass through the caller's mailbox, so a call never
 // reorders a process's messages.
 //
@@ -112,7 +112,7 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 // Send delivers m to the address, from the [Node] or a [Process], and
 // returns once m is queued; it may be called from any goroutine. m carries
 // ctx's metadata; from a process, merged over that of the message it is
-// handling. ctx bounds only the wait for the dial to a peer with no link yet
+// handling, unless ctx comes from [WithOnlyMetadata]. ctx bounds only the wait for the dial to a peer with no link yet
 // ([Config.DialTimeout]); while dials to it are failing, Send does not wait
 // ([Config.DialBackoff]). A process of this node gets m itself, not a copy,
 // as a callee gets a Call's req: a sender that changes m once sent clones it
@@ -153,7 +153,11 @@ func (n *Node) origin(ctx context.Context) origin {
 }
 
 func (p *proc) origin(ctx context.Context) origin {
-	return origin{n: p.n, from: p.pid, p: p, md: p.outgoing(MetadataFrom(ctx))}
+	md := MetadataFrom(ctx)
+	if ctx.Value(onlyKey{}) == nil {
+		md = p.outgoing(md)
+	}
+	return origin{n: p.n, from: p.pid, p: p, md: md}
 }
 
 // dest is a target as the send path carries it: a plain value, where a
@@ -190,11 +194,15 @@ func typed[R proto.Message](res callResult) (R, error) {
 	return r, nil
 }
 
-type mdKey struct{}
+type (
+	mdKey   struct{}
+	onlyKey struct{}
+)
 
 // WithMetadata returns a context carrying md, merged over any metadata already
 // in ctx. Every send and call made with ctx carries it; from a process,
-// merged over the metadata the process inherited.
+// merged over the metadata the process inherited, unless ctx comes from
+// [WithOnlyMetadata].
 func WithMetadata(ctx context.Context, md Metadata) context.Context {
 	if old := MetadataFrom(ctx); len(old) > 0 {
 		merged := maps.Clone(old)
@@ -202,6 +210,16 @@ func WithMetadata(ctx context.Context, md Metadata) context.Context {
 		md = merged
 	}
 	return context.WithValue(ctx, mdKey{}, md)
+}
+
+// WithOnlyMetadata returns a context carrying md alone: a send or call made
+// with it carries md, not merged over metadata already in ctx, nor, from a
+// process, over the metadata the process inherited. A WithMetadata over it
+// merges over md, and it and every context derived from it still inherit
+// nothing. A process that forwards what it received, with the metadata it
+// came with, sends it so.
+func WithOnlyMetadata(ctx context.Context, md Metadata) context.Context {
+	return context.WithValue(context.WithValue(ctx, mdKey{}, md), onlyKey{}, true)
 }
 
 // MetadataFrom returns the metadata carried by ctx, or nil.

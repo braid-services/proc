@@ -4,6 +4,26 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.1.1 (2026-12-07)
+
+Nothing breaks, and the wire is unchanged: nodes of v0.1.0 and v0.1.1
+share a cluster.
+
+```sh
+go get braid.services/proc@v0.1.1
+```
+
+### Added
+
+- `WithOnlyMetadata`, a context whose metadata a send or call carries
+  alone, merged over nothing the process inherited: for a process that
+  forwards what it received earlier, with the metadata it came with.
+- Two promises braid.services/pubsub builds on, named in
+  [docs/INVARIANTS.md](docs/INVARIANTS.md) with a guard each: a reply
+  comes after what its callee sent the caller before it (I35), and a call
+  no handler answered fails with the sentinel, never a `*RemoteError`
+  (I36).
+
 ## v0.1.0 (2026-12-05)
 
 The first release of `braid.services/proc`: Erlang-style processes for Go

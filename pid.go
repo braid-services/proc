@@ -120,8 +120,9 @@ type Exited struct {
 //
 // A send or call to a peer copies the map, so its frame has its own. One to
 // a process of this node does not: it hands over the map as it hands over
-// the message, and that map may be the one given to [WithMetadata], the one
-// [Hooks].OnSend returned, or the one the sending process inherited.
+// the message, and that map may be the one given to [WithMetadata] or
+// [WithOnlyMetadata], the one [Hooks].OnSend returned, or the one the
+// sending process inherited.
 // OnReceive is given it, and [Msg.Metadata] is what OnReceive returned. So
 // neither sender nor receiver may change a map once sent.
 type Metadata map[string]string
