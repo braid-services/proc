@@ -54,7 +54,7 @@ type Info struct {
 	State         State     // waiting-reply while a call it made is in flight, from any goroutine, unless exiting
 	StartedAt     time.Time // when it was spawned
 	Mailbox       MailboxInfo
-	Received      uint64 // items taken from the mailbox: messages, calls, Downs, Exiteds
+	Received      uint64 // items taken from the mailbox: messages, calls, Downs, Exiteds; not a Down Demonitor took back
 	Sent          uint64 // messages and calls it sent, failed ones included, but not a call whose ctx was done already
 	CallsInFlight uint32 // calls it is waiting on
 	LastMessage   string // proto full name of the last body taken from the mailbox

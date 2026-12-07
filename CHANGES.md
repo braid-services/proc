@@ -6,8 +6,9 @@ new one can share a cluster.
 
 ## v0.1.1 (2026-12-07)
 
-Nothing breaks, and the wire is unchanged: nodes of v0.1.0 and v0.1.1
-share a cluster.
+The wire is unchanged: nodes of v0.1.0 and v0.1.1 share a cluster. One
+behaviour changes, `Demonitor`'s, which a process that ignored the `Down`
+it left behind does not see.
 
 ```sh
 go get braid.services/proc@v0.1.1
@@ -23,6 +24,12 @@ go get braid.services/proc@v0.1.1
   comes after what its callee sent the caller before it (I35), and a call
   no handler answered fails with the sentinel, never a `*RemoteError`
   (I36).
+
+### Changed
+
+- `Demonitor` takes back a `Down` already in the mailbox: once it returns,
+  no `Down` of the monitor is received (I37). A `Down` it takes back still
+  counts in `MailboxInfo.Depth` until `Receive` passes over it.
 
 ## v0.1.0 (2026-12-05)
 

@@ -147,8 +147,8 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		p.serveInspect(r)
 	default:
 	}
-	if it, ok := p.mbox.tryPop(); ok {
-		if p.mbox.tookBatch() {
+	if it, ok, batch := p.next(); ok {
+		if batch {
 			p.busySince.Store(p.sinceStart())
 		}
 		return p.took(it), nil
@@ -163,9 +163,21 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 			p.woke()
 			return item{}, context.Cause(ctx)
 		}
-		if it, ok := p.mbox.tryPop(); ok {
+		if it, ok, _ := p.next(); ok {
 			p.woke()
 			return p.took(it), nil
+		}
+	}
+}
+
+// next takes the next item, passing over the Downs Demonitor took back, and
+// reports whether any of what it took began a batch.
+func (p *proc) next() (it item, ok, batch bool) {
+	for {
+		it, ok = p.mbox.tryPop()
+		batch = batch || ok && p.mbox.tookBatch()
+		if !ok || it.down == nil || p.takeDue(it.down.Ref) {
+			return it, ok, batch
 		}
 	}
 }

@@ -186,17 +186,39 @@ func (p *proc) holds(ref Ref) bool {
 	return monitored || linked
 }
 
-// Demonitor stops a monitor. A Down already in the mailbox stays there.
-// Demonitoring a process of a peer with no link to this node waits for the
-// dial, as Monitor does.
+// Demonitor stops a monitor: once it returns, no Down with ref is received,
+// not even one already in the mailbox, which Receive passes over, unseen by
+// Hooks.OnReceive and uncounted in Info.Received (I37); until then it counts
+// in the mailbox's depth and against its limit. Demonitoring a process of a
+// peer with no link to this node waits for the dial, as Monitor does.
 func (p *proc) Demonitor(ref Ref) {
 	p.mu.Lock()
 	t, ok := p.monitors[ref]
 	delete(p.monitors, ref)
+	delete(p.downs, ref)
 	p.mu.Unlock()
 	if ok {
 		_ = p.n.demonitor(p.pid, t, ref.ID)
 	}
+}
+
+// due records that the monitor ref fired, its Down on its way to the
+// mailbox. Called with p.mu held.
+func (p *proc) due(ref Ref) {
+	if p.downs == nil {
+		p.downs = map[Ref]struct{}{}
+	}
+	p.downs[ref] = struct{}{}
+}
+
+// takeDue reports whether a Down with ref is still due, to be received, and
+// takes it off the due ones: one Demonitor took back is passed over.
+func (p *proc) takeDue(ref Ref) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.downs[ref]
+	delete(p.downs, ref)
+	return ok
 }
 
 // hasLink reports whether p is linked to t. Called with p.mu held.
@@ -236,6 +258,7 @@ func (p *proc) dropWatch(ref Ref, node string) (t monitorTarget, link, ok bool) 
 	defer p.mu.Unlock()
 	if t, ok = p.monitors[ref]; ok && t.pid.Node == node {
 		delete(p.monitors, ref)
+		p.due(ref)
 		return t, false, true
 	}
 	if t, ok = p.links[ref]; ok && t.pid.Node == node {
@@ -263,6 +286,7 @@ func (p *proc) peerDown(peer string) (downs []Down, exits []Exited) {
 	for ref, t := range p.monitors {
 		if t.pid.Node == peer {
 			delete(p.monitors, ref)
+			p.due(ref)
 			downs = append(downs, Down{Ref: ref, PID: t.pid, Name: t.shown(), Reason: ReasonNoConnection})
 		}
 	}

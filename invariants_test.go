@@ -678,3 +678,63 @@ func TestALinkThatFiredCanBePlacedAgain(t *testing.T) {
 		}
 	})
 }
+
+// Once Demonitor returns, no Down of its monitor is received, not even one in
+// the mailbox already: of a process that exited, of one that never existed,
+// or of one whose node became unreachable. A monitor not taken back still
+// fires.
+// Guards I37.
+func TestDemonitorTakesBackADownAlreadyQueued(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		gone, err := a.Spawn(echo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		far, err := c.Node("b").Spawn(echo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		farther, err := c.Node("b").Spawn(echo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		monitored, demonitor, got := make(chan struct{}), make(chan struct{}), make(chan []string, 1)
+		w, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			back := []proc.Ref{p.Monitor(gone), p.Monitor(proc.Name{Node: "a", Name: "nobody"}), p.Monitor(far)}
+			kept := []proc.Ref{p.Monitor(proc.Name{Node: "a", Name: "nobody either"}), p.Monitor(farther)}
+			close(monitored)
+			<-demonitor
+			for _, ref := range back {
+				p.Demonitor(ref)
+			}
+			var downs []string
+			for {
+				m, err := p.ReceiveTimeout(0)
+				if err != nil {
+					break
+				}
+				downs = append(downs, strconv.FormatBool(slices.Contains(kept, m.Down.Ref))+" "+m.Down.Reason)
+			}
+			got <- downs
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-monitored
+		if err := gone.Send(ctx(t), a, &testpb.Ping{N: 0}); err != nil {
+			t.Fatal(err)
+		}
+		c.Partition("a", "b")
+		synctest.Wait()
+		if i, _ := a.Process(w.PID()); i.Mailbox.Depth != 5 {
+			t.Fatalf("%d Downs queued, want 5", i.Mailbox.Depth)
+		}
+		close(demonitor)
+		if downs := <-got; !slices.Equal(downs, []string{"true noproc", "true noconnection"}) {
+			t.Fatalf("received %q, want only the Downs kept", downs)
+		}
+	})
+}

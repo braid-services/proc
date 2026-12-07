@@ -61,6 +61,7 @@ type proc struct {
 	exited   bool
 	watchers map[Ref]watcher       // who monitors me, or is linked to me
 	monitors map[Ref]monitorTarget // whom I monitor
+	downs    map[Ref]struct{}      // monitors whose Down is due and not yet taken (I37)
 	links    map[Ref]monitorTarget // whom I am linked to: one per target
 	open     map[openCall]answerTo // calls queued or taken, not yet answered
 }

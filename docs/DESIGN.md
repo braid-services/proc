@@ -863,8 +863,11 @@ share a cluster.
 
 **A monitor fires at most once, and exactly once for a target that ended,
 does not exist, or cannot be reached** (I21): with the target's exit
-reason, `noproc`, or `noconnection`. `Demonitor` takes it back; a `Down`
-already in the mailbox stays there.
+reason, `noproc`, or `noconnection`. `Demonitor` takes it back, with a
+`Down` already in the mailbox, which `Receive` passes over (I37): a process
+can monitor before it calls, and give up, with no `Down` left to receive.
+Until `Receive` passes over it, it counts in the mailbox's depth and against
+its limit.
 
 **A link is one way**, as in ergo: after `p.Link(b)`, `b`'s exit ends `p`
 with `b`'s reason, whatever it is, `normal` included; `p`'s exit leaves `b`

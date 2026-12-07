@@ -16,7 +16,7 @@ properties marked for it.
 IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
 
-The breaks were made on 2026-12-03, I35's and I36's on 2026-12-07, each
+The breaks were made on 2026-12-03, I35's to I37's on 2026-12-07, each
 edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
 deadlock panic, which stops the package there. Where nothing failed, the
 test named was written then, and fails with the edit.
@@ -57,6 +57,7 @@ test named was written then, and fails with the edit.
 - [I34](#i34-a-process-found-exited-has-left-the-registry): A process found exited has left the registry
 - [I35](#i35-a-reply-comes-after-what-its-callee-sent-before-it): A reply comes after what its callee sent before it
 - [I36](#i36-an-unanswered-call-fails-with-the-sentinel): An unanswered call fails with the sentinel
+- [I37](#i37-no-down-is-received-once-demonitored): No Down is received once demonitored
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -780,6 +781,23 @@ one that answered for another with `errors.AsType`.
   sentinel's text: TestAnUnansweredCallFailsWithTheSentinel. `Reply` sent a
   handler's `ErrNoProc` as `STATUS_NOPROC`:
   TestAnUnansweredCallFailsWithTheSentinel.
+
+## I37 No Down is received once demonitored
+
+Once `Demonitor` returns, no `Down` of its monitor is received, not even
+one already in the mailbox: so a process that monitors before it calls,
+and gives up, leaves nothing behind.
+
+- **Enforced by:** a monitor that fires is recorded as due as it is taken
+  (`dropWatch`, `proc.peerDown`: `due`); `Demonitor` takes it back, and
+  `next` passes over a `Down` no longer due (`takeDue`)
+- **Guards:** TestDemonitorTakesBackADownAlreadyQueued
+- **Broken on purpose:** `Demonitor` left the `Down` due:
+  TestDemonitorTakesBackADownAlreadyQueued. `dropWatch` did not record it
+  due: TestDemonitorTakesBackADownAlreadyQueued, which receives none of
+  this node's `Down`s. `proc.peerDown` did not:
+  TestDemonitorTakesBackADownAlreadyQueued, which receives no
+  `noconnection`.
 
 ## What this map leaves open
 

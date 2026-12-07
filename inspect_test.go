@@ -165,6 +165,36 @@ func TestBusyMeasuresTheCurrentMessage(t *testing.T) {
 	})
 }
 
+// BusyFor counts from a batch taken, also when the batch begins with a Down
+// that Demonitor took back, which Receive passes over.
+func TestBusyForCountsFromABatchBegunByADownTakenBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		queued := make(chan struct{})
+		w, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			p.Demonitor(p.Monitor(proc.Name{Node: "a", Name: "nobody"})) // its Down queued, then taken back
+			close(queued)
+			time.Sleep(2 * time.Second)
+			if _, err := p.Receive(); err != nil {
+				return err
+			}
+			time.Sleep(time.Second)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-queued
+		if err := w.Send(t.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2*time.Second + 500*time.Millisecond)
+		if info, _ := a.Process(w.PID()); info.BusyFor != 500*time.Millisecond {
+			t.Fatalf("busy for %v, want 500ms: since the batch it took", info.BusyFor)
+		}
+	})
+}
+
 // Busy counts the time a process spends anywhere but waiting in Receive,
 // waits in Call included, and BusyFor the time since it took the messages
 // queued for it at once.
