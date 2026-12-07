@@ -825,6 +825,39 @@ needs no cut: the peer sees that link end, and declares this node down
   watch was asked for, read before the dial:
   TestAWatchCutsTheLinkCurrentAsItsDialFails.
 
+## I39 A hook runs once the snapshots show what it reports
+
+`OnSpawn` runs once `Processes` and `Process` list the process, `OnExit`
+once they no longer do, `OnLinkUp` once `Info` has listed a link of the
+session, `OnLinkDown` once it lists none of the session's links, and
+`OnMemberUp` and `OnMemberDown` once `Members` reflects the event. So a
+snapshot taken after a hook began shows the change it reports, or a later
+one: an observer that numbers what the hooks report, then reads the
+number before a snapshot, misses nothing by following on from that
+number. braid.services/inspect's events are such an observer.
+
+- **Enforced by:** `spawn`: `OnSpawn` after `admitChild` registered the
+  process; `terminate`: `OnExit` after the process left `n.procs`; the
+  dial and `serveLink`: `linkUp` after the link was put in; `takeLinks`
+  before `linksLost`, whose `peerDown` runs `linkDown`; `watchMembers`:
+  `memberChanged` after `recordMember`
+- **Guards:** TestHooksRunOnceSnapshotsShowTheChange
+- **Broken on purpose:** `OnExit` run in `terminate` before the process
+  left the registry; `OnMemberUp` run before `recordMember`: each failed
+  TestHooksRunOnceSnapshotsShowTheChange.
+
+## I40 Stopping closes once Stop has begun, and not before
+
+`Node.Stopping` stays open until the first `Stop` begins, and is closed from
+then on, as every process's `Context` ends: while `Stop` still waits for
+a process, and after a `Stop` its ctx cut short.
+
+- **Enforced by:** `Stopping` returns the node's context's `Done`, which
+  only `Stop` cancels, first thing
+- **Guards:** TestStoppingClosesOnceStopBegins
+- **Broken on purpose:** `Stopping` a channel never closed; one closed
+  from the start: each failed TestStoppingClosesOnceStopBegins.
+
 ## What this map leaves open
 
 - Breaks that change nothing a test can see, for mutation testing to mark

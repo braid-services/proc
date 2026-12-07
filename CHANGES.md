@@ -4,6 +4,25 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.1.2 (2026-12-08)
+
+The wire is unchanged: nodes of v0.1.1 and v0.1.2 share a cluster. What
+braid.services/inspect builds on is added; nothing breaks.
+
+```sh
+go get braid.services/proc@v0.1.2
+```
+
+### Added
+
+- `Node.Stopping`, closed once `Stop` has begun, as every process's
+  `Context` ends, and open until then (I40): what serves the node from
+  outside, a stream of its events say, ends with it.
+- A promise named in [docs/INVARIANTS.md](docs/INVARIANTS.md), with a
+  guard: `OnSpawn`, `OnExit`, `OnLinkUp`, `OnLinkDown`, `OnMemberUp` and
+  `OnMemberDown` each run once the node's snapshots show the change they
+  report (I39). It held already; `Hooks`' doc now says so.
+
 ## v0.1.1 (2026-12-07)
 
 The wire is unchanged: nodes of v0.1.0 and v0.1.1 share a cluster. Two

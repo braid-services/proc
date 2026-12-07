@@ -47,6 +47,10 @@ type Done func(err error)
 // or torn down, and Stop, Disconnect, or a send, call or watch that dials the
 // peer would wait for that to end, and so for the hook.
 //
+// OnSpawn, OnExit, OnLinkUp, OnLinkDown, OnMemberUp and OnMemberDown each
+// run once the change they report shows in the node's snapshots, so one
+// taken after the hook began shows that change or a later one (I39).
+//
 // OnSend and OnReceive return the metadata to use from then on, which is how
 // trace context propagates: OnSend may add to what leaves, and what
 // OnReceive returns is what the process's own sends inherit while it handles
@@ -54,10 +58,11 @@ type Done func(err error)
 // change it.
 type Hooks interface {
 	// OnSpawn runs on the spawning goroutine once the process is
-	// registered, before it runs.
+	// registered, which Processes and Process then list, before it runs.
 	OnSpawn(Info)
 	// OnExit runs on the exiting process's goroutine once its function has
-	// returned, before its watchers hear of it.
+	// returned and it has left the registry, which Processes and Process
+	// then no longer list, before its watchers hear of it.
 	OnExit(info Info, reason string)
 	// OnSend runs on the sender's goroutine for each Send and Call to an
 	// address that names a node, before the message goes.
@@ -74,10 +79,11 @@ type Hooks interface {
 	// that a peer's Policy refused.
 	OnDeadLetter(from, to PID, body proto.Message, reason string)
 	// OnLinkUp runs when a session with peer begins: its first link, either
-	// way, comes up. OnLinkDown runs when the session ends: the peer is
-	// declared down, and err says why. Each session's OnLinkUp comes before
-	// its OnLinkDown, and a link that breaks and comes back while the other
-	// way stays up is neither.
+	// way, comes up, once Info has listed it. OnLinkDown runs when the
+	// session ends: the peer is declared down, Info lists none of the
+	// session's links, and err says why. Each session's OnLinkUp comes before its
+	// OnLinkDown, and a link that breaks and comes back while the other way
+	// stays up is neither.
 	OnLinkUp(peer NodeID)
 	OnLinkDown(peer NodeID, err error)
 	// OnMemberUp runs when Members comes to list a member, or lists it

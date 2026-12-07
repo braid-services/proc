@@ -1236,6 +1236,15 @@ same data, so a `Hooks` that publishes rebuilds it exactly; `OnSend` and
 `OnReceive` rewrite metadata, which an event cannot. A program that waits
 for a process's exit uses `Node.Wait`.
 
+**What a tap needs besides the hooks.** A `Hooks` that publishes is the
+whole of such a tap but for two things the hooks cannot tell it. Where its
+events stand against the snapshots: each hook that reports a change runs
+once the snapshots show it (I39), so a subscriber that reads how far the
+events went before a snapshot, then follows on from there, misses
+nothing. And when the node stops: `Node.Stopping` closes once `Stop`
+begins (I40), which no hook reports, as `Stop` runs no `OnLinkDown` for the
+links it closes.
+
 ### Logging
 
 `Process.Log` is the node's logger (`Config.Logger`, `slog.Default()` if

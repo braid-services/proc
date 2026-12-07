@@ -679,3 +679,35 @@ func TestStopEndsADialWaitingOnATeardown(t *testing.T) {
 		}
 	})
 }
+
+// Stopping stays open until Stop begins, and is closed once it has, even
+// while Stop still waits for a process, and after a Stop its ctx cut short.
+// Guards I40.
+func TestStoppingClosesOnceStopBegins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		release := make(chan struct{})
+		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
+			<-p.Context().Done()
+			<-release
+			return nil
+		})
+		synctest.Wait()
+		select {
+		case <-a.Stopping():
+			t.Fatal("Stopping closed before Stop")
+		default:
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := a.Stop(ctx); err == nil {
+			t.Fatal("Stop returned nil with a process running")
+		}
+		select {
+		case <-a.Stopping():
+		default:
+			t.Fatal("Stopping open once Stop has begun")
+		}
+		close(release)
+	})
+}

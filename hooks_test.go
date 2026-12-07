@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -596,6 +597,120 @@ func TestOnReceiveDoneRunsOnce(t *testing.T) {
 		defer h.mu.Unlock()
 		if n := h.dones[addr.PID()]; n != 1 {
 			t.Fatalf("Done ran %d times", n)
+		}
+	})
+}
+
+// snapshotHooks checks, as each hook of a node runs, that the node's
+// snapshots show the change the hook reports.
+type snapshotHooks struct {
+	proc.NopHooks
+	node atomic.Pointer[proc.Node]
+
+	mu    sync.Mutex
+	heard []string
+	wrong []string
+}
+
+func (h *snapshotHooks) check(event string, shown func(*proc.Node) bool) {
+	n := h.node.Load()
+	if n == nil {
+		return
+	}
+	ok := shown(n)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.heard = append(h.heard, event)
+	if !ok {
+		h.wrong = append(h.wrong, event)
+	}
+}
+
+// running says whether Process finds pid, and whether Processes lists it.
+func running(n *proc.Node, pid proc.PID) (found, listed bool) {
+	_, found = n.Process(pid)
+	return found, slices.ContainsFunc(n.Processes(), func(i proc.Info) bool { return i.PID == pid })
+}
+
+// linked says whether n's Info lists a link with peer.
+func linked(n *proc.Node, peer proc.NodeID) bool {
+	return slices.ContainsFunc(n.Info().Links, func(l proc.LinkInfo) bool { return l.Peer == peer })
+}
+
+// member says whether n's Members lists m.
+func member(n *proc.Node, m proc.Member) bool {
+	return slices.ContainsFunc(n.Members(), func(x proc.Member) bool { return x.Name == m.Name && x.Incarnation == m.Incarnation })
+}
+
+func (h *snapshotHooks) OnSpawn(info proc.Info) {
+	h.check("spawn", func(n *proc.Node) bool {
+		found, listed := running(n, info.PID)
+		return found && listed
+	})
+}
+
+func (h *snapshotHooks) OnExit(info proc.Info, _ string) {
+	h.check("exit", func(n *proc.Node) bool {
+		found, listed := running(n, info.PID)
+		return !found && !listed
+	})
+}
+
+func (h *snapshotHooks) OnLinkUp(peer proc.NodeID) {
+	h.check("link-up", func(n *proc.Node) bool { return linked(n, peer) })
+}
+
+func (h *snapshotHooks) OnLinkDown(peer proc.NodeID, _ error) {
+	h.check("link-down", func(n *proc.Node) bool { return !linked(n, peer) })
+}
+
+func (h *snapshotHooks) OnMemberUp(m proc.Member) {
+	h.check("member-up", func(n *proc.Node) bool { return member(n, m) })
+}
+
+func (h *snapshotHooks) OnMemberDown(m proc.Member) {
+	h.check("member-down", func(n *proc.Node) bool { return !member(n, m) })
+}
+
+// A snapshot taken as a hook runs shows the change the hook reports: a
+// process spawned or gone, a session begun or ended, a member listed or
+// not.
+// Guards I39.
+func TestHooksRunOnceSnapshotsShowTheChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &snapshotHooks{}
+		m := &fakeMembership{events: make(chan proc.MemberEvent)}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
+			if name == "a" {
+				cfg.Hooks = proc.JoinHooks(cfg.Hooks, h)
+				cfg.Membership = m
+			}
+		})}, "a", "b")
+		a := c.Node("a")
+		h.node.Store(a)
+
+		e, _ := a.Spawn(echo)
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: -100}) // echo exits
+		b, _ := c.Node("b").Spawn(echo)
+		if _, err := b.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		cee := proc.Member{Name: "c", Incarnation: 1, Metadata: map[string]string{"zone": "x"}}
+		m.events <- proc.MemberEvent{Member: cee, Up: true}
+		m.events <- proc.MemberEvent{Member: cee}
+		flush(m)
+		c.Kill("b")
+		synctest.Wait()
+
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, want := range []string{"spawn", "exit", "link-up", "member-up", "member-down", "link-down"} {
+			if !slices.Contains(h.heard, want) {
+				t.Errorf("no %s heard: %v", want, h.heard)
+			}
+		}
+		if len(h.wrong) > 0 {
+			t.Fatalf("snapshots did not show %v", h.wrong)
 		}
 	})
 }
