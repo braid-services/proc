@@ -175,8 +175,8 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 func (p *proc) next() (it item, ok, batch bool) {
 	for {
 		it, ok = p.mbox.tryPop()
-		batch = batch || ok && p.mbox.tookBatch()
-		if !ok || it.down == nil || p.takeDue(it.down.Ref) {
+		batch = batch || p.mbox.tookBatch()           // false after a failed pop
+		if it.down == nil || p.takeDue(it.down.Ref) { // a failed pop's item has none
 			return it, ok, batch
 		}
 	}

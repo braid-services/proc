@@ -10,6 +10,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	"braid.services/proc/internal/testpb"
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
@@ -171,6 +174,45 @@ func TestAFailedSpawnEndsItsContext(t *testing.T) {
 		synctest.Wait()
 		if got := watchers(); got != 1 {
 			t.Fatalf("%d ctxs watched after a failed spawn, want 1", got)
+		}
+	})
+}
+
+// A Down received leaves nothing due behind it: the record of a monitor
+// that fired lasts until its Down is taken.
+func TestAReceivedDownLeavesNothingDue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		target, err := n.Spawn(func(p *Process[*testpb.Ping]) error { _, err := p.Receive(); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(chan string, 1)
+		w, err := n.Spawn(func(p *Process[proto.Message]) error {
+			p.Monitor(target.PID())
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			got <- m.Down.Reason
+			_, err = p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := n.Exit(t.Context(), target.PID(), "bye"); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-got; r != "bye" {
+			t.Fatalf("Down %q", r)
+		}
+		p := n.local(w.PID())
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if len(p.downs) != 0 {
+			t.Fatalf("due after it was received: %v", p.downs)
 		}
 	})
 }
