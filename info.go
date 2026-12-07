@@ -160,12 +160,13 @@ func (n *Node) Process(pid PID) (Info, bool) {
 	return p.info(), true
 }
 
-// Inspect asks a local process what it currently believes: the map its
-// WithInspect function returns, produced on the process's own goroutine
-// between two messages. A process busy in a handler answers when it next
-// calls Receive; ctx bounds the wait, and the error then wraps ctx.Err(). A
-// process that is gone, or exits before answering (its inspect function
-// panicked), is ErrNoProc, and one asked to exit may be at once.
+// Inspect asks a local process what it currently believes: a copy, the
+// caller's own (I41), of the map its WithInspect function returns, both
+// made on the process's own goroutine between two messages. A process busy
+// in a handler answers when it next calls Receive; ctx bounds the wait, and
+// the error then wraps ctx.Err(). A process that is gone, or exits before
+// answering (its inspect function panicked), is ErrNoProc, and one asked to
+// exit may be at once.
 func (n *Node) Inspect(ctx context.Context, pid PID) (map[string]string, error) {
 	p := n.local(pid)
 	if p == nil {

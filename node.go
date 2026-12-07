@@ -418,10 +418,12 @@ func (n *Node) Stop(ctx context.Context) error {
 	return nil
 }
 
-// Stopping is closed once Stop has begun, as every process's Context ends,
-// and stays open until then (I40). What serves the node from outside, such
-// as a stream of its events, ends with it.
-func (n *Node) Stopping() <-chan struct{} { return n.ctx.Done() }
+// Stopped is closed once the first Stop has returned, and stays open until
+// then (I40). After a Stop that returned nil no hook runs on the node's
+// goroutines (I11), so what follows the node's events from outside, such as
+// a stream of them, has had the last; after one its ctx cut short, hooks
+// may still run.
+func (n *Node) Stopped() <-chan struct{} { return n.stop.halted }
 
 // tearDown is the work the first Stop begins, on a goroutine of its own,
 // since closing a link waits for a hook that holds it. gaveUp, done once

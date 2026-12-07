@@ -1241,9 +1241,10 @@ whole of such a tap but for two things the hooks cannot tell it. Where its
 events stand against the snapshots: each hook that reports a change runs
 once the snapshots show it (I39), so a subscriber that reads how far the
 events went before a snapshot, then follows on from there, misses
-nothing. And when the node stops: `Node.Stopping` closes once `Stop`
-begins (I40), which no hook reports, as `Stop` runs no `OnLinkDown` for the
-links it closes.
+nothing. And when the node has stopped: `Node.Stopped` closes once the
+first `Stop` returns (I40), after which, if it returned nil, no hook runs;
+no hook reports it, as `Stop` runs no `OnLinkDown` for the links it
+closes.
 
 ### Logging
 

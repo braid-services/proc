@@ -59,6 +59,9 @@ test named was written then, and fails with the edit.
 - [I36](#i36-an-unanswered-call-fails-with-the-sentinel): An unanswered call fails with the sentinel
 - [I37](#i37-no-down-is-received-once-demonitored): No Down is received once demonitored
 - [I38](#i38-a-watch-that-cannot-go-cuts-the-peers-link): A watch that cannot go cuts the peer's link
+- [I39](#i39-a-hook-runs-once-the-snapshots-show-what-it-reports): A hook runs once the snapshots show what it reports
+- [I40](#i40-stopped-closes-once-the-first-stop-has-returned-and-not-before): Stopped closes once the first Stop has returned, and not before
+- [I41](#i41-the-map-inspect-returns-is-the-callers): The map Inspect returns is the caller's
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -846,17 +849,33 @@ number. braid.services/inspect's events are such an observer.
   left the registry; `OnMemberUp` run before `recordMember`: each failed
   TestHooksRunOnceSnapshotsShowTheChange.
 
-## I40 Stopping closes once Stop has begun, and not before
+## I40 Stopped closes once the first Stop has returned, and not before
 
-`Node.Stopping` stays open until the first `Stop` begins, and is closed from
-then on, as every process's `Context` ends: while `Stop` still waits for
-a process, and after a `Stop` its ctx cut short.
+`Node.Stopped` stays open until the first `Stop` returns, while it waits
+for a process too, and is closed from then on, whether that `Stop`
+returned nil or its ctx cut it short. After one that returned nil, no
+hook runs (I11): what follows the node's events has had the last.
 
-- **Enforced by:** `Stopping` returns the node's context's `Done`, which
-  only `Stop` cancels, first thing
-- **Guards:** TestStoppingClosesOnceStopBegins
-- **Broken on purpose:** `Stopping` a channel never closed; one closed
-  from the start: each failed TestStoppingClosesOnceStopBegins.
+- **Enforced by:** `Stopped` returns `stop.halted`, which the first `Stop`
+  closes as it returns, in a `defer`
+- **Guards:** TestStoppedClosesOnceStopReturns
+- **Broken on purpose:** `Stopped` a channel never closed; the node's
+  context's `Done`, closed as `Stop` begins: each failed
+  TestStoppedClosesOnceStopReturns.
+
+## I41 The map Inspect returns is the caller's
+
+`Node.Inspect` returns a copy of the map the process's `WithInspect`
+function returns, made on the process's goroutine, so the process may go
+on changing its own.
+
+- **Enforced by:** `serveInspect` clones the function's map before it
+  hands it over
+- **Guards:** TestInspectReturnsACopy
+- **Broken on purpose:** `serveInspect` handing over the function's map;
+  the copy made in `inspectNow`, on the caller's goroutine, which copied
+  what the process had changed meanwhile: each failed
+  TestInspectReturnsACopy.
 
 ## What this map leaves open
 

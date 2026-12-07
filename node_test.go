@@ -680,12 +680,13 @@ func TestStopEndsADialWaitingOnATeardown(t *testing.T) {
 	})
 }
 
-// Stopping stays open until Stop begins, and is closed once it has, even
-// while Stop still waits for a process, and after a Stop its ctx cut short.
+// Stopped stays open until the first Stop returns, while that Stop waits
+// for a process too, and is closed once it has returned, nil or not.
 // Guards I40.
-func TestStoppingClosesOnceStopBegins(t *testing.T) {
+func TestStoppedClosesOnceStopReturns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := proctest.New(t, "a").Node("a")
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
 		release := make(chan struct{})
 		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
 			<-p.Context().Done()
@@ -693,21 +694,39 @@ func TestStoppingClosesOnceStopBegins(t *testing.T) {
 			return nil
 		})
 		synctest.Wait()
-		select {
-		case <-a.Stopping():
-			t.Fatal("Stopping closed before Stop")
-		default:
+		closed := func(n *proc.Node) bool {
+			select {
+			case <-n.Stopped():
+				return true
+			default:
+				return false
+			}
+		}
+		if closed(a) {
+			t.Fatal("Stopped closed before Stop")
 		}
 		ctx, cancel := context.WithCancel(t.Context())
+		stopped := make(chan error, 1)
+		go func() { stopped <- a.Stop(ctx) }()
+		synctest.Wait()
+		if closed(a) {
+			t.Fatal("Stopped closed while Stop waits for a process")
+		}
 		cancel()
-		if err := a.Stop(ctx); err == nil {
+		if err := <-stopped; err == nil {
 			t.Fatal("Stop returned nil with a process running")
 		}
-		select {
-		case <-a.Stopping():
-		default:
-			t.Fatal("Stopping open once Stop has begun")
+		if !closed(a) {
+			t.Fatal("Stopped open once a Stop cut short has returned")
 		}
 		close(release)
+
+		b := c.Node("b")
+		if err := b.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !closed(b) {
+			t.Fatal("Stopped open once Stop has returned nil")
+		}
 	})
 }

@@ -19,6 +19,53 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
+// Inspect's map is a copy, made on the process's goroutine: the process may
+// go on changing the map its inspect function returned, here as soon as
+// Receive returns, right after it served the Inspect, before a copy made on
+// the caller's side would be.
+// Guards I41.
+func TestInspectReturnsACopy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		state := map[string]string{"n": "0"}
+		hold := make(chan struct{})
+		w, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				if m.Body.GetN() == 0 {
+					<-hold
+					continue
+				}
+				state["n"] = strconv.Itoa(int(m.Body.GetN()))
+			}
+		}, proc.WithInspect(func() map[string]string { return state }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Send(t.Context(), a, &testpb.Ping{N: 0}) // busy until hold closes
+		synctest.Wait()
+		got := make(chan map[string]string, 1)
+		go func() {
+			m, err := a.Inspect(t.Context(), w.PID())
+			if err != nil {
+				t.Error(err)
+			}
+			got <- m
+		}()
+		synctest.Wait()                                // the Inspect waits for the process
+		_ = w.Send(t.Context(), a, &testpb.Ping{N: 1}) // next after it
+		close(hold)
+		m := <-got
+		synctest.Wait()
+		if m["n"] != "0" || state["n"] != "1" {
+			t.Fatalf("the caller's map %v, the process's %v", m, state)
+		}
+	})
+}
+
 func TestInspectAndInfo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a")

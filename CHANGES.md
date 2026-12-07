@@ -15,13 +15,21 @@ go get braid.services/proc@v0.1.2
 
 ### Added
 
-- `Node.Stopping`, closed once `Stop` has begun, as every process's
-  `Context` ends, and open until then (I40): what serves the node from
-  outside, a stream of its events say, ends with it.
+- `Node.Stopped`, closed once the first `Stop` has returned, and open
+  until then (I40): what serves the node from outside, a stream of its
+  events say, ends with it, having had the last event of a `Stop` that
+  returned nil.
 - A promise named in [docs/INVARIANTS.md](docs/INVARIANTS.md), with a
   guard: `OnSpawn`, `OnExit`, `OnLinkUp`, `OnLinkDown`, `OnMemberUp` and
   `OnMemberDown` each run once the node's snapshots show the change they
   report (I39). It held already; `Hooks`' doc now says so.
+
+### Fixed
+
+- `Node.Inspect` returned the very map the process's `WithInspect`
+  function returned, so a caller read it as the process went on changing
+  it, a data race that could stop the program. It returns a copy, made on
+  the process's goroutine (I41).
 
 ## v0.1.1 (2026-12-07)
 

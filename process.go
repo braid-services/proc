@@ -92,7 +92,8 @@ func WithLabel(label string) SpawnOption { return func(o *spawnOpts) { o.label =
 
 // WithInspect lets the process publish what it currently believes. fn runs
 // on the process's own goroutine, inside Receive, so it may read the
-// process's state without locking. A panic in fn is the process's own: it
+// process's state without locking, and return a map the process goes on
+// changing: Inspect returns a copy. A panic in fn is the process's own: it
 // exits with reason "panic: …", and Inspect returns ErrNoProc. See
 // Node.Inspect.
 func WithInspect(fn func() map[string]string) SpawnOption {

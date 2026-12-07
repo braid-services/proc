@@ -209,7 +209,7 @@ func (p *proc) serveInspect(r inspectReq) {
 	defer close(r.ch)
 	var m map[string]string
 	if p.inspect != nil {
-		m = p.inspect()
+		m = maps.Clone(p.inspect()) // here, on the process's goroutine: the caller's own (I41)
 	}
 	r.ch <- m
 }

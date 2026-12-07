@@ -12,7 +12,7 @@ adapters, the CLI and the protoc plugin are not in it.
 
 The package: `node.go` (`Config`, `Node` and its lock order, its `phase`
 and the `teardown` channels Stop waits on, `NewNode`,
-`Start`, `Stop`, `Stopping`, `Disconnect`, `Dial`, the registry, the
+`Start`, `Stop`, `Stopped`, `Disconnect`, `Dial`, the registry, the
 node's `Exit`), `membership.go` (`Resolver`, `Membership` and their
 static forms, `Members`, `recordMember`, `memberEvent` and its
 `judgeMember`), `link.go`
