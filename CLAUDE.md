@@ -227,9 +227,11 @@ up.
 peer's call carries `via`, the inbound link it arrived on, into its open
 call (`answerTo.via`), and a watch into the watched process's `watchers`;
 `routeOrCut` aborts that link, never the peer's current `in`, which may belong to a
-newer session that is owed nothing. The inbound handler never selects on the
-stream's context: it reads until `Recv` fails. A half-closed stream, as
-`Stop` leaves, ends with EOF after every frame; a cancelled one may lose
+newer session that is owed nothing. A watch that gets no link to the peer
+cuts the peer's `in` current then (`placeWatch`, I38), the session it would
+have gone on, so the peer's watches fire as the watcher's does. The inbound
+handler never selects on the stream's context: it reads until `Recv` fails.
+A half-closed stream, as `Stop` leaves, ends with EOF after every frame; a cancelled one may lose
 frames gRPC had already buffered (its read picks at random between the two).
 
 **Types live on the address.** `Addr[M]` carries the message type, so every

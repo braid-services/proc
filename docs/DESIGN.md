@@ -720,7 +720,7 @@ order, once its link is up; a dial that fails cuts the links they answer.
 Were dispatch to wait for the dial, closing the link it reads, as `Stop` and
 `Disconnect` do, would wait for the dial too.
 
-### An answer that cannot go back cuts its link
+### What cannot go cuts the peer's link
 
 A peer waits for replies and `Down`s over its own link to this node, which
 stays up when this node cannot reach it back, so it would never learn that
@@ -731,6 +731,20 @@ peer sees this node as unreachable, as Erlang's single connection would,
 and its calls fail and its monitors fire. The link cut is the one the call
 or the watch came by, which each remembers (`via`): one that has replaced
 it since belongs to a session that is owed nothing.
+
+A watch of a peer's process that gets no link to the peer, its dial failing,
+backed off or overtaken by its session's end, fires `noconnection` at once
+on this node alone: the peer, whose link to this node stays up, keeps its
+own watches of this node's processes, and they never fire. A process that
+took the `Down` as the peer's process gone (a pubsub topic dropping a
+subscriber) then leaves it waiting for good. So such a watch cuts the peer's
+link to this node too (I38): the one current as `getOut` fails, even if it
+came in during the dial. An answer is owed to its request's session; a watch
+belongs to the session it would go on, as one that waits out a session's end
+goes on the next (`getOut`); so, even after a dial overtaken twice, a
+watch's `noconnection` comes with the end of the session current then, at
+both ends. A watch whose link closes under it needs no cut: the peer sees
+that link end, and declares this node down (I07).
 
 ### A link ends as its reader's `Recv` says
 
@@ -757,8 +771,9 @@ connecting, and the handshake. After one fails, everything routed to that
 peer fails at once for a while with a `LinkError` that matches
 `ErrNoConnection` and whose `Unsent` is set, rather than each send waiting
 out a dial of its own: sends, calls, exits, replies, `Down`s; a `Monitor`
-gets `Down{noconnection}` at once, and a reply or a `Down` that cannot go
-cuts the link its request came by (above). The wait starts at a 32nd of
+gets `Down{noconnection}` at once and cuts the peer's link to this node,
+and a reply or a `Down` that cannot go cuts the link its request came by
+(above). The wait starts at a 32nd of
 `Config.DialBackoff` (5 s by default) and doubles to it, up to a fifth less
 for jitter, so nodes that lost one peer do not all dial it again at the same
 moment. Then one send dials again while the others keep failing, so a hung
@@ -862,12 +877,14 @@ share a cluster.
 ## Links, monitors and exits
 
 **A monitor fires at most once, and exactly once for a target that ended,
-does not exist, or cannot be reached** (I21): with the target's exit
-reason, `noproc`, or `noconnection`. `Demonitor` takes it back, with a
-`Down` already in the mailbox, which `Receive` passes over (I37): a process
-can monitor before it calls, and give up, with no `Down` left to receive.
-Until `Receive` passes over it, it counts in the mailbox's depth and against
-its limit.
+does not exist, or cannot be reached** (I21): with the target's exit reason,
+`noproc`, or `noconnection`; one that gets no link cuts the peer's link to
+this node, so the peer's watches fire too (I38, [What cannot go cuts the
+peer's link](#what-cannot-go-cuts-the-peers-link)). `Demonitor` takes it
+back, with a `Down` already in the mailbox, which `Receive` passes over
+(I37): a process can monitor before it calls, and give up, with no `Down`
+left to receive. Until `Receive` passes over it, it counts in the mailbox's
+depth and against its limit.
 
 **A link is one way**, as in ergo: after `p.Link(b)`, `b`'s exit ends `p`
 with `b`'s reason, whatever it is, `normal` included; `p`'s exit leaves `b`

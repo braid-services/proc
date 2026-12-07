@@ -6,9 +6,10 @@ new one can share a cluster.
 
 ## v0.1.1 (2026-12-07)
 
-The wire is unchanged: nodes of v0.1.0 and v0.1.1 share a cluster. One
-behaviour changes, `Demonitor`'s, which a process that ignored the `Down`
-it left behind does not see.
+The wire is unchanged: nodes of v0.1.0 and v0.1.1 share a cluster. Two
+behaviours change: `Demonitor`'s, which a process that ignored the `Down`
+it left behind does not see, and what a watch that cannot be sent does to
+the peer's link, below.
 
 ```sh
 go get braid.services/proc@v0.1.1
@@ -30,6 +31,16 @@ go get braid.services/proc@v0.1.1
 - `Demonitor` takes back a `Down` already in the mailbox: once it returns,
   no `Down` of the monitor is received (I37). A `Down` it takes back still
   counts in `MailboxInfo.Depth` until `Receive` passes over it.
+
+### Fixed
+
+- A `Monitor` or a `Link` of a peer's process that got no link to the
+  peer, its dial failing, backed off or overtaken, while the peer's own
+  link to this node was up, fired `noconnection` on this node alone: the peer's watches of this
+  node's processes never fired, so a process the watcher gave up on went
+  on waiting for it. It now cuts the peer's link to this node, and the
+  peer sees this node as unreachable too (I38), as for a reply or a `Down`
+  that cannot go back.
 
 ## v0.1.0 (2026-12-05)
 

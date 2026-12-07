@@ -3,6 +3,7 @@ package proc
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
@@ -53,7 +54,8 @@ func (n *Node) newRef() Ref { return Ref{Node: n.id.Name, ID: n.nextRef.Add(1)} 
 // and exactly once for a target that ended, does not exist, or cannot be
 // reached (I31). To a node with no link yet, it waits for the dial
 // ([Config.DialTimeout]), unless dials to it are failing
-// ([Config.DialBackoff]).
+// ([Config.DialBackoff]); one it cannot reach has its link to this node
+// cut, as for Monitor (I38).
 func (p *proc) Link(target Target) {
 	t := p.n.watchTarget(target)
 	if p.is(t.pid, t.name) {
@@ -121,8 +123,10 @@ func (p *proc) SetTrapExit(trap bool) { p.trapExit.Store(trap) }
 // Down{Reason: "noproc"}. A monitor fires at most once, and exactly once for
 // a target that ended, does not exist, or cannot be reached (I21). To a node
 // with no link yet, it waits for the dial ([Config.DialTimeout]), unless
-// dials to it are failing ([Config.DialBackoff]). A process that has exited
-// monitors nothing: no Down comes for the Ref it returns.
+// dials to it are failing ([Config.DialBackoff]); one it cannot reach has
+// its link to this node cut, so its watches of this node fire too (I38).
+// A process that has exited monitors nothing: no Down comes for the Ref it
+// returns.
 func (p *proc) Monitor(target Target) Ref {
 	t := p.n.watchTarget(target)
 	ref := p.n.newRef()
@@ -142,9 +146,11 @@ func (p *proc) Monitor(target Target) Ref {
 // of a peer's process is recorded only once the link it goes on is known: a
 // session with the peer that ends while it waits for a dial is not one it
 // went on, so its end does not fire it. One that cannot be sent is Down at
-// once, with noconnection. If p no longer holds it once it is sent, taken
-// back by an Unlink or p's exit that may have come before it on target, it
-// is taken back again, after it.
+// once, with noconnection; one that gets no link to the peer cuts the
+// peer's link to this node, current then, which is the session it would
+// have gone on (I38). If p no longer holds it once it is sent, taken back by an
+// Unlink or p's exit that may have come before it on target, it is taken
+// back again, after it.
 func (p *proc) placeWatch(target monitorTarget, ref Ref, record func() bool) {
 	n := p.n
 	pid := target.pid
@@ -167,6 +173,14 @@ func (p *proc) placeWatch(target monitorTarget, ref Ref, record func() bool) {
 	}
 	if err == nil {
 		err = n.monitor(p.pid, target, ref.ID, l)
+	} else if le, ok := errors.AsType[*LinkError](err); ok {
+		// The peer, which may reach this node, sees it as unreachable too.
+		n.mu.RLock()
+		in := n.known(pid.Node).in
+		n.mu.RUnlock()
+		if in != nil {
+			in.abort(le.Err)
+		}
 	}
 	if err != nil {
 		n.deliverDown(pid, p.pid, ref.ID, ReasonNoConnection)

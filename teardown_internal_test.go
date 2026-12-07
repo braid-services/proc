@@ -282,6 +282,60 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 	})
 }
 
+// A watch whose dial fails cuts the peer's link current then, which came in
+// during the dial: the session the watch would have gone on, as one that
+// waits out a session's end goes on the next.
+// Guards I38.
+func TestAWatchCutsTheLinkCurrentAsItsDialFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var n *Node
+		var replaced *inLink
+		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1,
+			Resolver: ResolverFunc(func(context.Context, string) (string, error) {
+				n.mu.Lock()
+				n.record("b").in = replaced // the session ends and a new one comes in
+				n.mu.Unlock()
+				return "", errors.New("no route to b")
+			})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = n.Stop(context.Background()) })
+		old, replaced := cutLinks(n)
+		n.mu.Lock()
+		n.record("b").in = old
+		n.mu.Unlock()
+		downs := make(chan Down, 1)
+		if _, err := n.Spawn(func(p *Process[proto.Message]) error {
+			p.Monitor(PID{Node: "b", Incarnation: 1, ID: 1})
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			downs <- *m.Down
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if d := <-downs; d.Reason != ReasonNoConnection {
+			t.Fatalf("down: %+v", d)
+		}
+		select {
+		case <-old.done:
+			t.Fatalf("the watch cut the ended session's link: %v", old.why)
+		default:
+		}
+		select {
+		case <-replaced.done:
+		default:
+			t.Fatal("the link current as the dial failed was not cut")
+		}
+		n.mu.Lock()
+		n.record("b").in = nil
+		n.mu.Unlock()
+	})
+}
+
 // An answer that cannot go back cuts the link its call came by, not one that
 // has replaced it since: the new session is owed nothing.
 // Guards I13.

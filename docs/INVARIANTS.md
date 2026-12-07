@@ -58,6 +58,7 @@ test named was written then, and fails with the edit.
 - [I35](#i35-a-reply-comes-after-what-its-callee-sent-before-it): A reply comes after what its callee sent before it
 - [I36](#i36-an-unanswered-call-fails-with-the-sentinel): An unanswered call fails with the sentinel
 - [I37](#i37-no-down-is-received-once-demonitored): No Down is received once demonitored
+- [I38](#i38-a-watch-that-cannot-go-cuts-the-peers-link): A watch that cannot go cuts the peer's link
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -798,6 +799,31 @@ and gives up, leaves nothing behind.
   this node's `Down`s. `proc.peerDown` did not:
   TestDemonitorTakesBackADownAlreadyQueued, which receives no
   `noconnection`.
+
+## I38 A watch that cannot go cuts the peer's link
+
+A monitor or a link of a peer's process that gets no link to the peer (its
+dial failed, was backed off, or was overtaken by its session's end) fires
+at once with `noconnection` and cuts the peer's link to this node current
+then, so the peer sees this node as unreachable too and its watches of this
+node's processes fire: `noconnection` always comes with the end, at both
+ends, of the session current then. That link is the session the watch would
+have gone on, even one that came in during the dial, as a watch that waits
+out a session's end goes on the next. A watch whose link closes under it
+needs no cut: the peer sees that link end, and declares this node down
+(I07).
+
+- **Enforced by:** `placeWatch`: on `getOut`'s `LinkError`, the peer's
+  `in`, read then, aborted
+- **Guards:** TestAWatchThatCannotGoCutsThePeersLink,
+  TestAWatchCutsTheLinkCurrentAsItsDialFails
+- **Broken on purpose:** `placeWatch` cut nothing:
+  TestAWatchThatCannotGoCutsThePeersLink,
+  TestAWatchCutsTheLinkCurrentAsItsDialFails; braid.services/pubsub's
+  FuzzTopics, whose topic dropped a relay it could not reach while the
+  relay's monitor of the topic never fired. It cut the link current as the
+  watch was asked for, read before the dial:
+  TestAWatchCutsTheLinkCurrentAsItsDialFails.
 
 ## What this map leaves open
 

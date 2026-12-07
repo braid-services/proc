@@ -74,6 +74,8 @@ would reach what a new link carried in meanwhile (`noSettling`).
   keeps in `settling` until a new link is announced.
 - Membership reporting a peer up: `judgeMember` meeting a newer incarnation
   and resetting its count. Only "the newest is gone" is modelled.
+- `placeWatch` cutting the peer's link when the watch gets no link (I38):
+  B's watches of A's processes, which it is for, are not modelled.
 - `routeOrCut` cutting the link a request came by when its answer cannot be
   routed (I13), and the answers `dispatch` makes itself (no such process,
   wrong type), queued on a dial. `SendDown` and `Reply` take B's link when it

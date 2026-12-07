@@ -244,6 +244,54 @@ func TestUnroutableReplyOrDownCutsThePeersLink(t *testing.T) {
 	})
 }
 
+// A watch a cannot send to b fires on a alone, with noconnection, while b's
+// own link to a would stay up and b's watches of a's processes never fire.
+// a cuts that link instead, so b sees a as unreachable too.
+// Guards I38.
+func TestAWatchThatCannotGoCutsThePeersLink(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(unreachable(nil))}, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		watcherOf := func(target <-chan proc.PID, downs chan<- proc.Down) func(*proc.Process[proto.Message]) error {
+			return func(p *proc.Process[proto.Message]) error {
+				p.Monitor(<-target)
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				downs <- *m.Down
+				<-p.Context().Done() // its watcher on the other node sees no exit
+				return nil
+			}
+		}
+		toA, toB := make(chan proc.PID, 1), make(chan proc.PID, 1)
+		downsA, downsB := make(chan proc.Down, 1), make(chan proc.Down, 1)
+		onA, err := a.Spawn(watcherOf(toA, downsA))
+		if err != nil {
+			t.Fatal(err)
+		}
+		onB, err := b.Spawn(watcherOf(toB, downsB))
+		if err != nil {
+			t.Fatal(err)
+		}
+		toB <- onA.PID()
+		eventually(t, "b's link to a", func() bool { return slices.Contains(peersOf(a), "b") })
+		toA <- onB.PID()
+		for node, downs := range map[string]chan proc.Down{"a": downsA, "b": downsB} {
+			select {
+			case d := <-downs:
+				if d.Reason != proc.ReasonNoConnection {
+					t.Fatalf("%s's down: %+v", node, d)
+				}
+			case <-ctx.Done():
+				t.Fatalf("%s's monitor never fired", node)
+			}
+		}
+	})
+}
+
 // While b reaches a, a shows both links to b: b's, up, and its own, down.
 // Disconnect forgets the failed dials.
 func TestDialBackoffWhileThePeerReachesUs(t *testing.T) {
