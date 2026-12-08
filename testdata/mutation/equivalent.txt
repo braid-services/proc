@@ -11,7 +11,7 @@
 # marked on their line instead: //nomutant:<type> <reason>.
 
 # A log record dropped: logs are not part of what the package promises.
-0a5df6393445bf8a  dispatch.go deadLetter: drops a log record only
+cf5cdc35fbe97520  dispatch.go deadLetter: drops a log record only
 ffb1ea3e7e3b0bcc  dispatch.go dispatchSend undecodable message: drops a log record only
 bf95ca9947668e23  dispatch.go dispatchCall undecodable call: drops a log record only
 fd4eab5802c33a03  dial.go finishDial dialed an old incarnation: drops a log record only
