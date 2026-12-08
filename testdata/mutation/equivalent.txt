@@ -20,7 +20,7 @@ fd4eab5802c33a03  dial.go finishDial dialed an old incarnation: drops a log reco
 04aa2f0123876ac6  session.go link ended young: drops a log record only
 fcf8adbd2d3bfb55  session.go outbound link lost: drops a log record only
 64c4f6ad4b99da7b  session.go node down: drops a log record only
-7d58b5242da605e6  link.go rejected peer: drops a log record only
+c5a35300d44dba54  link.go rejected peer: drops a log record only
 2b8f398a3e471778  link.go installIn late link ends the session: drops a log record only
 764534291e392d8d  link.go installIn refused a late link: drops a log record only
 814ed6b252cd5c1a  link.go installIn refused a late link (the same, with a blank line added): drops a log record only

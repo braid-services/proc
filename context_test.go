@@ -151,3 +151,13 @@ func TestNoAdmitRefusesEveryPeer(t *testing.T) {
 		}
 	})
 }
+
+// A message with no metadata and no deadline costs Msg.Context one
+// allocation, its context, whatever metadata the parent carries.
+func TestMsgContextAllocatesOnce(t *testing.T) {
+	parent := proc.WithMetadata(context.Background(), proc.Metadata{"a": "1"})
+	var m proc.Msg[proto.Message]
+	if n := testing.AllocsPerRun(100, func() { _, _ = m.Context(parent) }); n != 1 {
+		t.Fatalf("Msg.Context allocated %v times, want 1", n)
+	}
+}

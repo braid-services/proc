@@ -69,8 +69,11 @@ func (m Msg[M]) Context(parent context.Context) (context.Context, context.Cancel
 	if m.deadline != 0 {
 		return context.WithDeadline(ctx, time.Unix(0, m.deadline))
 	}
-	return ctx, func() {}
+	return ctx, noCancel
 }
+
+// noCancel is the CancelFunc of a context with nothing to cancel.
+func noCancel() {}
 
 // msgContext is a message's context: its sender, and its metadata over
 // parent's, in one value.

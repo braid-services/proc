@@ -144,22 +144,34 @@ func TestWaitIsAnsweredAfterTheOtherWatchers(t *testing.T) {
 		}
 		synctest.Wait()
 
-		ch := make(chan string)
-		ref := n.newRef()
-		n.waitersMu.Lock()
-		n.waiters[ref.ID] = ch
-		n.waitersMu.Unlock()
-		if !n.lookup(target.PID(), "").addWatcher(ref, watcher{pid: n.PID()}) {
-			t.Fatal("the target exited early")
+		// Waits as many as the watchers, each answered on a channel of no
+		// buffer, so the exit stops at the first answered: map order puts one
+		// of them after every watcher only by chance.
+		chs := make([]chan string, watchers)
+		for i := range chs {
+			chs[i] = make(chan string)
+			ref := n.newRef()
+			n.waitersMu.Lock()
+			n.waiters[ref.ID] = chs[i]
+			n.waitersMu.Unlock()
+			if !n.lookup(target.PID(), "").addWatcher(ref, watcher{pid: n.PID()}) {
+				t.Fatal("the target exited early")
+			}
 		}
 		close(stop)
 		synctest.Wait()
 		got := heard.Load()
-		if reason := <-ch; reason != ReasonNormal {
-			t.Errorf("the waiter was answered %q", reason)
+		reasons := make(chan string, len(chs))
+		for _, ch := range chs {
+			go func() { reasons <- <-ch }()
+		}
+		for range chs {
+			if reason := <-reasons; reason != ReasonNormal {
+				t.Errorf("a waiter was answered %q", reason)
+			}
 		}
 		if got != watchers {
-			t.Fatalf("%d of %d watchers had the Down as the waiter was answered", got, watchers)
+			t.Fatalf("%d of %d watchers had the Down as the first waiter was answered", got, watchers)
 		}
 	})
 }

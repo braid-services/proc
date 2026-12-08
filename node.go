@@ -246,8 +246,8 @@ func NewNode(cfg Config) (*Node, error) {
 	if cfg.Admit == nil && (cfg.Resolver != nil || cfg.Membership != nil) {
 		return nil, errors.New("proc: Config.Admit is unset, and a node with a Resolver or a Membership needs it: its peers' replies come over their links to it; proc.AdmitAll trusts the network")
 	}
-	if cfg.Resolver == nil && (cfg.Admit != nil || cfg.Membership != nil) {
-		return nil, errors.New("proc: Config.Resolver is unset, and a node that admits peers or has a Membership needs it: its replies go over its links to them; proc.StaticResolver names their addresses")
+	if cfg.Resolver == nil && cfg.Admit != nil { // a Membership's node has an Admit by now
+		return nil, errors.New("proc: Config.Resolver is unset, and a node that admits peers needs it: its replies go over its links to them; proc.StaticResolver names their addresses")
 	}
 	if cfg.Resolver == nil {
 		cfg.Resolver = StaticResolver{}

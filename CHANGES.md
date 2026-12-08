@@ -4,7 +4,7 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## v0.3.0 (2026-12-08)
+## v0.3.0 (2026-12-09)
 
 Nothing breaks, and the wire is unchanged: nodes of v0.2.1 and v0.3.0
 share a cluster. It is a minor release because `Hooks` gains a field,
