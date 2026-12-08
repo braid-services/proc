@@ -33,9 +33,9 @@ func nextIncarnation() uint64 {
 	}
 }
 
-// Config configures a Node. Name, Resolver and Admit are required, and
-// NewNode checks them. The node may call the functions and interfaces it
-// holds from several goroutines at once.
+// Config configures a Node. Name is required, and NewNode checks it and
+// the rest. The node may call the functions and interfaces it holds from
+// several goroutines at once.
 type Config struct {
 	// Name is the node's logical name; peers address it by this. It must be
 	// printable ASCII, which the handshake's gRPC metadata carries, with no
@@ -50,7 +50,8 @@ type Config struct {
 	// the time between two starts. A node keeps a few hundred bytes for each
 	// peer name it meets, for as long as it runs (see docs/DESIGN.md).
 	Incarnation uint64
-	// Resolver maps peer names to addresses. Required.
+	// Resolver maps peer names to addresses. Nil knows no peer, as an
+	// empty StaticResolver: every send to another node fails to dial.
 	Resolver Resolver
 	// Names, if set, looks up the installation's global names, which Global
 	// targets resolve through.
@@ -81,11 +82,13 @@ type Config struct {
 	// peer's dial waits for: one slower than the peer's DialTimeout fails
 	// that dial.
 	//
-	// It is required, since a peer that is let in may exit any process, and
-	// claim any node name. AdmitAll admits every peer, for a network where
-	// whoever reaches the server is trusted; elsewhere Admit checks what the
-	// peer's credentials prove, as the mutual-TLS example does with its
-	// verified certificate.
+	// Nil refuses every peer, since a peer that is let in may exit any
+	// process, and claim any node name. A node with peers, a Resolver or a
+	// Membership, needs Admit, since their replies come over their links to
+	// it, and NewNode refuses one without; a node alone needs none.
+	// AdmitAll admits every peer, for a network where whoever reaches the
+	// server is trusted; elsewhere Admit checks what the peer's credentials
+	// prove, as the mutual-TLS example does with its verified certificate.
 	Admit func(ctx context.Context, peer NodeID) (Policy, error)
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
@@ -219,19 +222,14 @@ type Node struct {
 
 // NewNode validates cfg and returns a node that is not yet started. It
 // fails, with an error that names the field, if
-//   - Name, Resolver or Admit is missing;
+//   - Name is missing;
 //   - Name is not as [Config.Name] says;
+//   - Admit is unset, and Resolver or Membership set;
 //   - MaxMessageSize is set below 64 KiB;
 //   - DialTimeout, MaxQueued or MaxQueuedBytes is negative.
 func NewNode(cfg Config) (*Node, error) {
 	if cfg.Name == "" || !validNode(cfg.Name) {
 		return nil, errors.New("proc: Config.Name is required, printable ASCII with no space at either end, and at most 16 KiB")
-	}
-	if cfg.Resolver == nil {
-		return nil, errors.New("proc: Config.Resolver is required")
-	}
-	if cfg.Admit == nil {
-		return nil, errors.New("proc: Config.Admit is required: it checks each peer's credentials, or AdmitAll admits every peer")
 	}
 	if cfg.MaxMessageSize != 0 && cfg.MaxMessageSize < minMessageSize {
 		return nil, fmt.Errorf("proc: Config.MaxMessageSize is %d, less than %d", cfg.MaxMessageSize, minMessageSize)
@@ -241,6 +239,12 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	if cfg.MaxQueued < 0 || cfg.MaxQueuedBytes < 0 {
 		return nil, fmt.Errorf("proc: Config.MaxQueued is %d and MaxQueuedBytes %d: neither may be negative", cfg.MaxQueued, cfg.MaxQueuedBytes)
+	}
+	if cfg.Admit == nil && (cfg.Resolver != nil || cfg.Membership != nil) {
+		return nil, errors.New("proc: Config.Admit is unset, and a node with a Resolver or a Membership needs it: its peers' replies come over their links to it; proc.AdmitAll trusts the network")
+	}
+	if cfg.Resolver == nil {
+		cfg.Resolver = StaticResolver{}
 	}
 	if cfg.Incarnation == 0 {
 		cfg.Incarnation = nextIncarnation()

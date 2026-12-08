@@ -4,6 +4,47 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.3.0 (unreleased)
+
+Nothing breaks, and the wire is unchanged: nodes of v0.2.1 and v0.3.0
+share a cluster. It is a minor release because `Hooks` gains a field,
+which its doc reserves for one. A context names its process and its
+message, a node alone needs only its name, and `procserver` serves a node
+on a gRPC server of its own.
+
+```sh
+go get braid.services/proc@v0.3.0
+```
+
+### Added
+
+- `Self(ctx)` returns the process whose `Context` ctx is or derives from,
+  `Msg.Context` over it included, as a `*Process[proto.Message]`; nil for
+  a context of no process, and a nil `*Process`'s send or call fails.
+  `Sender(ctx)` returns the sender of the message of a `Msg.Context`. Code
+  handed only a context, an actor's handler say, reaches the process and
+  the sender through them.
+- `Hooks.OnContext` runs in `Msg.Context`, given the context it made and
+  the message's metadata, and returns the context the code handling the
+  message is handed: a tracer puts the handling span in it.
+- `braid.services/proc/procserver`: `Start(ctx, cfg, lis, opts...)` makes
+  a node, serves it on a gRPC server of its own on the listener the program
+  opened, starts it, and returns it with the `stop` that stops the node,
+  then the server. The server takes the messages `Config.MaxMessageSize`
+  lets peers send. `WithServerOptions` and `WithServices` configure it;
+  `Plaintext` is the `DialOptions` of links without TLS.
+
+### Changed
+
+- `Config.Resolver` may be left unset: the node knows no peer, as with an
+  empty `StaticResolver`. `Config.Admit` may be left unset by a node
+  alone, with no `Resolver` and no `Membership`, which then refuses every
+  inbound link; `NewNode` still refuses a node with peers and no `Admit`.
+  A node alone is `proc.NewNode(proc.Config{Name: "a"})`.
+- `Msg.Context` allocates once for every message, a context holding the
+  sender and the metadata, where it allocated only for a message with
+  metadata or a deadline.
+
 ## v0.2.1 (2026-12-08)
 
 The wire and the API are unchanged: nodes of v0.2.0 and v0.2.1 share a

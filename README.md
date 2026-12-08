@@ -38,11 +38,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	node, err := proc.NewNode(proc.Config{
-		Name:     "a",
-		Resolver: proc.StaticResolver{},
-		Admit:    proc.AdmitAll,
-	})
+	node, err := proc.NewNode(proc.Config{Name: "a"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -72,19 +68,23 @@ func main() {
 It prints `hello, world`. `Spawn` returns an address typed by the process's
 mailbox, so a `Call` with any other message does not compile.
 
-For two nodes, mount each on its gRPC server with `node.Register(server)`
-and list the other in its `Resolver`. Node `b` then calls a process spawned
-on `a` with `proc.WithName("greeter")` at
+A node alone needs only its name. For two nodes, list each in the other's
+`Resolver`, say who may link in with `Admit`, and serve each on a gRPC
+server: `procserver.Start(ctx, cfg, listener)` makes the server, serves the
+node on it and stops the two in order, and `node.Register(server)` mounts a
+node on a server the program has already. Node `b` then calls a process
+spawned on `a` with `proc.WithName("greeter")` at
 `proc.Named[*wrapperspb.StringValue]("a", "greeter")`. `AdmitAll` trusts
-whoever can reach the server; `Config.Admit` is where a node checks its
-peers, by their TLS client certificates for instance, as `Config`'s
-mutual-TLS example does.
+whoever can reach the server, and a node with peers must have an `Admit`;
+it is where a node checks them, by their TLS client certificates
+for instance, as `Config`'s mutual-TLS example does.
 
 ## Documentation
 
 - [pkg.go.dev/braid.services/proc](https://pkg.go.dev/braid.services/proc):
   the API, each identifier with its contract, and runnable examples, two
-  nodes among them (`Example_twoNodes`, `Example_nodeDown`).
+  nodes among them (`Example_twoNodes`, `Example_nodeDown`), and
+  [procserver](https://pkg.go.dev/braid.services/proc/procserver)'s.
 - [docs/DESIGN.md](docs/DESIGN.md): the wire, sessions, the incarnation
   fence, admission, discovery and observability, why each is as it is, and
   what was rejected.

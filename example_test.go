@@ -104,13 +104,13 @@ func ExampleNewNode() {
 	fmt.Println(node.Start(ctx), node.ID().Name, len(node.Info().Links))
 	fmt.Println(node.Stop(ctx))
 
-	// A Config without what every node needs fails at once.
-	_, err = proc.NewNode(proc.Config{Name: "stock", Resolver: proc.StaticResolver{}})
+	// A Config that cannot work fails at once.
+	_, err = proc.NewNode(proc.Config{Name: "stock", DialTimeout: -time.Second})
 	fmt.Println(err)
 	// Output:
 	// <nil> orders 0
 	// <nil>
-	// proc: Config.Admit is required: it checks each peer's credentials, or AdmitAll admits every peer
+	// proc: Config.DialTimeout is -1s, negative
 }
 
 func ExampleNode_Spawn() {

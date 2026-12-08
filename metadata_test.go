@@ -30,10 +30,15 @@ func TestMetadataMerge(t *testing.T) {
 		if _, ok := withMD.Deadline(); ok {
 			t.Fatal("a message that is not a call has no deadline")
 		}
+		merged, cancel := (proc.Msg[proto.Message]{Metadata: proc.Metadata{"c": "3"}}).Context(ctx)
+		defer cancel()
+		if md := proc.MetadataFrom(merged); md["a"] != "1" || md["b"] != "2" || md["c"] != "3" {
+			t.Fatalf("a message's metadata over its parent's: %v", md)
+		}
 		plain, cancel := (proc.Msg[proto.Message]{}).Context(ctx)
 		defer cancel()
-		if plain != ctx {
-			t.Fatal("Msg.Context without metadata or deadline must return parent")
+		if !maps.Equal(proc.MetadataFrom(plain), md) || plain.Done() != ctx.Done() {
+			t.Fatal("Msg.Context without metadata or deadline must carry parent's, and end with it")
 		}
 	})
 }

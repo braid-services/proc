@@ -44,7 +44,9 @@ the helpers most tests share in `helpers_test.go` and
 `example_test.go` holds the godoc examples but one: mutual TLS is alone in
 `example_tls_test.go`, so that godoc shows the whole file, and its
 `admitByCertificate` is what `admit_cert_test.go` tests. `proctest` runs
-clusters over bufconn; `internal/testpb` holds the tests' messages;
+clusters over bufconn; `procserver` serves a node on a gRPC server of its
+own, around a listener the program opened; `internal/testpb` holds the
+tests' messages;
 `proto/braid/proc/v1` is the wire.
 
 ## Working rules
@@ -105,8 +107,9 @@ test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... \
   && scripts/invariants.sh && go test -race -count=1 ./...
 ```
 
-Then coverage, which must stay at 100% for `.` and for `./proctest`, whose
-count includes the package's tests as well as its own. Each check lists the
+Then coverage, which must stay at 100% for `.`, for `./proctest`, whose
+count includes the package's tests as well as its own, and for
+`./procserver`. Each check lists the
 statements no test runs, and prints nothing when there are none:
 `go tool cover`'s total is rounded, and prints 100.0% with one statement in
 two thousand missed.
@@ -115,6 +118,8 @@ two thousand missed.
 go test -count=1 -coverprofile=coverage.out -coverpkg=. . >/dev/null \
   && awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' coverage.out
 go test -count=1 -coverprofile=coverage.out -coverpkg=./proctest ./proctest . >/dev/null \
+  && awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' coverage.out
+go test -count=1 -coverprofile=coverage.out -coverpkg=./procserver ./procserver >/dev/null \
   && awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' coverage.out
 ```
 
@@ -252,9 +257,9 @@ monitor would never fire. A mailbox bounded by `WithMailboxLimit` refuses a
 message as a dead letter and a call with `ErrMailboxFull` (sent as
 `STATUS_MAILBOX_FULL`), never a `Down` or an `Exited`.
 
-**Admission is one decision per link.** `Config.Admit` is required, since a
-peer is whoever its metadata says: `AdmitAll` trusts the network, and any
-other check is the application's, as its credentials are (the mutual-TLS
+**Admission is one decision per link.** A node with no `Config.Admit`
+refuses every link, since a peer is whoever its metadata says: `AdmitAll`
+trusts the network, and any other check is the application's, as its credentials are (the mutual-TLS
 example's `admitByCertificate` is the reference). It refuses a link,
 which the peer sees as `PermissionDenied`, or returns the `Policy` that
 judges the sends, calls, monitors (a link travels as one) and exits on it, by
@@ -331,8 +336,8 @@ that fails without it. The rules most easily broken:
   times on 1, 2, 4 and 8 CPUs under `-race`: flakes have shown up in about 2%
   of race runs. Run that locally for any change to links, sessions or
   locking.
-- **Coverage is at 100% and CI fails below it** for `.` and `./proctest`. A
-  new branch with no test is a branch nobody has read.
+- **Coverage is at 100% and CI fails below it** for `.`, `./proctest` and
+  `./procserver`. A new branch with no test is a branch nobody has read.
 - **Mutation testing checks that a test fails when the code changes**, which
   coverage cannot: a line that runs but whose effect nothing checks, such as
   a dropped `n.mu.Unlock()`, `close(ch)` or `p.settling++`. Weekly

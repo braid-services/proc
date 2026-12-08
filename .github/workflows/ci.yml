@@ -44,6 +44,12 @@ jobs:
           echo "coverage of ./proctest: $(go tool cover -func="$RUNNER_TEMP/proctest.out" | awk '/^total:/ {print $3}')"
           uncovered=$(awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' "$RUNNER_TEMP/proctest.out" | sort)
           [ -z "$uncovered" ] || { echo "statements no test runs:"; echo "$uncovered"; exit 1; }
+      - name: Coverage of procserver (must stay at 100%)
+        run: |
+          go test -count=1 -coverprofile="$RUNNER_TEMP/procserver.out" -coverpkg=./procserver ./procserver
+          echo "coverage of ./procserver: $(go tool cover -func="$RUNNER_TEMP/procserver.out" | awk '/^total:/ {print $3}')"
+          uncovered=$(awk 'NR > 1 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' "$RUNNER_TEMP/procserver.out" | sort)
+          [ -z "$uncovered" ] || { echo "statements no test runs:"; echo "$uncovered"; exit 1; }
 
   generate:
     name: generated code

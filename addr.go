@@ -3,6 +3,7 @@ package proc
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 
 	"google.golang.org/protobuf/proto"
@@ -106,6 +107,10 @@ func (a Addr[M]) globalName() string    { return a.global }
 //	reserved, err := stock.Reserve(ctx, p, &Reserve{Sku: "apple", Qty: 2})
 func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) (R, error) {
 	o := from.origin(ctx)
+	if o.n == nil {
+		var zero R
+		return zero, errNoSender
+	}
 	return typed[R](o.n.doCall(ctx, o.from, o.p, a.dest(), req, o.md))
 }
 
@@ -130,11 +135,16 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 //   - [ErrNodeStopped], to a peer once the node has stopped.
 func (a Addr[M]) Send(ctx context.Context, from Caller, m M) error {
 	o := from.origin(ctx)
+	if o.n == nil {
+		return errNoSender
+	}
 	return o.n.send(ctx, o.from, o.p, a.dest(), m, o.md)
 }
 
 // Caller is who sends or calls through Addr.Call and Addr.Send: a *Node, or
-// a *Process from inside its handler. Only this package implements it.
+// a *Process from inside its handler. Only this package implements it. A
+// nil *Process, which [Self] returns for a context of no process, sends
+// nothing: the send or the call fails.
 type Caller interface {
 	origin(ctx context.Context) origin
 }
@@ -150,6 +160,16 @@ type origin struct {
 
 func (n *Node) origin(ctx context.Context) origin {
 	return origin{n: n, from: n.PID(), md: MetadataFrom(ctx)}
+}
+
+// errNoSender is the error of a send or a call by a nil *Process.
+var errNoSender = errors.New("proc: a nil *Process sends nothing: Self of a context of no process is nil")
+
+func (p *Process[M]) origin(ctx context.Context) origin {
+	if p == nil {
+		return origin{}
+	}
+	return p.proc.origin(ctx)
 }
 
 func (p *proc) origin(ctx context.Context) origin {
@@ -195,8 +215,10 @@ func typed[R proto.Message](res callResult) (R, error) {
 }
 
 type (
-	mdKey   struct{}
-	onlyKey struct{}
+	mdKey     struct{}
+	onlyKey   struct{}
+	selfKey   struct{}
+	senderKey struct{}
 )
 
 // WithMetadata returns a context carrying md, merged over any metadata already

@@ -43,6 +43,7 @@ type Msg[M proto.Message] struct {
 	ref      uint64
 	taker    *proc // for a call: the process that took it, which holds it until it is answered
 	deadline int64 // unix nanos: when the caller stops waiting; 0 for none
+	n        *Node // the node that delivered it, whose OnContext hooks Context runs
 }
 
 // IsCall reports whether the sender waits for a Reply.
@@ -50,21 +51,68 @@ func (m Msg[M]) IsCall() bool { return m.ref != 0 }
 
 // Context returns a context for code run on behalf of the message: it
 // carries the message's metadata, for a send, a call, or any code taking a
-// ctx, and for a call whose caller's context had a deadline it ends then,
-// when nobody waits for the reply any more, unless parent ends first: its
-// Deadline is the caller's for a parent with none. A remote call carries
-// the time its caller had left, so its deadline counts from when it reached
-// this node, a little after the caller's own; clocks need not agree. Call
-// cancel once that code is done, as with context.WithDeadline.
+// ctx, and its sender ([Sender]), and for a call whose caller's context had
+// a deadline it ends then, when nobody waits for the reply any more, unless
+// parent ends first: its Deadline is the caller's for a parent with none. A
+// remote call carries the time its caller had left, so its deadline counts
+// from when it reached this node, a little after the caller's own; clocks
+// need not agree. The node's [Hooks.OnContext] hooks have their turn before
+// the deadline is set. Call cancel once that code is done, as with
+// context.WithDeadline.
 func (m Msg[M]) Context(parent context.Context) (context.Context, context.CancelFunc) {
-	ctx := parent
-	if len(m.Metadata) > 0 {
-		ctx = WithMetadata(parent, m.Metadata)
+	var ctx context.Context = &msgContext{Context: parent, from: m.From, md: over(parent, m.Metadata)}
+	if m.n != nil {
+		for _, f := range m.n.hooks.context {
+			ctx = f(ctx, m.Metadata)
+		}
 	}
 	if m.deadline != 0 {
 		return context.WithDeadline(ctx, time.Unix(0, m.deadline))
 	}
 	return ctx, func() {}
+}
+
+// msgContext is a message's context: its sender, and its metadata over
+// parent's, in one value.
+type msgContext struct {
+	context.Context
+	from PID
+	md   Metadata // nil: parent's
+}
+
+func (c *msgContext) Value(key any) any {
+	switch key.(type) {
+	case senderKey:
+		return c.from
+	case mdKey:
+		if c.md != nil {
+			return c.md
+		}
+	}
+	return c.Context.Value(key)
+}
+
+// over is md merged over the metadata parent carries, as WithMetadata
+// merges it; nil when md is empty.
+func over(parent context.Context, md Metadata) Metadata {
+	if len(md) == 0 {
+		return nil
+	}
+	if old := MetadataFrom(parent); len(old) > 0 {
+		merged := maps.Clone(old)
+		maps.Copy(merged, md)
+		return merged
+	}
+	return md
+}
+
+// Sender returns the sender of the message ctx was made for by
+// [Msg.Context], or of the one it derives from: Msg.From, the node's own
+// PID for a send from outside any process. It is the zero PID for a context
+// of no message.
+func Sender(ctx context.Context) PID {
+	pid, _ := ctx.Value(senderKey{}).(PID)
+	return pid
 }
 
 // Receive blocks until a message, a Down or an Exited arrives, or the process
@@ -91,7 +139,7 @@ func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
 }
 
 func toMsg[M proto.Message](taker *proc, it item) Msg[M] {
-	m := Msg[M]{From: it.from, Down: it.down, Exited: it.exited, Metadata: it.md, ref: it.ref, deadline: it.deadline}
+	m := Msg[M]{From: it.from, Down: it.down, Exited: it.exited, Metadata: it.md, ref: it.ref, deadline: it.deadline, n: taker.n}
 	if it.ref != 0 {
 		m.taker = taker
 	}

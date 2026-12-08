@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -100,6 +101,13 @@ type Hooks struct {
 	// the map Members shares: do not modify it.
 	OnMemberUp   func(m Member)
 	OnMemberDown func(m Member)
+	// OnContext runs in each call of Msg.Context, on the goroutine calling
+	// it, given the context it made, which carries the message's metadata and
+	// sender, and md, the message's metadata: what it returns is what the
+	// code handling the message is handed. A tracer puts the span handling
+	// the message in it, so that what that code starts with the context is
+	// its child. md is the message's own map: do not modify it.
+	OnContext func(ctx context.Context, md Metadata) context.Context
 }
 
 // hooks are Config.Hooks by kind, each in Config's order, the nil ones left
@@ -114,6 +122,7 @@ type hooks struct {
 	linkDown   []func(NodeID, error)
 	memberUp   []func(Member)
 	memberDown []func(Member)
+	context    []func(context.Context, Metadata) context.Context
 }
 
 // newHooks sorts the funcs of hs by kind.
@@ -146,6 +155,9 @@ func newHooks(hs []Hooks) hooks {
 		}
 		if x.OnMemberDown != nil {
 			h.memberDown = append(h.memberDown, x.OnMemberDown)
+		}
+		if x.OnContext != nil {
+			h.context = append(h.context, x.OnContext)
 		}
 	}
 	return h

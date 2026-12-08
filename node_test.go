@@ -274,12 +274,6 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll}); err == nil {
 			t.Fatal("name required")
 		}
-		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a"}); err == nil {
-			t.Fatal("resolver required")
-		}
-		if _, err := proc.NewNode(proc.Config{Name: "a", Resolver: proc.StaticResolver{}}); err == nil {
-			t.Fatal("admit required")
-		}
 		if _, err := proc.NewNode(proc.Config{Name: "a", Admit: proc.AdmitAll, Resolver: proc.StaticResolver{}, DialTimeout: -time.Second}); err == nil {
 			t.Fatal("a negative DialTimeout taken")
 		}
@@ -295,7 +289,15 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, MaxMessageSize: 1 << 10}); err == nil {
 			t.Fatal("MaxMessageSize below the least taken")
 		}
-		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
+		// A node with peers needs Admit, or their replies could not reach it.
+		for _, cfg := range []proc.Config{{Resolver: proc.StaticResolver{}}, {Membership: proc.StaticMembership{}}} {
+			cfg.Name = "a"
+			if _, err := proc.NewNode(cfg); err == nil || !strings.Contains(err.Error(), "Config.Admit is unset") {
+				t.Fatalf("a node with peers and no Admit: %v", err)
+			}
+		}
+		// Name is all a node needs: with no Resolver it knows no peer.
+		n, err := proc.NewNode(proc.Config{Name: "a"})
 		if err != nil {
 			t.Fatal(err)
 		}

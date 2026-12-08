@@ -254,6 +254,7 @@ func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 		started: time.Now(),
 	}
 	p.log = n.log.With("pid", pidText, "label", o.label)
+	p.ctx = context.WithValue(ctx, selfKey{}, &Process[proto.Message]{p})
 	p.setState(StateRunning) // not yet in Receive
 	return p
 }
@@ -329,9 +330,21 @@ func (p *Process[M]) Addr() Addr[M] { return Addr[M]{pid: p.pid} }
 // Context is cancelled when the process is asked to exit, a process it is
 // linked to ends it (it does not trap exits), its node stops, or it ends.
 // context.Cause is then an *ExitError for the first two, or
-// context.Canceled. It carries the process's pprof labels (ProfileLabel),
-// which pprof.Do over it keeps, and over another context drops.
+// context.Canceled. It carries the process, which [Self] returns, and its
+// pprof labels (ProfileLabel), which pprof.Do over it keeps, and over
+// another context drops.
 func (p *proc) Context() context.Context { return p.ctx }
+
+// Self returns the process whose Context ctx is or derives from, a
+// [Msg.Context] over it included, as an untyped view of the same process;
+// nil for a context of no process. A handler that runs on the process's
+// goroutine, an actor's say, reaches the process through it: its Log, its
+// watches, its spawns, and the Caller it sends as. Receive belongs to the
+// loop that runs the process, not to such a handler.
+func Self(ctx context.Context) *Process[proto.Message] {
+	p, _ := ctx.Value(selfKey{}).(*Process[proto.Message])
+	return p
+}
 
 // Log returns the node's logger, Config.Logger.With("node", the node's
 // name), with two attributes more, added by With: "pid", the process's PID

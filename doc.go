@@ -7,8 +7,10 @@
 // A [Node] hosts processes and links to the other nodes, its peers. The
 // program builds it with [NewNode], registers it on a gRPC server of its own
 // ([Node.Register]), starts it and stops it: the package opens no listener
-// and reads no environment. [Config.Resolver] turns a peer's name into an
-// address to dial, and [Config.Admit] says which peers may link in.
+// and reads no environment; braid.services/proc/procserver does all of
+// that around a listener the program opened. [Config.Resolver] turns a
+// peer's name into an address to dial, and [Config.Admit] says which peers
+// may link in: with none, a node knows no peer and lets none in.
 //
 // A node is known by its name, and each start of it by its incarnation
 // ([Config.Incarnation]), which must grow from one start to the next: a node
@@ -32,6 +34,11 @@
 // text of another ([Node.Spawn] has the rest). A send never waits for a slow
 // process: a mailbox is unbounded, and one that [WithMailboxLimit] bounds
 // refuses what it has no room for, as a dead letter.
+//
+// A process's [Process.Context] carries the process, and a message's
+// [Msg.Context] its sender and metadata too, so code handed only a context
+// reaches them with [Self] and [Sender]: braid.services/actor hands its
+// handlers nothing else.
 //
 // # Addresses
 //

@@ -165,7 +165,7 @@ func TestNewNodeRefused(t *testing.T) {
 			proctest.NewWith(ft, []proctest.Option{
 				proctest.WithConfig(func(name string, cfg *proc.Config) {
 					if name == "b" {
-						cfg.Admit = nil
+						cfg.DialTimeout = -time.Second
 					}
 				}),
 				proctest.WithServices(func(n *proc.Node, _ *grpc.Server) { started = append(started, n) }),

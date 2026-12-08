@@ -62,6 +62,7 @@ test named was written then, and fails with the edit.
 - [I39](#i39-a-hook-runs-once-the-snapshots-show-what-it-reports): A hook runs once the snapshots show what it reports
 - [I40](#i40-stopped-closes-once-the-first-stop-has-returned-and-not-before): Stopped closes once the first Stop has returned, and not before
 - [I41](#i41-the-map-inspect-returns-is-the-callers): The map Inspect returns is the caller's
+- [I42](#i42-a-context-names-its-process-and-its-message-its-sender): A context names its process, and its message its sender
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -405,15 +406,18 @@ Admission is one decision per link: `Admit` refuses the link or returns the
 does not exist; answers (replies, `Down`s, demonitors) are never judged,
 and count only from the peer they answer.
 
-- **Enforced by:** `serveLink` (`cfg.Admit`), `dispatch` (`opOf`, `admits`);
+- **Enforced by:** `serveLink` (`admit`, which refuses every peer for an
+  unset `Admit`), `dispatch` (`opOf`, `admits`);
   `deliverReply`, `dropWatch` (an answer from the peer asked)
 - **Guards:** TestPolicyLetsAnswersThrough, TestAdmitRefuses, TestAdmitByCertificate,
   TestPolicySeesOps, TestAPolicyJudgesByName,
-  TestWhatAPolicyRefusesIsNoProcess, TestAnAnswerCountsOnlyFromItsPeer
+  TestWhatAPolicyRefusesIsNoProcess, TestAnAnswerCountsOnlyFromItsPeer,
+  TestNoAdmitRefusesEveryPeer
 - **Broken on purpose:** `opOf` judged replies, `Down`s and demonitors:
   TestPolicyLetsAnswersThrough. `serveLink` ignored `Admit`'s error:
   TestAdmitRefuses, TestAdmitByCertificate (the `Admit` of `Config`'s
-  mutual-TLS example). `dispatch` ignored the `Policy`:
+  mutual-TLS example). `serveLink` called an unset `Admit`: a panic in
+  TestNoAdmitRefusesEveryPeer. `dispatch` ignored the `Policy`:
   TestPolicySeesOps, TestAPolicyJudgesByName. A refused call, or monitor,
   went unanswered: TestAPolicyJudgesByName only;
   TestWhatAPolicyRefusesIsNoProcess was written. `dispatch` took a reply,
@@ -445,7 +449,9 @@ A local `Send` allocates nothing and never panics; a configuration error is
   which counts every allocation of the program over a round of sends.
   `NewNode` took a MaxMessageSize under 64 KiB: TestNewNodeValidation. It
   took a name gRPC metadata cannot carry, which failed only at the first
-  dial: TestANodeNameIsPrintableASCII was written.
+  dial: TestANodeNameIsPrintableASCII was written. It took a node with a
+  `Resolver` and no `Admit`, whose calls to peers then waited out their
+  deadlines for replies it refused: TestNewNodeValidation.
 
 ## I20 Nothing is queued that the peer would refuse
 
@@ -876,6 +882,27 @@ on changing its own.
   the copy made in `inspectNow`, on the caller's goroutine, which copied
   what the process had changed meanwhile: each failed
   TestInspectReturnsACopy.
+
+## I42 A context names its process, and its message its sender
+
+A process's `Context` carries the process, which `Self` returns, and so
+does every context made from it; of a context of no process `Self` is nil,
+whose send or call fails. `Msg.Context` carries the message's sender,
+which `Sender` returns, and its metadata over its parent's; the node's
+`OnContext` hooks run on it in order, given the message's metadata, before
+a call's deadline is set, and what they return is what it returns.
+
+- **Enforced by:** `newProc` puts the process in its `ctx`; `Msg.Context`,
+  `msgContext`; `toMsg` gives a `Msg` its node; `Process.origin`, `Send`
+  and `Call` (a nil sender)
+- **Guards:** TestAContextCarriesItsProcessAndSender,
+  TestOnContextHooksMakeTheHandlersContext
+- **Broken on purpose:** `newProc` without the process in its `ctx`:
+  TestAContextCarriesItsProcessAndSender. `msgContext` not answering
+  `Sender`: both. `toMsg` leaving the node unset, so no hook ran; the
+  deadline left off: TestOnContextHooksMakeTheHandlersContext. `origin` of
+  a nil `*Process` unchecked: a panic in
+  TestAContextCarriesItsProcessAndSender.
 
 ## What this map leaves open
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strconv"
@@ -355,6 +356,14 @@ func frameOf(batch []*procv1.Envelope, budget int) (n, body int) {
 
 func bodySize(env *procv1.Envelope) int { return len(env.GetBody()) }
 
+// admit is Config.Admit's decision on peer; with no Admit, a refusal.
+func (n *Node) admit(ctx context.Context, peer NodeID) (Policy, error) {
+	if n.cfg.Admit == nil {
+		return nil, fmt.Errorf("node %q admits no peer: its Config.Admit is unset", n.id.Name)
+	}
+	return n.cfg.Admit(ctx, peer)
+}
+
 // serveLink is the server side of a link: the peer's stream of frames to
 // this node. It checks who dialed, answers with a Hello, puts the link in
 // once its turn comes, and reads it until it ends.
@@ -364,7 +373,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	if err != nil {
 		return err
 	}
-	pol, err := n.cfg.Admit(ctx, peer)
+	pol, err := n.admit(ctx, peer)
 	if err != nil {
 		n.log.Warn("rejected peer", "peer", peer, "err", err)
 		return status.Errorf(codes.PermissionDenied, "proc: %v", err)

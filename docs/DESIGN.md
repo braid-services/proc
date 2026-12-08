@@ -60,8 +60,8 @@ release.
 ```go
 node, err := proc.NewNode(proc.Config{
 	Name:        "orders-1",
-	Resolver:    resolver,           // required: a node name to the address its gRPC server listens on
-	Admit:       admit,              // required: what a peer's credentials prove; proc.AdmitAll trusts the network
+	Resolver:    resolver,           // a node name to the address its gRPC server listens on; unset knows no peer
+	Admit:       admit,              // what a peer's credentials prove; proc.AdmitAll trusts the network; needed by a node with peers
 	Membership:  membership,         // optional: which nodes are alive; proc.StaticMembership for a fixed set
 	DialOptions: dialOptions,        // func(peer string) []grpc.DialOption: credentials, keepalive, interceptors
 	Hooks:       hooks,              // optional: the one tap
@@ -273,9 +273,25 @@ type Msg[M proto.Message] struct {
 }
 func (m Msg[M]) IsCall() bool
 func (m Msg[M]) Reply(resp proto.Message, err error) error // once; may wait, from any goroutine
-// Context carries the message's metadata, and ends at the caller's deadline
+// Context carries the message's metadata and sender, and ends at the caller's deadline
 func (m Msg[M]) Context(parent context.Context) (context.Context, context.CancelFunc)
+
+func Self(ctx context.Context) *Process[proto.Message] // the process of a Process.Context, or of a Msg.Context over it
+func Sender(ctx context.Context) PID                    // the sender of the message of a Msg.Context
 ```
+
+**A context names its process and its message.** A process's `Context`
+carries the process, and `Msg.Context` the message's sender and metadata,
+so code handed only a `ctx` still reaches them: `Self(ctx)` and
+`Sender(ctx)`. That is what lets braid.services/actor hand a handler `ctx`
+and the request, as a gRPC method is handed, and nothing of proc's. `Self`
+is an untyped view of the process, `Process[M]` being one pointer, so it
+needs no type of its own and is a `Caller`; of a context of no process it
+is nil, and a nil `*Process` sends nothing: its send or call fails, where
+a typed nil in the interface would panic. `Msg.Context` is one
+allocation, a context of proc's own that holds the sender and the merged
+metadata (I42); the node's `OnContext` hooks run on it, before a call's
+deadline, which is how a tracer puts the span handling the message in.
 
 `M` is whichever fits: a generated `oneof` wrapper (one contract per
 process), a marker interface of the application's that several generated
@@ -996,7 +1012,7 @@ slower than it could. `proctest` fixes both at 1 MiB.
 type Op uint8 // OpSend, OpCall, OpMonitor (a link travels as one), OpExit
 type Policy func(op Op, name string) bool
 
-Admit func(ctx context.Context, peer NodeID) (Policy, error) // in Config, required; the peer's credentials are in ctx (grpc/peer)
+Admit func(ctx context.Context, peer NodeID) (Policy, error) // in Config; needed with a Resolver or Membership; the peer's credentials are in ctx (grpc/peer)
 func AdmitAll(context.Context, NodeID) (Policy, error)
 ```
 
@@ -1008,7 +1024,7 @@ a link and, when it admits one, returns what the peer may ask over it
 
 | Rule | Why |
 |---|---|
-| **Required.** `NewNode` refuses a config without `Admit`. `AdmitAll` admits every peer, for a network where whoever reaches the server is trusted; elsewhere the application's `Admit` checks what the peer's credentials prove | The node's service is mounted on the application's server, which may face more than the cluster. A peer is who its metadata says, so one admitted without proof may claim any node's name with a newer incarnation, and this node then refuses the real one for as long as it runs; it may also exit any process. Erlang asks for a cookie for the same reason; Proto.Actor checks nothing |
+| **Required of a node with peers; unset admits nobody.** `NewNode` refuses a config with a `Resolver` or a `Membership` and no `Admit`: the peers' replies to its calls come over their links to it, which it would refuse, so its calls would wait out their deadlines (I19). A node alone needs none, and one alone on a server refuses every link, which the peer sees as `PermissionDenied` naming the unset field. `AdmitAll` admits every peer, for a network where whoever reaches the server is trusted; elsewhere the application's `Admit` checks what the peer's credentials prove | The node's service is mounted on the application's server, which may face more than the cluster. A peer is who its metadata says, so one admitted without proof may claim any node's name with a newer incarnation, and this node then refuses the real one for as long as it runs; it may also exit any process. Erlang asks for a cookie for the same reason; Proto.Actor checks nothing |
 | **The scheme is the application's.** proc ships `Admit`, `Policy` and `AdmitAll`, and no check of a certificate. `Config`'s mutual-TLS example is the reference, its certificate authority included: the server verifies client certificates; `Admit` takes a peer whose verified certificate names its node exactly, a DNS subject alternative name equal to the name or an IP one equal to the address the name is, with no wildcard; and a dial takes a server whose certificate names the node dialed, by its `ServerName` and the same exact match. Tests check those functions | How a credential names a node is decided where the credentials are, by the application: its CA, and whether a node is a DNS name, an IP address, a SPIFFE ID or a URI. One scheme in the core would be wrong for every installation that names its nodes another way, and an example is code the application reads and owns |
 | **Of who dials.** A dialer checks that the server's `Hello` names the node it dialed, and takes its word for it; that the server is that node is for the dial's credentials: `DialOptions(peer)` can give each peer's TLS a `ServerName` of the node's name, which crypto/tls matches by a wildcard too, and a `VerifyConnection` that matches it exactly, as the mutual-TLS example does | Server certificates commonly name hosts, not nodes, so proc does not check it itself |
 | **One decision per link.** The `Policy` is kept on the inbound link and judges every request the peer sends on it; a nil one lets everything through. It runs on the goroutine that reads the link, so it should not block | Whether a peer may link and what it may do come from the same evidence, so they are one decision; two hooks would read the certificate twice and could disagree |
@@ -1312,6 +1328,27 @@ one.
 
 `proctest` is held to the package's standard: every statement runs under
 its own tests and the package's. Every test trusts it.
+
+## procserver
+
+```go
+node, stop, err := procserver.Start(ctx, proc.Config{Name: "worker", Resolver: addrs, Admit: proc.AdmitAll, DialOptions: procserver.Plaintext}, lis)
+defer stop(context.Background()) // the node, then the server, then waits for Serve
+```
+
+A node is mounted on a gRPC server the program owns (I25), and nearly every
+program mounts it on one of its own: make the server, register the node,
+serve the listener, start the node, and stop the node before the server, or
+the server cuts the links the node is closing in order. `procserver` is
+that, once, in a package of its own: the core still opens no listener, and
+`Start` takes the one the program opened. `WithServerOptions` and
+`WithServices` put the program's credentials, keepalive and own services on
+the server, as `proctest`'s `WithServices` does. A program with a server of
+its own calls `Register` as before. `Plaintext` is the `DialOptions` of a
+network without TLS, which gRPC refuses to dial unless told.
+
+`procserver` is held to the package's standard: every statement runs under
+its tests.
 
 ## How correctness is checked
 
