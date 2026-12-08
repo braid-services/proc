@@ -4,6 +4,25 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.2.1 (2026-12-08)
+
+The wire and the API are unchanged: nodes of v0.2.0 and v0.2.1 share a
+cluster. `proctest`'s `Restart` is fixed.
+
+```sh
+go get braid.services/proc@v0.2.1
+```
+
+### Fixed
+
+- A call on `proctest`'s `Cluster.Conn` right after `Restart` could go on
+  the old server's transport, closed but not yet noticed by the client,
+  and fail Unavailable. `Restart` now starts the node once the
+  connection has seen the old server stop, waiting up to 10s, so the call
+  dials the new one. A call made while the node was down still leaves the
+  connection in gRPC's backoff after `Restart`; `Conn`'s doc says so, and
+  that `grpc.WaitForReady(true)` waits it out.
+
 ## v0.2.0 (2026-12-08)
 
 The wire is unchanged: nodes of v0.1.2 and v0.2.0 share a cluster. `Hooks`
