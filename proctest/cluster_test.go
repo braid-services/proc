@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -236,13 +238,22 @@ func check(ctx context.Context, cc *grpc.ClientConn, opts ...grpc.CallOption) er
 }
 
 // Conn reaches a node's other services from outside the cluster, across a
-// partition, and follows the node across Restart: one connection per node,
-// closed when the test ends.
+// partition, and follows the node across Restart, which starts it once the
+// connection has seen the old server stop: one connection per node, closed
+// when the test ends.
 func TestConn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := proctest.NewWith(t, []proctest.Option{healthy}, "a", "b")
+		// seen has the state of cc as each start of a after the first begins.
+		var cc *grpc.ClientConn
+		var seen []connectivity.State
+		starts := proctest.WithConfig(func(name string, _ *proc.Config) {
+			if name == "a" && cc != nil {
+				seen = append(seen, cc.GetState())
+			}
+		})
+		c := proctest.NewWith(t, []proctest.Option{healthy, starts}, "a", "b")
 		c.Partition("a", "b")
-		cc := c.Conn("a")
+		cc = c.Conn("a")
 		if err := check(t.Context(), cc); err != nil {
 			t.Fatalf("across a partition: %v", err)
 		}
@@ -258,6 +269,21 @@ func TestConn(t *testing.T) {
 		defer cancel()
 		if err := check(ctx, cc, grpc.WaitForReady(true)); err != nil {
 			t.Fatalf("after Restart: %v", err)
+		}
+		// With no call while a was down, the call right after Restart dials
+		// the new node.
+		c.Kill("a")
+		c.Restart("a")
+		if err := check(t.Context(), cc); err != nil {
+			t.Fatalf("right after Kill and Restart: %v", err)
+		}
+		c.Stop("a")
+		c.Restart("a")
+		if err := check(t.Context(), cc); err != nil {
+			t.Fatalf("right after Stop and Restart: %v", err)
+		}
+		if slices.Contains(seen, connectivity.Ready) {
+			t.Fatalf("a started again while cc was on the old server: %v", seen)
 		}
 	})
 }

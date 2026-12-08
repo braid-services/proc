@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
@@ -99,6 +100,10 @@ func (m *member) running() bool { return m != nil && !m.dead }
 
 // stopTimeout bounds each node's Stop when the cluster stops it.
 const stopTimeout = 2 * time.Second
+
+// connTimeout bounds Restart's wait for Conn's connection to see the old
+// server stop, which a Stop under way may hold up for its stopTimeout.
+const connTimeout = 10 * time.Second
 
 // linkDowns is the hook a Cluster adds after each node's own: it tells
 // Kill that the node's session with a peer ended.
@@ -192,7 +197,8 @@ func (*Cluster) Resolver() proc.Resolver {
 }
 
 // DialOptions reach the cluster's in-memory servers from outside any node:
-// not subject to Partition, and following a node across Restart.
+// not subject to Partition, and dialing a node anew after Restart, which
+// waits for Conn's connection alone (see Conn).
 func (c *Cluster) DialOptions() []grpc.DialOption { return c.dialOptions("", nil) }
 
 // dialOptions are the DialOptions of src, the node called from (or, with
@@ -205,8 +211,13 @@ func (c *Cluster) dialOptions(from string, src *member) []grpc.DialOption {
 }
 
 // Conn returns a client connection to the gRPC server of node name, for
-// calling services registered with WithServices. It is not subject to
-// Partition, and it follows the node across Restart.
+// calling services registered with WithServices: the Cluster's, which closes
+// it when the test ends. It is not subject to Partition, and it follows the
+// node across Restart, which waits up to 10s for it to see the old server
+// stop: a call made then dials the new node. A call made while the node was
+// down leaves it backing off, as gRPC does after a failed dial: calls fail
+// Unavailable until it dials again, but for one made with
+// grpc.WaitForReady(true), which waits for it.
 func (c *Cluster) Conn(name string) *grpc.ClientConn {
 	c.t.Helper()
 	c.mu.Lock()
@@ -357,7 +368,9 @@ func (c *Cluster) Stop(name string) {
 }
 
 // Restart starts a stopped or killed node again, with a new incarnation,
-// and returns it. It fails the test if name runs, or cannot start.
+// and returns it. It starts it once Conn's connection to name, if any, has
+// seen the old server stop, waiting up to 10s for that (see Conn). It fails
+// the test if name runs, or cannot start.
 func (c *Cluster) Restart(name string) *proc.Node {
 	c.t.Helper()
 	c.mu.Lock()
@@ -366,7 +379,14 @@ func (c *Cluster) Restart(name string) *proc.Node {
 		c.mu.Unlock()
 		c.t.Fatalf("proctest: node %q is running", name)
 	}
+	cc := c.conns[name]
 	c.mu.Unlock()
+	if cc != nil {
+		// Ready only on the old server's transport, which a call would take.
+		ctx, cancel := context.WithTimeout(context.Background(), connTimeout)
+		cc.WaitForStateChange(ctx, connectivity.Ready)
+		cancel()
+	}
 	return c.start(name)
 }
 

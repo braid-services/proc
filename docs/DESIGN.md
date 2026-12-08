@@ -1294,7 +1294,11 @@ more gRPC services on each node's server), and `Cluster.Conn` and `Cluster.DialO
 reach a node's server from outside the cluster. Its nodes are admitted with
 `AdmitAll`, get incarnations from a counter, so a restart is always newer,
 and dial again at once after a failed dial (`DialBackoff` negative), so the
-send right after `Heal` or `Restart` reaches the peer.
+send right after `Heal` or `Restart` reaches the peer. `Restart` starts a
+node once `Conn`'s connection to it has seen the old server stop (it waits
+10s at most, longer than a node's `Stop` under way may take), so a call
+made after it dials the new node; one made while the node was down leaves
+the connection in gRPC's backoff, which `grpc.WaitForReady` waits out.
 
 **Deterministic time is `testing/synctest`, not a clock interface.** Nodes
 and clusters run inside a bubble as they are: a process waits on channels
