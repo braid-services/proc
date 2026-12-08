@@ -37,14 +37,20 @@ go get braid.services/proc@v0.3.0
 
 ### Changed
 
-- `Config.Resolver` may be left unset: the node knows no peer, as with an
-  empty `StaticResolver`. `Config.Admit` may be left unset by a node
-  alone, with no `Resolver` and no `Membership`, which then refuses every
-  inbound link; `NewNode` still refuses a node with peers and no `Admit`.
-  A node alone is `proc.NewNode(proc.Config{Name: "a"})`.
+- `Config.Resolver` and `Config.Admit` may be left unset by a node alone,
+  which then knows no peer, as with an empty `StaticResolver`, and refuses
+  every inbound link. A node with peers sets both: `NewNode` refuses one
+  with a `Resolver` and no `Admit`, as before, and one with an `Admit` or
+  a `Membership` and no `Resolver`, which it used to refuse as it refused
+  any node without a `Resolver`. A node alone is
+  `proc.NewNode(proc.Config{Name: "a"})`.
 - `Msg.Context` allocates once for every message, a context holding the
   sender and the metadata, where it allocated only for a message with
   metadata or a deadline.
+- An exiting process answers `Node.Wait` after its other watchers have
+  its `Down`: a call to one of them made once `Wait` returns comes after
+  it. A program that waits for a supervised process to fail, then calls
+  its supervisor, is answered once the supervisor has restarted it.
 
 ## v0.2.1 (2026-12-08)
 

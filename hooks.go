@@ -106,7 +106,8 @@ type Hooks struct {
 	// sender, and md, the message's metadata: what it returns is what the
 	// code handling the message is handed. A tracer puts the span handling
 	// the message in it, so that what that code starts with the context is
-	// its child. md is the message's own map: do not modify it.
+	// its child. md is the message's own map: do not modify it. It returns
+	// a non-nil context: ctx itself when it has nothing to add.
 	OnContext func(ctx context.Context, md Metadata) context.Context
 }
 

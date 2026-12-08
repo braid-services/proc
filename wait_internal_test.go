@@ -3,6 +3,7 @@ package proc
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -102,6 +103,63 @@ func TestAWaitGivenUpLeavesRoomForItsAnswer(t *testing.T) {
 		case answer <- ReasonNormal:
 		default:
 			t.Fatal("no room for the answer")
+		}
+	})
+}
+
+// An exiting process answers the node's waiters after its other watchers:
+// once Wait returns, every process watching it has its Down. The waiter's
+// channel is unbuffered here, so the exiting process blocks answering it,
+// and what its watchers have heard by then is what they had when Wait
+// returned.
+// Guards I43.
+func TestWaitIsAnsweredAfterTheOtherWatchers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		stop := make(chan struct{})
+		target, err := n.Spawn[proto.Message](func(*Process[proto.Message]) error {
+			<-stop
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const watchers = 32
+		var heard atomic.Int32
+		for range watchers {
+			if _, err := n.Spawn[proto.Message](func(p *Process[proto.Message]) error {
+				p.Monitor(target.PID())
+				for {
+					m, err := p.Receive()
+					if err != nil {
+						return err
+					}
+					if m.Down != nil {
+						heard.Add(1)
+					}
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		synctest.Wait()
+
+		ch := make(chan string)
+		ref := n.newRef()
+		n.waitersMu.Lock()
+		n.waiters[ref.ID] = ch
+		n.waitersMu.Unlock()
+		if !n.lookup(target.PID(), "").addWatcher(ref, watcher{pid: n.PID()}) {
+			t.Fatal("the target exited early")
+		}
+		close(stop)
+		synctest.Wait()
+		got := heard.Load()
+		if reason := <-ch; reason != ReasonNormal {
+			t.Errorf("the waiter was answered %q", reason)
+		}
+		if got != watchers {
+			t.Fatalf("%d of %d watchers had the Down as the waiter was answered", got, watchers)
 		}
 	})
 }

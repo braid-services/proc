@@ -337,10 +337,11 @@ func (p *proc) Context() context.Context { return p.ctx }
 
 // Self returns the process whose Context ctx is or derives from, a
 // [Msg.Context] over it included, as an untyped view of the same process;
-// nil for a context of no process. A handler that runs on the process's
-// goroutine, an actor's say, reaches the process through it: its Log, its
-// watches, its spawns, and the Caller it sends as. Receive belongs to the
-// loop that runs the process, not to such a handler.
+// nil for a context of no process, whose sends and calls fail and whose
+// other methods panic. A handler that runs on the process's goroutine, an
+// actor's say, reaches the process through it: its Log, its watches, its
+// spawns, and the Caller it sends as. Receive belongs to the loop that runs
+// the process, not to such a handler.
 func Self(ctx context.Context) *Process[proto.Message] {
 	p, _ := ctx.Value(selfKey{}).(*Process[proto.Message])
 	return p
@@ -483,7 +484,16 @@ func (p *proc) terminate(reason string) {
 	for _, f := range n.hooks.exit {
 		f(p.info(), reason)
 	}
+	var waits []Ref // the node's own, a Wait's: answered last (I43)
 	for ref, w := range watchers {
+		if w.pid.ID == 0 {
+			waits = append(waits, ref)
+			continue
+		}
+		_ = n.down(p.pid, w.pid, ref.ID, reason, w.via, false)
+	}
+	for _, ref := range waits {
+		w := watchers[ref]
 		_ = n.down(p.pid, w.pid, ref.ID, reason, w.via, false)
 	}
 	for ref, t := range monitors {

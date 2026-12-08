@@ -51,7 +51,9 @@ type Config struct {
 	// peer name it meets, for as long as it runs (see docs/DESIGN.md).
 	Incarnation uint64
 	// Resolver maps peer names to addresses. Nil knows no peer, as an
-	// empty StaticResolver: every send to another node fails to dial.
+	// empty StaticResolver: every send to another node fails to dial. A
+	// node that admits peers, or has a Membership, needs one, since its
+	// replies go over its links to them, and NewNode refuses one without.
 	Resolver Resolver
 	// Names, if set, looks up the installation's global names, which Global
 	// targets resolve through.
@@ -225,6 +227,7 @@ type Node struct {
 //   - Name is missing;
 //   - Name is not as [Config.Name] says;
 //   - Admit is unset, and Resolver or Membership set;
+//   - Resolver is unset, and Admit or Membership set;
 //   - MaxMessageSize is set below 64 KiB;
 //   - DialTimeout, MaxQueued or MaxQueuedBytes is negative.
 func NewNode(cfg Config) (*Node, error) {
@@ -242,6 +245,9 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	if cfg.Admit == nil && (cfg.Resolver != nil || cfg.Membership != nil) {
 		return nil, errors.New("proc: Config.Admit is unset, and a node with a Resolver or a Membership needs it: its peers' replies come over their links to it; proc.AdmitAll trusts the network")
+	}
+	if cfg.Resolver == nil && (cfg.Admit != nil || cfg.Membership != nil) {
+		return nil, errors.New("proc: Config.Resolver is unset, and a node that admits peers or has a Membership needs it: its replies go over its links to them; proc.StaticResolver names their addresses")
 	}
 	if cfg.Resolver == nil {
 		cfg.Resolver = StaticResolver{}

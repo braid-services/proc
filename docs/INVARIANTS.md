@@ -451,7 +451,9 @@ A local `Send` allocates nothing and never panics; a configuration error is
   took a name gRPC metadata cannot carry, which failed only at the first
   dial: TestANodeNameIsPrintableASCII was written. It took a node with a
   `Resolver` and no `Admit`, whose calls to peers then waited out their
-  deadlines for replies it refused: TestNewNodeValidation.
+  deadlines for replies it refused: TestNewNodeValidation. It took a node
+  with an `Admit` and no `Resolver`, whose replies to the peers it let in
+  had no route, and cut their links: TestNewNodeValidation.
 
 ## I20 Nothing is queued that the peer would refuse
 
@@ -903,6 +905,20 @@ a call's deadline is set, and what they return is what it returns.
   deadline left off: TestOnContextHooksMakeTheHandlersContext. `origin` of
   a nil `*Process` unchecked, or `originOf` of a nil `Caller`: a panic in
   TestAContextCarriesItsProcessAndSender.
+
+## I43 Wait is answered after the process's other watchers
+
+An exiting process sends its `Down` to every watcher that is not the node
+itself before it answers the node's waiters: once `Wait` returns, a process
+of this node watching it has the `Down` in its mailbox, and a peer's is on
+its link, so a call to a watcher made then comes after its `Down`.
+
+- **Enforced by:** `terminate` puts the node's own watchers, a `Wait`'s,
+  last
+- **Guards:** TestWaitIsAnsweredAfterTheOtherWatchers
+- **Broken on purpose:** `terminate` answering every watcher in the map's
+  order: TestWaitIsAnsweredAfterTheOtherWatchers, in 18 runs of 20, as
+  the map's order puts the waiter last about one time in 33.
 
 ## What this map leaves open
 

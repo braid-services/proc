@@ -289,11 +289,18 @@ func TestNewNodeValidation(t *testing.T) {
 		if _, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, MaxMessageSize: 1 << 10}); err == nil {
 			t.Fatal("MaxMessageSize below the least taken")
 		}
-		// A node with peers needs Admit, or their replies could not reach it.
+		// A node with peers needs Admit, or their replies could not reach it,
+		// and a Resolver, or its replies could not reach them.
 		for _, cfg := range []proc.Config{{Resolver: proc.StaticResolver{}}, {Membership: proc.StaticMembership{}}} {
 			cfg.Name = "a"
 			if _, err := proc.NewNode(cfg); err == nil || !strings.Contains(err.Error(), "Config.Admit is unset") {
 				t.Fatalf("a node with peers and no Admit: %v", err)
+			}
+		}
+		for _, cfg := range []proc.Config{{Admit: proc.AdmitAll}, {Admit: proc.AdmitAll, Membership: proc.StaticMembership{}}} {
+			cfg.Name = "a"
+			if _, err := proc.NewNode(cfg); err == nil || !strings.Contains(err.Error(), "Config.Resolver is unset") {
+				t.Fatalf("a node that admits peers with no Resolver: %v", err)
 			}
 		}
 		// Name is all a node needs: with no Resolver it knows no peer.

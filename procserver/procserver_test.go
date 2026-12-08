@@ -152,7 +152,7 @@ func TestAFailedStartLeavesNothing(t *testing.T) {
 			want string
 		}{
 			{"a config NewNode refuses", proc.Config{}, "Config.Name"},
-			{"a Start that fails", proc.Config{Name: "a", Membership: refusing{}, Admit: proc.AdmitAll}, "no membership"},
+			{"a Start that fails", proc.Config{Name: "a", Membership: refusing{}, Admit: proc.AdmitAll, Resolver: proc.StaticResolver{}}, "no membership"},
 		} {
 			lis := bufconn.Listen(1 << 16)
 			n, stop, err := procserver.Start(t.Context(), tc.cfg, lis)
