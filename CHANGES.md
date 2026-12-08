@@ -20,7 +20,8 @@ go get braid.services/proc@v0.3.0
 
 - `Self(ctx)` returns the process whose `Context` ctx is or derives from,
   `Msg.Context` over it included, as a `*Process[proto.Message]`; nil for
-  a context of no process, and a nil `*Process`'s send or call fails.
+  a context of no process, and a nil `*Process`'s send or call fails, as
+  a nil `Caller`'s now does, where it panicked.
   `Sender(ctx)` returns the sender of the message of a `Msg.Context`. Code
   handed only a context, an actor's handler say, reaches the process and
   the sender through them.

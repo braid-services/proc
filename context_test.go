@@ -70,13 +70,15 @@ func TestAContextCarriesItsProcessAndSender(t *testing.T) {
 		if proc.Self(t.Context()) != nil || !proc.Sender(t.Context()).IsZero() {
 			t.Fatal("a context of no process or message")
 		}
-		// Self of such a context sends nothing, and says why.
-		none := proc.Self(t.Context())
-		if err := sink.Send(t.Context(), none, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "nil *Process") {
-			t.Fatalf("a send by no process: %v", err)
-		}
-		if _, err := sink.Call[*testpb.Ping](t.Context(), none, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "nil *Process") {
-			t.Fatalf("a call by no process: %v", err)
+		// Self of such a context sends nothing, nor does a nil Caller, and
+		// each says why.
+		for _, none := range []proc.Caller{proc.Self(t.Context()), nil} {
+			if err := sink.Send(t.Context(), none, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "nil Caller") {
+				t.Fatalf("a send by %#v: %v", none, err)
+			}
+			if _, err := sink.Call[*testpb.Ping](t.Context(), none, &testpb.Ping{}); err == nil || !strings.Contains(err.Error(), "nil Caller") {
+				t.Fatalf("a call by %#v: %v", none, err)
+			}
 		}
 	})
 }

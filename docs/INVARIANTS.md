@@ -887,21 +887,21 @@ on changing its own.
 
 A process's `Context` carries the process, which `Self` returns, and so
 does every context made from it; of a context of no process `Self` is nil,
-whose send or call fails. `Msg.Context` carries the message's sender,
+whose send or call fails, as a nil `Caller`'s does. `Msg.Context` carries the message's sender,
 which `Sender` returns, and its metadata over its parent's; the node's
 `OnContext` hooks run on it in order, given the message's metadata, before
 a call's deadline is set, and what they return is what it returns.
 
 - **Enforced by:** `newProc` puts the process in its `ctx`; `Msg.Context`,
-  `msgContext`; `toMsg` gives a `Msg` its node; `Process.origin`, `Send`
-  and `Call` (a nil sender)
+  `msgContext`; `toMsg` gives a `Msg` its node; `originOf`,
+  `Process.origin`, `Send` and `Call` (a nil sender)
 - **Guards:** TestAContextCarriesItsProcessAndSender,
   TestOnContextHooksMakeTheHandlersContext
 - **Broken on purpose:** `newProc` without the process in its `ctx`:
   TestAContextCarriesItsProcessAndSender. `msgContext` not answering
   `Sender`: both. `toMsg` leaving the node unset, so no hook ran; the
   deadline left off: TestOnContextHooksMakeTheHandlersContext. `origin` of
-  a nil `*Process` unchecked: a panic in
+  a nil `*Process` unchecked, or `originOf` of a nil `Caller`: a panic in
   TestAContextCarriesItsProcessAndSender.
 
 ## What this map leaves open
