@@ -131,7 +131,7 @@ func TestOldIncarnationIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newTwins(t)
 		r := &recorder{}
-		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Hooks = r })
+		a := w.start("a", 1, func(cfg *proc.Config) { cfg.Hooks = []proc.Hooks{r.hooks()} })
 		old := w.start("b", 1)
 		b := w.start("b", 2)
 		svc := spawnEcho(t, b)
@@ -320,7 +320,7 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				w := newTwins(t)
 				r := &recorder{}
-				e := oldB{w: w, a: w.start("a", 1, func(cfg *proc.Config) { cfg.Hooks = r }), old: w.start("b", 1)}
+				e := oldB{w: w, a: w.start("a", 1, func(cfg *proc.Config) { cfg.Hooks = []proc.Hooks{r.hooks()} }), old: w.start("b", 1)}
 				e.svc = spawnEcho(t, e.old)
 				e.sink, e.got = collector(t, e.a)
 				watch, downs := watcher(t, e.a)

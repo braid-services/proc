@@ -89,8 +89,8 @@ type Config struct {
 	Admit func(ctx context.Context, peer NodeID) (Policy, error)
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
-	// Hooks is the observability tap; nil means none.
-	Hooks Hooks
+	// Hooks are the observability taps, run in order; none is no tap.
+	Hooks []Hooks
 	// DialTimeout bounds a dial: resolving the peer, connecting, and the
 	// handshake. A send that waits for a dial waits at most this long, as
 	// long as the Resolver and any interceptors in DialOptions honour their
@@ -163,7 +163,7 @@ type Node struct {
 	cfg   Config
 	id    NodeID
 	log   *slog.Logger
-	hooks Hooks
+	hooks hooks
 
 	linkBound bound // Config.MaxQueued and MaxQueuedBytes, for messages and calls
 
@@ -253,7 +253,7 @@ func NewNode(cfg Config) (*Node, error) {
 	n := &Node{
 		cfg:      cfg,
 		id:       NodeID{Name: cfg.Name, Incarnation: cfg.Incarnation},
-		hooks:    cfg.Hooks,
+		hooks:    newHooks(cfg.Hooks),
 		ctx:      ctx,
 		cancel:   cancel,
 		procs:    map[uint64]*proc{},

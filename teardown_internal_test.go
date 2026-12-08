@@ -35,7 +35,7 @@ func bufconnPair(t *testing.T, hooks Hooks, dialing func()) (a, b *Node) {
 		})
 		n, err := NewNode(Config{
 			Admit: AdmitAll,
-			Name:  name, Incarnation: 1, Hooks: hooks,
+			Name:  name, Incarnation: 1, Hooks: []Hooks{hooks},
 			Resolver: StaticResolver{"a": "passthrough:///a", "b": "passthrough:///b"},
 			DialOptions: func(string) []grpc.DialOption {
 				return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dial}
@@ -50,7 +50,7 @@ func bufconnPair(t *testing.T, hooks Hooks, dialing func()) (a, b *Node) {
 		t.Cleanup(func() { _ = n.Stop(context.Background()); srv.Stop() })
 		return n
 	}
-	a, b = node("a", hooks), node("b", nil)
+	a, b = node("a", hooks), node("b", Hooks{})
 	if _, err := b.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
 		for {
 			m, err := p.Receive()
@@ -92,7 +92,7 @@ func lateSessionEnd(t *testing.T, a *Node, act func()) {
 // Guards I04, I10.
 func TestALateSessionEndSparesTheNextSessionsCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a, _ := bufconnPair(t, nil, nil)
+		a, _ := bufconnPair(t, Hooks{}, nil)
 		errs := make(chan error, 1)
 		lateSessionEnd(t, a, func() {
 			go func() {
@@ -111,7 +111,7 @@ func TestALateSessionEndSparesTheNextSessionsCall(t *testing.T) {
 // Guards I04, I10.
 func TestALateSessionEndSparesTheNextSessionsMonitor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a, _ := bufconnPair(t, nil, nil)
+		a, _ := bufconnPair(t, Hooks{}, nil)
 		downs := make(chan *Down, 1)
 		lateSessionEnd(t, a, func() {
 			if _, err := a.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
@@ -139,7 +139,7 @@ func TestACallJoiningAStaleDialIsDialedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate := make(chan struct{})
 		var gated atomic.Bool
-		a, b := bufconnPair(t, nil, func() {
+		a, b := bufconnPair(t, Hooks{}, func() {
 			if gated.Load() {
 				<-gate
 			}
@@ -178,7 +178,7 @@ func TestACallJoiningAStaleDialIsDialedAgain(t *testing.T) {
 func TestALinkWhoseProcessExitedDuringTheDialPlacesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate := make(chan struct{})
-		a, b := bufconnPair(t, nil, func() { <-gate })
+		a, b := bufconnPair(t, Hooks{}, func() { <-gate })
 		release := make(chan struct{})
 		procs := make(chan *Process[*testpb.Ping], 1)
 		if _, err := a.Spawn(func(p *Process[*testpb.Ping]) error {
@@ -389,11 +389,13 @@ func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 
 // gatedHooks records link events, and holds OnLinkUp until it is let go.
 type gatedHooks struct {
-	NopHooks
 	mu     sync.Mutex
 	events []string
 	gate   chan struct{}
 }
+
+// hooks are its methods, as Hooks.
+func (h *gatedHooks) hooks() Hooks { return Hooks{OnLinkUp: h.OnLinkUp, OnLinkDown: h.OnLinkDown} }
 
 func (h *gatedHooks) OnLinkUp(peer NodeID) {
 	<-h.gate
@@ -419,7 +421,7 @@ func (h *gatedHooks) seen() []string {
 func TestStopWaitsForADialAnnouncingItsLink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &gatedHooks{gate: make(chan struct{})}
-		a, _ := bufconnPair(t, h, nil)
+		a, _ := bufconnPair(t, h.hooks(), nil)
 		go func() { _ = echo.Send(context.Background(), a, &testpb.Ping{}) }()
 		synctest.Wait() // the dial's OnLinkUp waits on the gate
 		stopped := make(chan struct{})
@@ -439,7 +441,7 @@ func TestStopWaitsForADialAnnouncingItsLink(t *testing.T) {
 func TestStopGivesUpOnALinkUpWithItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &gatedHooks{gate: make(chan struct{})}
-		a, _ := bufconnPair(t, h, nil)
+		a, _ := bufconnPair(t, h.hooks(), nil)
 		go func() { _ = echo.Send(context.Background(), a, &testpb.Ping{}) }()
 		synctest.Wait() // the dial's OnLinkUp waits on the gate
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -457,7 +459,7 @@ func TestStopGivesUpOnALinkUpWithItsContext(t *testing.T) {
 func TestLinkDownFollowsItsLinkUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &gatedHooks{gate: make(chan struct{})}
-		a, _ := bufconnPair(t, h, nil)
+		a, _ := bufconnPair(t, h.hooks(), nil)
 		go func() { _ = echo.Send(context.Background(), a, &testpb.Ping{}) }()
 		synctest.Wait() // the dial's OnLinkUp waits on the gate
 		go a.Disconnect("b")
@@ -476,7 +478,7 @@ func TestLinkEventsComeOncePerSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &gatedHooks{gate: make(chan struct{})}
 		close(h.gate)
-		a, _ := bufconnPair(t, h, nil)
+		a, _ := bufconnPair(t, h.hooks(), nil)
 		if _, err := echo.Call[*testpb.Ping](t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
@@ -567,7 +569,7 @@ func TestACutStopFailsAQueuedCallAsUnsent(t *testing.T) {
 func TestStopLeavesATeardownsQueuedCallUnsent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &heldHooks{dead: newHold()}
-		n := newTestNode(t, "a", h)
+		n := newTestNode(t, "a", h.hooks())
 		peer := NodeID{Name: "b", Incarnation: 1}
 		l := testOutLink(t, n, peer) // no writer: what it is sent stays queued
 		n.mu.Lock()
@@ -612,8 +614,12 @@ func (h *hold) pass() {
 // heldHooks holds the first OnLinkDown and the first OnDeadLetter, each at
 // its hold, if set.
 type heldHooks struct {
-	NopHooks
 	down, dead *hold
+}
+
+// hooks are its methods, as Hooks.
+func (h *heldHooks) hooks() Hooks {
+	return Hooks{OnLinkDown: h.OnLinkDown, OnDeadLetter: h.OnDeadLetter}
 }
 
 func (h *heldHooks) OnLinkDown(NodeID, error)                         { h.down.pass() }
@@ -659,7 +665,7 @@ func stopsAfter(t *testing.T, n *Node, h *hold) bool {
 func TestStopWaitsForASessionEndUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &heldHooks{down: newHold()}
-		a, b := bufconnPair(t, h, nil)
+		a, b := bufconnPair(t, h.hooks(), nil)
 		if _, err := echo.Call[*testpb.Ping](t.Context(), a, &testpb.Ping{}); err != nil { // a link each way
 			t.Fatal(err)
 		}
@@ -677,7 +683,7 @@ func TestStopWaitsForASessionEndUnderWay(t *testing.T) {
 func TestStopWaitsForALostLinksDeadLetters(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &heldHooks{dead: newHold()}
-		n := newTestNode(t, "a", h)
+		n := newTestNode(t, "a", h.hooks())
 		peer := NodeID{Name: "b", Incarnation: 1}
 		l := testOutLink(t, n, peer)
 		n.mu.Lock()
@@ -700,7 +706,7 @@ func TestStopWaitsForALostLinksDeadLetters(t *testing.T) {
 func TestStopLeavesALinksCloseToItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &heldHooks{dead: newHold()}
-		n := newTestNode(t, "a", h)
+		n := newTestNode(t, "a", h.hooks())
 		l := testOutLink(t, n, NodeID{Name: "b", Incarnation: 1}) // no writer: what it is sent stays queued
 		n.mu.Lock()
 		n.record("b").out = l
@@ -767,7 +773,7 @@ func TestStopWaitsForAWritersDeadLetters(t *testing.T) {
 		t.Run(closer, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := &heldHooks{dead: newHold()}
-				n := newTestNode(t, "a", h)
+				n := newTestNode(t, "a", h.hooks())
 				peer := NodeID{Name: "b", Incarnation: 1}
 				s := &cancelledStream{cancelled: make(chan struct{}), recv: make(chan error, 1)}
 				l := testOutLink(t, n, peer)

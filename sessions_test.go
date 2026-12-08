@@ -49,7 +49,7 @@ func TestEachEndedSessionCountsOnce(t *testing.T) {
 func TestTheNextSessionBeginsOnceTheLastOneEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{down: newGate(t)}
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func TestTheNextSessionBeginsOnceTheLastOneEnded(t *testing.T) {
 func TestTwoChangesToAPeersLinksSettleOneByOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{up: newGate(t), down: newGate(t)}
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		toA := proc.Named[*testpb.Ping]("a", "x")
 		if err := toA.Send(t.Context(), b, &testpb.Ping{}); err != nil {
@@ -131,7 +131,7 @@ func TestHelloCountsTheSessionsOfThePeersIncarnation(t *testing.T) {
 func TestARestartEndsTheOldSessionAsOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{}
-		_, cc := wired(t, proc.Config{Hooks: h})
+		_, cc := wired(t, proc.Config{Hooks: []proc.Hooks{h.hooks()}})
 		linkAs(t, cc, 2, 0)
 		linkAs(t, cc, 3, 5)
 		synctest.Wait()
@@ -301,7 +301,7 @@ func TestASessionEndedCleanlyEndsWithNoError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := &linkHooks{}
-				c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+				c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h.hooks())}, "a", "b")
 				if err := proc.Named[*testpb.Ping](tc.to, "x").Send(t.Context(), c.Node(tc.from), &testpb.Ping{}); err != nil {
 					t.Fatal(err)
 				}
@@ -320,7 +320,7 @@ func TestASessionEndedCleanlyEndsWithNoError(t *testing.T) {
 func TestACutLinkEndsTheSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(unreachable(nil)), hooksOn("a", h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(unreachable(nil)), hooksOn("a", h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		if _, err := proc.Named[*testpb.Ping]("a", "nobody").Call[*testpb.Ping](t.Context(), b, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) {
 			t.Fatalf("call: %v", err)

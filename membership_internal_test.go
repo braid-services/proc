@@ -40,9 +40,11 @@ func (m stoppingMembership) Watch(ctx context.Context) (<-chan MemberEvent, erro
 
 // memberUps counts OnMemberUp.
 type memberUps struct {
-	NopHooks
 	ups atomic.Int64
 }
+
+// hooks are its methods, as Hooks.
+func (h *memberUps) hooks() Hooks { return Hooks{OnMemberUp: h.OnMemberUp} }
 
 func (h *memberUps) OnMemberUp(Member) { h.ups.Add(1) }
 
@@ -53,7 +55,7 @@ func (h *memberUps) OnMemberUp(Member) { h.ups.Add(1) }
 func TestStartFindsStopBeganWhileWatching(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &memberUps{}
-		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Incarnation: 1, Hooks: h})
+		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Incarnation: 1, Hooks: []Hooks{h.hooks()}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -21,7 +21,7 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 		n.undelivered(p.pid, it, reply, ReasonType, procv1.Status_STATUS_TYPE)
 		return
 	}
-	if n.hooks != nil {
+	if len(n.hooks.receive) != 0 {
 		it.at = time.Now().UnixNano() // for OnReceive's exact wait
 	}
 	var queued, full bool
@@ -57,8 +57,8 @@ func (n *Node) deliverExit(to PID, name, reason string) {
 
 func (n *Node) deadLetter(from, to PID, body proto.Message, reason string) {
 	n.deadLetters.Add(1)
-	if n.hooks != nil {
-		n.hooks.OnDeadLetter(from, to, body, reason)
+	for _, f := range n.hooks.deadLetter {
+		f(from, to, body, reason)
 	}
 	n.log.Debug("dead letter", "from", from, "to", to, "reason", reason, "type", typeName(body))
 }

@@ -248,7 +248,7 @@ func TestBusyForCountsFromABatchBegunByADownTakenBack(t *testing.T) {
 func TestBusyTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		a := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{hooksOn("a", r.hooks())}, "a").Node("a")
 		events := r.listen()
 		slow, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
@@ -345,17 +345,15 @@ func TestBusyTimeAfterAWaitEnds(t *testing.T) {
 }
 
 // slowReceive takes a second over every message a process takes.
-type slowReceive struct{ proc.NopHooks }
-
-func (slowReceive) OnReceive(_ proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+var slowReceive = proc.Hooks{OnReceive: func(_ proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
 	time.Sleep(time.Second)
 	return md, nil
-}
+}}
 
 // What OnReceive takes of a message that ended a wait is busy time.
 func TestBusyTimeOfOnReceive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Hooks: slowReceive{}, Logger: slog.New(slog.DiscardHandler)})
+		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Hooks: []proc.Hooks{slowReceive}, Logger: slog.New(slog.DiscardHandler)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -504,7 +502,7 @@ func TestInspectOfAnExitingProcess(t *testing.T) {
 func TestInspectOfAProcessThatPanicsAnswering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		a := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{hooksOn("a", r.hooks())}, "a").Node("a")
 		events := r.listen()
 		addr, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
 			_, err := p.Receive()
@@ -667,9 +665,11 @@ func TestCallsFromOtherGoroutinesLeaveTheStateAsItWas(t *testing.T) {
 }
 
 type stateHooks struct {
-	proc.NopHooks
 	spawned, exited chan proc.Info
 }
+
+// hooks are its methods, as Hooks.
+func (h stateHooks) hooks() proc.Hooks { return proc.Hooks{OnSpawn: h.OnSpawn, OnExit: h.OnExit} }
 
 func (h stateHooks) OnSpawn(i proc.Info)          { h.spawned <- i }
 func (h stateHooks) OnExit(i proc.Info, _ string) { h.exited <- i }
@@ -679,7 +679,7 @@ func (h stateHooks) OnExit(i proc.Info, _ string) { h.exited <- i }
 func TestStateFromSpawnToExit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := stateHooks{spawned: make(chan proc.Info, 2), exited: make(chan proc.Info, 2)}
-		n := lone(t, proc.Config{Hooks: h})
+		n := lone(t, proc.Config{Hooks: []proc.Hooks{h.hooks()}})
 		answer := make(chan struct{})
 		defer close(answer)
 		callee, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {

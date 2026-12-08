@@ -124,7 +124,7 @@ The package's files, each one concern:
 | `queue.go` | a process's queue (`mailbox`) and an outbound link's (`linkQueue`) |
 | `admit.go` | `AdmitAll`, `Op`, `Policy` |
 | `names.go` | `Global` and `Names` |
-| `hooks.go` | `Hooks` and what they are given, `NopHooks`, `JoinHooks` |
+| `hooks.go` | `Hooks` and what they are given, and the node's lists of them by kind |
 | `info.go` | the snapshots and their types, the pprof label keys |
 
 `proctest` is part of the module on purpose: the best argument for network
@@ -1191,21 +1191,31 @@ process's goroutine between its messages.
 ### Hooks: the one tap
 
 ```go
-type Hooks interface {
-	OnSpawn(Info)
-	OnExit(info Info, reason string)
-	OnSend(s SendInfo, md Metadata) (Metadata, Done)       // before a send or call leaves its sender
-	OnReceive(r ReceiveInfo, md Metadata) (Metadata, Done) // when a process takes a message, a Down or an Exited
-	OnDeadLetter(from, to PID, body proto.Message, reason string)
-	OnLinkUp(peer NodeID)
-	OnLinkDown(peer NodeID, err error)
-	OnMemberUp(m Member)   // Members lists it anew, or changed
-	OnMemberDown(m Member) // Members lists it no more
+type Hooks struct {
+	OnSpawn      func(Info)
+	OnExit       func(info Info, reason string)
+	OnSend       func(s SendInfo, md Metadata) (Metadata, Done)    // before a send or call leaves its sender
+	OnReceive    func(r ReceiveInfo, md Metadata) (Metadata, Done) // when a process takes a message, a Down or an Exited
+	OnDeadLetter func(from, to PID, body proto.Message, reason string)
+	OnLinkUp     func(peer NodeID)
+	OnLinkDown   func(peer NodeID, err error)
+	OnMemberUp   func(m Member) // Members lists it anew, or changed
+	OnMemberDown func(m Member) // Members lists it no more
 }
 type Done func(err error)
+
+// Config
+Hooks []Hooks
 ```
 
-Every method runs synchronously on the goroutine doing the work, never
+A tap sets the fields it needs and leaves the rest nil, and
+`Config.Hooks` lists any number of taps. A field added to `Hooks` breaks
+no tap, which names its fields, so a new hook is a minor release. The
+node sorts the funcs by kind once, in `NewNode`, leaving out the nil
+ones, so an event no tap hears costs a length check. This is the shape of
+`httptrace.ClientTrace`.
+
+Every hook runs synchronously on the goroutine doing the work, never
 holding the node's lock or a process's (I23). It must be cheap, since that
 work waits for it. It may inspect the node (`Info`, `Processes`, `Process`)
 but not otherwise call back into it. `OnDeadLetter` for a peer's message
@@ -1220,10 +1230,10 @@ message at the process's next `Receive` or its exit. A process remembers the
 metadata of the message it is handling, after `OnReceive`, and its own sends
 inherit it: that is how a trace propagates, `OnReceive` opening the handling
 span and everything the handler sends its child, without the application
-threading a context through every handler. `JoinHooks` combines several;
-metadata threads through them in order and `Done`s run in reverse. Nil by
-default: a nil check per message when unset. This is the shape of
-`grpc.StatsHandler`.
+threading a context through every handler. Taps run in the order
+`Config.Hooks` lists them: each `OnSend` and `OnReceive` is given the
+metadata the one before returned, and their `Done`s run in reverse, so the
+first tap's span encloses the others'.
 
 `OnExit` runs before the process's watchers hear of the exit, so an observer
 sees it before anything it causes, a supervisor's restart say. `OnSpawn`
@@ -1390,7 +1400,8 @@ branch with no test is a branch nobody has read.
 | Refusing a link held across the lift, instead | the first fix tried for the lost `Down` | Other traces lose a `Down`: TLC breaks `NoStaleOut` in 9 steps and `NoLostDown` in 12 |
 | Opening `Target`, so global names live wholly outside the core | the audit before v0.1.0 | An address of a name would resolve once or box on every send, and `Down.Name` and `Unlink` by name would be lost |
 | Two taps, `Hooks` and `Subscribe` | — | Every event would be a hook call with the same data |
-| A tap attached at run time (`Node.Tap`) | the audit before v0.1.0 | An atomic load on every hooked path; not before a user needs it, as `JoinHooks` covers several taps fixed at `NewNode` |
+| `Hooks` as an interface, `NopHooks` to embed and `JoinHooks` to combine | v0.1 | A method added broke every tap that did not embed `NopHooks`, and every tap's nine methods ran on each event, set or not |
+| A tap attached at run time (`Node.Tap`) | the audit before v0.1.0 | An atomic load on every hooked path; not before a user needs it, as `Config.Hooks` lists several taps fixed at `NewNode` |
 | `StaticResolver` with a `Watch` method, one value for both | the audit before v0.1.0 | `Config.Membership = proc.StaticResolver(peers)` reads wrong; `StaticMembership` is its own type |
 | Apalache, or Quint's random simulator, as the model's checker | the first model's trial | Apalache took 468 s for 6 steps where TLC covered the whole three-link space in 107 s; the simulator missed a bug TLC finds in seconds |
 | One mutation tool | a trial of both before v0.1.0 | On one tree gremlins and go-mutesting left survivors on 41 and 151 lines, 13 of them shared: each reaches what the other cannot |

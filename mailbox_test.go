@@ -19,7 +19,7 @@ import (
 func TestMailboxLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 
 		// gated monitors victim, then takes nothing until gate opens.
@@ -140,7 +140,7 @@ func TestNegativeMailboxLimit(t *testing.T) {
 func TestAMailboxLimitOfOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}
-		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a").Node("a")
 		release := make(chan struct{})
 		defer close(release)
 		addr, err := a.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil }, proc.WithMailboxLimit(1))

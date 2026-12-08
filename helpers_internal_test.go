@@ -18,7 +18,7 @@ import (
 // the test ends.
 func newTestNode(t *testing.T, name string, hooks ...Hooks) *Node {
 	t.Helper()
-	n, err := NewNode(Config{Admit: AdmitAll, Name: name, Resolver: StaticResolver{}, Incarnation: 1, Hooks: JoinHooks(hooks...)})
+	n, err := NewNode(Config{Admit: AdmitAll, Name: name, Resolver: StaticResolver{}, Incarnation: 1, Hooks: hooks})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,9 +29,15 @@ func newTestNode(t *testing.T, name string, hooks ...Hooks) *Node {
 // hookLog is a Hooks that writes down the link events and dead letters it
 // hears, in order.
 type hookLog struct {
-	NopHooks
 	mu    sync.Mutex
 	lines []string
+}
+
+// hooks are its methods, as Hooks.
+func (h *hookLog) hooks() Hooks {
+	return Hooks{
+		OnLinkUp: h.OnLinkUp, OnLinkDown: h.OnLinkDown, OnDeadLetter: h.OnDeadLetter,
+	}
 }
 
 func (h *hookLog) add(line string) {

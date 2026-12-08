@@ -433,9 +433,11 @@ func TestTrapExitToggles(t *testing.T) {
 }
 
 type exitedHooks struct {
-	proc.NopHooks
 	seen chan proc.Exited
 }
+
+// hooks are its methods, as Hooks.
+func (h exitedHooks) hooks() proc.Hooks { return proc.Hooks{OnReceive: h.OnReceive} }
 
 func (h exitedHooks) OnReceive(r proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
 	if r.Exited != nil {
@@ -448,7 +450,7 @@ func (h exitedHooks) OnReceive(r proc.ReceiveInfo, md proc.Metadata) (proc.Metad
 func TestOnReceiveSeesExited(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := exitedHooks{seen: make(chan proc.Exited, 1)}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a")
 		a := c.Node("a")
 		target := spawnEcho(t, a)
 		p, _ := watcher(t, a)

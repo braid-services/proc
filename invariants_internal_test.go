@@ -179,7 +179,7 @@ func TestABackedOffSendFormatsNoErrorUnderALock(t *testing.T) {
 func TestStopWaitsForAnInboundLinkAnnouncing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &gatedHooks{gate: make(chan struct{})}
-		a, b := bufconnPair(t, h, nil)
+		a, b := bufconnPair(t, h.hooks(), nil)
 		sink, err := a.Spawn(func(p *Process[*testpb.Ping]) error {
 			for {
 				if _, err := p.Receive(); err != nil {

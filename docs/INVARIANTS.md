@@ -515,7 +515,7 @@ process of a later one.
 
 ## I23 No user code under a lock, and one lock order
 
-No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`,
+No user code or hook runs under `n.mu` or a process's `mu`,
 the `mu` of an exiting process included. Locks go in one order: an inbound
 link's `mu`, `n.mu`, a process's `mu` (one at a time); `pendingMu` and
 `waitersMu` are leaves.

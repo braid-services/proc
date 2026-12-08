@@ -202,9 +202,17 @@ type heard struct {
 // recorder is a Hooks that passes what it hears to each listener, from when
 // it listens on; a listener whose buffer is full misses the event.
 type recorder struct {
-	proc.NopHooks
 	mu        sync.Mutex
 	listeners []chan heard
+}
+
+// hooks are its methods, as Hooks.
+func (r *recorder) hooks() proc.Hooks {
+	return proc.Hooks{
+		OnSpawn: r.OnSpawn, OnExit: r.OnExit, OnDeadLetter: r.OnDeadLetter,
+		OnLinkUp: r.OnLinkUp, OnLinkDown: r.OnLinkDown, OnMemberUp: r.OnMemberUp,
+		OnMemberDown: r.OnMemberDown,
+	}
 }
 
 // listen returns what r hears from now on.
@@ -241,12 +249,12 @@ func (r *recorder) OnLinkDown(peer proc.NodeID, err error) {
 func (r *recorder) OnMemberUp(m proc.Member)   { r.tell(heard{kind: "member-up", member: m}) }
 func (r *recorder) OnMemberDown(m proc.Member) { r.tell(heard{kind: "member-down", member: m}) }
 
-// hooksOn installs h on node, beside any hooks it has: on each start of it,
+// hooksOn installs h on node, after any hooks it has: on each start of it,
 // Restart included.
 func hooksOn(node string, h proc.Hooks) proctest.Option {
 	return proctest.WithConfig(func(name string, cfg *proc.Config) {
 		if name == node {
-			cfg.Hooks = proc.JoinHooks(cfg.Hooks, h)
+			cfg.Hooks = append(cfg.Hooks, h)
 		}
 	})
 }
@@ -314,9 +322,25 @@ func peersOf(n *proc.Node) []string {
 
 // countingHooks counts what each hook is called for.
 type countingHooks struct {
-	proc.NopHooks
 	spawns, exits, sends, receives, deadLetters, linkUps, linkDowns, memberUps, memberDowns atomic.Int64
 	lastDead                                                                                atomic.Pointer[string]
+}
+
+// hooks are its methods, as Hooks.
+func (h *countingHooks) hooks() proc.Hooks {
+	return proc.Hooks{
+		OnSpawn: h.OnSpawn, OnExit: h.OnExit, OnSend: h.OnSend, OnReceive: h.OnReceive,
+		OnDeadLetter: h.OnDeadLetter, OnLinkUp: h.OnLinkUp, OnLinkDown: h.OnLinkDown,
+		OnMemberUp: h.OnMemberUp, OnMemberDown: h.OnMemberDown,
+	}
+}
+
+// counts are h's counts, in the order of Hooks' fields.
+func (h *countingHooks) counts() [9]int64 {
+	return [9]int64{
+		h.spawns.Load(), h.exits.Load(), h.sends.Load(), h.receives.Load(), h.deadLetters.Load(),
+		h.linkUps.Load(), h.linkDowns.Load(), h.memberUps.Load(), h.memberDowns.Load(),
+	}
 }
 
 func (h *countingHooks) OnSpawn(proc.Info)        { h.spawns.Add(1) }
@@ -523,11 +547,15 @@ func (g *gate) pass() {
 // linkHooks counts a's link-ups with b and keeps why its sessions with b
 // ended; up and down, if set, hold the first of each.
 type linkHooks struct {
-	proc.NopHooks
 	up, down *gate
 	ups      atomic.Int32
 	mu       sync.Mutex
 	downs    []error
+}
+
+// hooks are its methods, as Hooks.
+func (h *linkHooks) hooks() proc.Hooks {
+	return proc.Hooks{OnLinkUp: h.OnLinkUp, OnLinkDown: h.OnLinkDown}
 }
 
 func (h *linkHooks) OnLinkUp(peer proc.NodeID) {
@@ -555,12 +583,14 @@ func (h *linkHooks) ended() []error {
 // tapHooks records what OnReceive and OnExit are told, and how often each
 // message's Done runs.
 type tapHooks struct {
-	proc.NopHooks
 	mu       sync.Mutex
 	receives []proc.ReceiveInfo
 	dones    map[proc.PID]int
 	exits    map[proc.PID]tapExit
 }
+
+// hooks are its methods, as Hooks.
+func (h *tapHooks) hooks() proc.Hooks { return proc.Hooks{OnReceive: h.OnReceive, OnExit: h.OnExit} }
 
 type tapExit struct {
 	info   proc.Info

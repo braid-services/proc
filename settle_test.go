@@ -30,6 +30,13 @@ type holdHooks struct {
 	entered, release chan struct{}
 }
 
+// hooks are hookLog's, but for OnDeadLetter.
+func (h *holdHooks) hooks() Hooks {
+	hs := h.hookLog.hooks()
+	hs.OnDeadLetter = h.OnDeadLetter
+	return hs
+}
+
 func (h *holdHooks) OnDeadLetter(PID, PID, proto.Message, string) {
 	h.once.Do(func() { close(h.entered); <-h.release })
 }
@@ -45,7 +52,7 @@ type settleEnv struct {
 func newSettleEnv(t *testing.T) settleEnv {
 	t.Helper()
 	h := &holdHooks{entered: make(chan struct{}), release: make(chan struct{})}
-	n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Incarnation: 1, Hooks: h})
+	n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, Incarnation: 1, Hooks: []Hooks{h.hooks()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,15 +346,13 @@ func TestFailedDialCutsOnlyTheLinksItAnswers(t *testing.T) {
 	})
 }
 
-type panicUp struct{ NopHooks }
-
-func (panicUp) OnLinkUp(NodeID) { panic("hook") }
+var panicUp = Hooks{OnLinkUp: func(NodeID) { panic("hook") }}
 
 // A panic in OnLinkUp, recovered by an interceptor, leaves no change to b's
 // links under way: later streams from b are not held up for ever.
 func TestLinkUpPanicSettles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1, Resolver: StaticResolver{}, Hooks: panicUp{}})
+		n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Incarnation: 1, Resolver: StaticResolver{}, Hooks: []Hooks{panicUp}})
 		if err != nil {
 			t.Fatal(err)
 		}

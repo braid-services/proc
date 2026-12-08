@@ -15,14 +15,14 @@ import (
 // hookSend runs OnSend. md is final: a process's inherited metadata was
 // merged in by the method that sent (see proc.outgoing).
 func (n *Node) hookSend(from PID, sender *proc, pid PID, name string, body proto.Message, md Metadata, call bool) (Metadata, Done) {
-	if n.hooks == nil {
+	if len(n.hooks.send) == 0 {
 		return md, nil
 	}
 	s := SendInfo{From: from, To: pid, ToName: name, Body: body, Call: call, Remote: pid.Node != n.id.Name}
 	if sender != nil {
 		s.FromLabel = sender.label
 	}
-	return n.hooks.OnSend(s, md)
+	return thread(n.hooks.send, s, md)
 }
 
 // noNode is why a send, call or exit to pid, or to name, goes nowhere when

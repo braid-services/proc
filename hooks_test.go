@@ -21,13 +21,15 @@ import (
 // tracer is a Hooks that behaves like a tracer would: it stamps a span id on
 // what leaves and on what is being handled, and records when each ends.
 type tracer struct {
-	proc.NopHooks
 	name string
 
 	mu     sync.Mutex
 	seq    int
 	events []string
 }
+
+// hooks are its methods, as Hooks.
+func (tr *tracer) hooks() proc.Hooks { return proc.Hooks{OnSend: tr.OnSend, OnReceive: tr.OnReceive} }
 
 func (tr *tracer) log(s string) {
 	tr.mu.Lock()
@@ -93,7 +95,7 @@ func (tr *tracer) OnReceive(r proc.ReceiveInfo, md proc.Metadata) (proc.Metadata
 func TestMetadataFlowsThroughProcesses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tr := &tracer{name: "s"}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(tr)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(tr.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 
 		sink, got := collector(t, b)
@@ -151,7 +153,7 @@ func TestMetadataFlowsThroughProcesses(t *testing.T) {
 func TestDoneReportsOutcomes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tr := &tracer{name: "d"}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(tr)}, "a")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(tr.hooks())}, "a")
 		a := c.Node("a")
 		e, _ := a.Spawn(echo, proc.WithLabel("echo"))
 		// A call ends with its error.
@@ -179,49 +181,63 @@ func TestDoneReportsOutcomes(t *testing.T) {
 	})
 }
 
-func TestJoinHooks(t *testing.T) {
+// Config.Hooks run in the order listed, one with no funcs skipped: each
+// OnSend and OnReceive is given the metadata the one before returned.
+func TestHooksRunInTheOrderListed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		if proc.JoinHooks() != nil || proc.JoinHooks(nil, nil) != nil {
-			t.Fatal("empty join must be nil")
-		}
-		one := &tracer{name: "x"}
-		if proc.JoinHooks(nil, one) != proc.Hooks(one) {
-			t.Fatal("single hook must be returned as is")
-		}
 		first, second := &tracer{name: "f"}, &tracer{name: "s"}
-		counts := &countingHooks{}
-		h := proc.JoinHooks(first, counts, second)
-		// Metadata threads through in order; Done runs in reverse.
-		md, done := h.OnSend(proc.SendInfo{}, proc.Metadata{"span": "root"})
-		if md["span"] != "s1" {
-			t.Fatalf("%v", md)
+		n := lone(t, proc.Config{Hooks: []proc.Hooks{first.hooks(), {}, second.hooks()}})
+		sink, got := collector(t, n)
+		ctx := proc.WithMetadata(t.Context(), proc.Metadata{"span": "root"})
+		if err := sink.Send(ctx, n, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
 		}
-		if got := second.Events()[0]; got != "send s1 parent=f1 label=" {
-			t.Fatal(got)
+		if m := recv(t, got); m.Metadata["span"] != "s2" {
+			t.Fatalf("the process has %v", m.Metadata)
 		}
-		done(errors.New("x"))
-		md, done = h.OnReceive(proc.ReceiveInfo{}, nil)
-		done(nil)
-		if md["span"] != "s2" || first.Events()[len(first.Events())-1] != "handled f2" {
-			t.Fatalf("%v %v", md, first.Events())
+		// The collector waits in its next Receive, which ends the handling.
+		// Events are sorted: a send's end and its receipt race.
+		synctest.Wait()
+		for tr, want := range map[*tracer][]string{
+			first:  {"end f1", "handled f2", "recv f2 parent=s1 msg label=collector", "send f1 parent=root label="},
+			second: {"end s1", "handled s2", "recv s2 parent=f2 msg label=collector", "send s1 parent=f1 label="},
+		} {
+			if got := slices.Sorted(slices.Values(tr.Events())); !slices.Equal(got, want) {
+				t.Errorf("%s heard %q, want %q", tr.name, got, want)
+			}
 		}
-		// Hooks that start nothing leave no Done.
-		if _, d := proc.JoinHooks(proc.NopHooks{}, counts).OnSend(proc.SendInfo{}, nil); d != nil {
-			t.Fatal("no Done expected")
+	})
+}
+
+// Each Hooks listed hears every event, with a Hooks of no funcs between
+// them.
+func TestEveryHooksListedHearsEachEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		one, two := &countingHooks{}, &countingHooks{}
+		m := &fakeMembership{events: make(chan proc.MemberEvent)}
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
+			if name == "a" {
+				cfg.Hooks = []proc.Hooks{one.hooks(), {}, two.hooks()}
+				cfg.Membership = m
+			}
+		})}, "a", "b")
+		a := c.Node("a")
+		e, _ := a.Spawn(echo)
+		if _, err := e.Call[*testpb.Pong](t.Context(), c.Node("b"), &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
 		}
-		if _, d := proc.JoinHooks(proc.NopHooks{}, first).OnReceive(proc.ReceiveInfo{}, nil); d == nil {
-			t.Fatal("single Done expected")
-		}
-		h.OnSpawn(proc.Info{})
-		h.OnExit(proc.Info{}, "")
-		h.OnDeadLetter(proc.PID{}, proc.PID{}, nil, "")
-		h.OnLinkUp(proc.NodeID{})
-		h.OnLinkDown(proc.NodeID{}, nil)
-		h.OnMemberUp(proc.Member{})
-		h.OnMemberDown(proc.Member{})
-		if counts.spawns.Load() != 1 || counts.exits.Load() != 1 || counts.deadLetters.Load() != 1 || counts.linkUps.Load() != 1 || counts.linkDowns.Load() != 1 ||
-			counts.memberUps.Load() != 1 || counts.memberDowns.Load() != 1 {
-			t.Fatal("join did not fan out")
+		_ = e.Send(t.Context(), a, &testpb.Ping{N: -100}) // echo exits
+		synctest.Wait()
+		_ = e.Send(t.Context(), a, &testpb.Ping{}) // a dead letter
+		cee := proc.Member{Name: "c", Incarnation: 1}
+		m.events <- proc.MemberEvent{Member: cee, Up: true}
+		m.events <- proc.MemberEvent{Member: cee}
+		flush(m)
+		c.Kill("b")
+		synctest.Wait()
+
+		if got1, got2 := one.counts(), two.counts(); got1 != got2 || slices.Contains(got1[:], 0) {
+			t.Fatalf("heard %v and %v", got1, got2)
 		}
 	})
 }
@@ -229,10 +245,12 @@ func TestJoinHooks(t *testing.T) {
 // exitOrderHooks notes whether a caller heard ErrNoProc before the dead letter
 // for its call was counted: OnDeadLetter waits a moment for the caller.
 type exitOrderHooks struct {
-	proc.NopHooks
 	answered, counted chan struct{}
 	early             bool // read after counted
 }
+
+// hooks are its methods, as Hooks.
+func (h *exitOrderHooks) hooks() proc.Hooks { return proc.Hooks{OnDeadLetter: h.OnDeadLetter} }
 
 func (h *exitOrderHooks) OnDeadLetter(_, _ proc.PID, _ proto.Message, reason string) {
 	if reason != proc.ReasonNoProc {
@@ -251,7 +269,7 @@ func (h *exitOrderHooks) OnDeadLetter(_, _ proc.PID, _ proto.Message, reason str
 func TestExitCountsQueuedCallBeforeAnswering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &exitOrderHooks{answered: make(chan struct{}), counted: make(chan struct{})}
-		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Hooks: h})
+		n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Hooks: []proc.Hooks{h.hooks()}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,29 +303,8 @@ func TestExitCountsQueuedCallBeforeAnswering(t *testing.T) {
 	})
 }
 
-func TestNopHooks(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var h proc.Hooks = proc.NopHooks{}
-		h.OnSpawn(proc.Info{})
-		h.OnExit(proc.Info{}, "")
-		if md, d := h.OnSend(proc.SendInfo{}, proc.Metadata{"k": "v"}); md["k"] != "v" || d != nil {
-			t.Fatal("OnSend must pass metadata through")
-		}
-		if md, d := h.OnReceive(proc.ReceiveInfo{}, proc.Metadata{"k": "v"}); md["k"] != "v" || d != nil {
-			t.Fatal("OnReceive must pass metadata through")
-		}
-		h.OnDeadLetter(proc.PID{}, proc.PID{}, nil, "")
-		h.OnLinkUp(proc.NodeID{})
-		h.OnLinkDown(proc.NodeID{}, nil)
-		h.OnMemberUp(proc.Member{})
-		h.OnMemberDown(proc.Member{})
-	})
-}
-
 // panicOnSpawn is hooks whose OnSpawn panics.
-type panicOnSpawn struct{ proc.NopHooks }
-
-func (panicOnSpawn) OnSpawn(proc.Info) { panic("OnSpawn") }
+var panicOnSpawn = proc.Hooks{OnSpawn: func(proc.Info) { panic("OnSpawn") }}
 
 // A process whose OnSpawn hook panics runs all the same: the panic reaches
 // Spawn's caller, and the process, registered and counted, stops with its
@@ -315,7 +312,7 @@ func (panicOnSpawn) OnSpawn(proc.Info) { panic("OnSpawn") }
 // Guards I29.
 func TestAProcessRunsWhenItsSpawnHookPanics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(panicOnSpawn{})}, "a")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(panicOnSpawn)}, "a")
 		a := c.Node("a")
 		func() {
 			defer func() {
@@ -343,7 +340,7 @@ func TestAProcessRunsWhenItsSpawnHookPanics(t *testing.T) {
 func TestHooksHearWhatHappened(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", r.hooks())}, "a", "b")
 		a := c.Node("a")
 		events := r.listen()
 
@@ -379,7 +376,7 @@ func TestHooksHearWhatHappened(t *testing.T) {
 func TestLinkDownWithoutError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", r)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", r.hooks())}, "a", "b")
 		a := c.Node("a")
 		events := r.listen()
 		e, _ := c.Node("b").Spawn(echo)
@@ -394,10 +391,12 @@ func TestLinkDownWithoutError(t *testing.T) {
 // orderHooks records spawns and exits in the order the node reports them,
 // taking its time over each exit.
 type orderHooks struct {
-	proc.NopHooks
 	mu  sync.Mutex
 	log []string
 }
+
+// hooks are its methods, as Hooks.
+func (h *orderHooks) hooks() proc.Hooks { return proc.Hooks{OnSpawn: h.OnSpawn, OnExit: h.OnExit} }
 
 func (h *orderHooks) OnSpawn(info proc.Info) {
 	h.mu.Lock()
@@ -418,7 +417,7 @@ func TestExitReportedBeforeItsConsequences(t *testing.T) {
 		// exit must be reported (OnExit) before the replacement's spawn,
 		// however long reporting it takes.
 		h := &orderHooks{}
-		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a").Node("a")
 		victim, _ := a.Spawn(echo, proc.WithLabel("victim"))
 		done := make(chan struct{})
 		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
@@ -440,41 +439,37 @@ func TestExitReportedBeforeItsConsequences(t *testing.T) {
 	})
 }
 
-// doneNamer is a Hooks whose Done adds its name to ran.
-type doneNamer struct {
-	proc.NopHooks
-	name string
-	ran  *[]string
-}
-
-func (h doneNamer) OnSend(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
-	return md, func(error) { *h.ran = append(*h.ran, h.name) }
-}
-
-// Every joined hook's Done runs, the last hook's first.
-func TestJoinedDonesAllRunInReverse(t *testing.T) {
+// Every Done that Config.Hooks return runs, once the send has gone, the
+// last listed first, so the first's span encloses the others'.
+func TestDonesRunInReverse(t *testing.T) {
 	for _, names := range [][]string{{"a"}, {"a", "b"}, {"a", "b", "c"}} {
-		var ran []string
-		hs := []proc.Hooks{proc.NopHooks{}} // joined even for one Done
-		for _, name := range names {
-			hs = append(hs, doneNamer{name: name, ran: &ran})
-		}
-		_, done := proc.JoinHooks(hs...).OnSend(proc.SendInfo{}, nil)
-		done(nil)
-		want := slices.Clone(names)
-		slices.Reverse(want)
-		if !slices.Equal(ran, want) {
-			t.Errorf("%v: ran %v", names, ran)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			var ran []string
+			hs := []proc.Hooks{{}}
+			for _, name := range names {
+				hs = append(hs, proc.Hooks{OnSend: func(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+					return md, func(error) { ran = append(ran, name) }
+				}})
+			}
+			n := lone(t, proc.Config{Hooks: hs})
+			_ = proc.AddrOf[*testpb.Ping](proc.PID{Node: "a", Incarnation: n.ID().Incarnation, ID: 99}).Send(t.Context(), n, &testpb.Ping{})
+			want := slices.Clone(names)
+			slices.Reverse(want)
+			if !slices.Equal(ran, want) {
+				t.Errorf("%v: ran %v", names, ran)
+			}
+		})
 	}
 }
 
 // sendHooks records whether each send was remote.
 type sendHooks struct {
-	proc.NopHooks
 	mu     sync.Mutex
 	remote []bool
 }
+
+// hooks are its methods, as Hooks.
+func (h *sendHooks) hooks() proc.Hooks { return proc.Hooks{OnSend: h.OnSend} }
 
 func (h *sendHooks) OnSend(s proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
 	h.mu.Lock()
@@ -486,7 +481,7 @@ func (h *sendHooks) OnSend(s proc.SendInfo, md proc.Metadata) (proc.Metadata, pr
 func TestSendInfoSaysWhetherTheTargetIsRemote(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &sendHooks{}
-		n := lone(t, proc.Config{Hooks: h})
+		n := lone(t, proc.Config{Hooks: []proc.Hooks{h.hooks()}})
 		_ = proc.AddrOf[*testpb.Ping](proc.PID{Node: "a", Incarnation: n.ID().Incarnation, ID: 99}).Send(t.Context(), n, &testpb.Ping{})
 		_ = proc.AddrOf[*testpb.Ping](proc.PID{Node: "b", Incarnation: 1, ID: 1}).Send(t.Context(), n, &testpb.Ping{})
 		h.mu.Lock()
@@ -500,7 +495,7 @@ func TestSendInfoSaysWhetherTheTargetIsRemote(t *testing.T) {
 func TestReceiveInfoSaysHowLongAMessageWaited(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newTapHooks()
-		n := lone(t, proc.Config{Hooks: h})
+		n := lone(t, proc.Config{Hooks: []proc.Hooks{h.hooks()}})
 		gate := make(chan struct{})
 		late, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			<-gate
@@ -527,7 +522,7 @@ func TestReceiveInfoSaysHowLongAMessageWaited(t *testing.T) {
 func TestOnReceiveSeesTheCallAndTheWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newTapHooks()
-		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a").Node("a")
 		target := spawnEcho(t, a)
 		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			p.Monitor(target)
@@ -577,7 +572,7 @@ func TestOnReceiveSeesTheCallAndTheWait(t *testing.T) {
 func TestOnReceiveDoneRunsOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newTapHooks()
-		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a").Node("a")
+		a := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a").Node("a")
 		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			if _, err := p.Receive(); err != nil {
 				return err
@@ -604,12 +599,19 @@ func TestOnReceiveDoneRunsOnce(t *testing.T) {
 // snapshotHooks checks, as each hook of a node runs, that the node's
 // snapshots show the change the hook reports.
 type snapshotHooks struct {
-	proc.NopHooks
 	node atomic.Pointer[proc.Node]
 
 	mu    sync.Mutex
 	heard []string
 	wrong []string
+}
+
+// hooks are its methods, as Hooks.
+func (h *snapshotHooks) hooks() proc.Hooks {
+	return proc.Hooks{
+		OnSpawn: h.OnSpawn, OnExit: h.OnExit, OnLinkUp: h.OnLinkUp,
+		OnLinkDown: h.OnLinkDown, OnMemberUp: h.OnMemberUp, OnMemberDown: h.OnMemberDown,
+	}
 }
 
 func (h *snapshotHooks) check(event string, shown func(*proc.Node) bool) {
@@ -682,7 +684,7 @@ func TestHooksRunOnceSnapshotsShowTheChange(t *testing.T) {
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
 			if name == "a" {
-				cfg.Hooks = proc.JoinHooks(cfg.Hooks, h)
+				cfg.Hooks = append(cfg.Hooks, h.hooks())
 				cfg.Membership = m
 			}
 		})}, "a", "b")

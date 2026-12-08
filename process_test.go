@@ -50,7 +50,7 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 		var buf bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 		r := &recorder{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log), hooksOn("a", r)}, "a")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log), hooksOn("a", r.hooks())}, "a")
 		a := c.Node("a")
 		ready := make(chan *proc.Process[*testpb.Ping], 1)
 		addr, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {

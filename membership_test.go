@@ -254,7 +254,7 @@ func TestStartBoundsTheWatch(t *testing.T) {
 			return out, nil
 		})
 		h := &countingHooks{}
-		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: slow, Hooks: h})
+		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: slow, Hooks: []proc.Hooks{h.hooks()}})
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
 		if err := n.Start(ctx); !errors.Is(err, context.DeadlineExceeded) || watching.Err() == nil {
@@ -296,11 +296,13 @@ func (l lateMembership) Watch(ctx context.Context) (<-chan proc.MemberEvent, err
 
 // stopOrderHooks notes a member hook that ran after Stop returned.
 type stopOrderHooks struct {
-	proc.NopHooks
 	stopped   atomic.Bool
 	downs     atomic.Int64
 	afterStop atomic.Bool
 }
+
+// hooks are its methods, as Hooks.
+func (h *stopOrderHooks) hooks() proc.Hooks { return proc.Hooks{OnMemberDown: h.OnMemberDown} }
 
 func (h *stopOrderHooks) OnMemberDown(proc.Member) {
 	h.downs.Add(1)
@@ -316,7 +318,7 @@ func TestStopWaitsForTheMembershipWatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &stopOrderHooks{}
 		start := func(after time.Duration) *proc.Node {
-			n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: lateMembership{after}, Hooks: h})
+			n, err := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}, Membership: lateMembership{after}, Hooks: []proc.Hooks{h.hooks()}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -364,10 +366,12 @@ func TestStartFailsWithTheWatchsError(t *testing.T) {
 
 // linkDowns records the peers whose sessions ended.
 type linkDowns struct {
-	proc.NopHooks
 	mu    sync.Mutex
 	peers []string
 }
+
+// hooks are its methods, as Hooks.
+func (h *linkDowns) hooks() proc.Hooks { return proc.Hooks{OnLinkDown: h.OnLinkDown} }
 
 func (h *linkDowns) OnLinkDown(peer proc.NodeID, _ error) {
 	h.mu.Lock()
@@ -383,7 +387,7 @@ func TestMembershipEndsASessionOfOneLink(t *testing.T) {
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
 			if name == "a" {
-				cfg.Membership, cfg.Hooks = m, h
+				cfg.Membership, cfg.Hooks = m, []proc.Hooks{h.hooks()}
 			}
 		})}, "a", "b", "c")
 		a, b, cn := c.Node("a"), c.Node("b"), c.Node("c")

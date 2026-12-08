@@ -189,9 +189,11 @@ func TestOutboundWriteFailure(t *testing.T) {
 
 // downErrs is a Hooks that passes on the error of each session's end.
 type downErrs struct {
-	NopHooks
 	errs chan error
 }
+
+// hooks are its methods, as Hooks.
+func (d downErrs) hooks() Hooks { return Hooks{OnLinkDown: d.OnLinkDown} }
 
 func (d downErrs) OnLinkDown(_ NodeID, err error) { d.errs <- err }
 
@@ -200,7 +202,7 @@ func (d downErrs) OnLinkDown(_ NodeID, err error) { d.errs <- err }
 func TestAStreamThatEndedUnderAWriteEndsAsRecvSays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := downErrs{errs: make(chan error, 2)}
-		n := newTestNode(t, "a", h)
+		n := newTestNode(t, "a", h.hooks())
 		recv := make(chan error)
 		defer close(recv) // a reader left waiting would end the bubble in a panic
 		l := testOutLink(t, n, NodeID{Name: "b"})
@@ -298,7 +300,7 @@ func TestOutboundLostWhileInboundAlive(t *testing.T) {
 func TestLostEnvelopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &hookLog{}
-		n := newTestNode(t, "a", h)
+		n := newTestNode(t, "a", h.hooks())
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pendingMu.Lock()
 		n.pending[7] = pc

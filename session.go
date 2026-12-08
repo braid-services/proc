@@ -390,8 +390,8 @@ func (n *Node) linkUp(peer NodeID) {
 		n.mu.Unlock()
 		n.settled.Broadcast()
 	}()
-	if n.hooks != nil {
-		n.hooks.OnLinkUp(peer)
+	for _, f := range n.hooks.linkUp {
+		f(peer)
 	}
 }
 
@@ -403,7 +403,7 @@ func (n *Node) linkDown(peer NodeID, err error) {
 		n.settled.Wait()
 	}
 	n.mu.Unlock()
-	if n.hooks != nil {
-		n.hooks.OnLinkDown(peer, err)
+	for _, f := range n.hooks.linkDown {
+		f(peer, err)
 	}
 }

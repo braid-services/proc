@@ -86,7 +86,7 @@ func TestLinkUpOnceWhenThePeerLinksFirst(t *testing.T) {
 		h := &countingHooks{}
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
 			if name == "a" {
-				cfg.Hooks = h
+				cfg.Hooks = []proc.Hooks{h.hooks()}
 			}
 		})}, "a", "b")
 		a := c.Node("a")
@@ -377,6 +377,15 @@ type reentrantHooks struct {
 	stuck []string
 }
 
+// hooks are its methods, as Hooks.
+func (h *reentrantHooks) hooks() proc.Hooks {
+	return proc.Hooks{
+		OnSpawn: h.OnSpawn, OnExit: h.OnExit, OnSend: h.OnSend, OnReceive: h.OnReceive,
+		OnDeadLetter: h.OnDeadLetter, OnLinkUp: h.OnLinkUp, OnLinkDown: h.OnLinkDown,
+		OnMemberUp: h.OnMemberUp, OnMemberDown: h.OnMemberDown,
+	}
+}
+
 func (h *reentrantHooks) enter(hook string, named ...proc.PID) {
 	n := h.n.Load()
 	if n == nil {
@@ -434,7 +443,7 @@ func TestHooksRunWithNothingLocked(t *testing.T) {
 	members := &fakeMembership{events: make(chan proc.MemberEvent)}
 	c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
 		if name == "a" {
-			cfg.Hooks, cfg.Membership = h, members
+			cfg.Hooks, cfg.Membership = []proc.Hooks{h.hooks()}, members
 		}
 	})}, "a", "b")
 	a, b := c.Node("a"), c.Node("b")

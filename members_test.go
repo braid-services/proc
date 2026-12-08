@@ -27,7 +27,7 @@ func TestStaticMembership(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithConfig(func(name string, cfg *proc.Config) {
 			cfg.Membership = static
 			if name == "a" {
-				cfg.Hooks = h
+				cfg.Hooks = []proc.Hooks{h.hooks()}
 			}
 		})}, "a", "b")
 		a := c.Node("a")
@@ -168,7 +168,7 @@ func TestMembersFollowEachEvent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &memberHooks{}
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h), proctest.WithConfig(func(_ string, cfg *proc.Config) {
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks()), proctest.WithConfig(func(_ string, cfg *proc.Config) {
 			cfg.Membership = m
 			cfg.Incarnation = 10
 		})}, "a")
@@ -256,9 +256,15 @@ func TestAMemberLeftOutIsLogged(t *testing.T) {
 
 // memberHooks records the members the node announces listed and unlisted.
 type memberHooks struct {
-	proc.NopHooks
 	mu  sync.Mutex
 	log []string
+}
+
+// hooks are its methods, as Hooks.
+func (h *memberHooks) hooks() proc.Hooks {
+	return proc.Hooks{
+		OnMemberUp: h.OnMemberUp, OnMemberDown: h.OnMemberDown,
+	}
 }
 
 func (h *memberHooks) OnMemberUp(m proc.Member)   { h.note("up", m) }
@@ -284,7 +290,7 @@ func TestMemberHooks(t *testing.T) {
 		h := &memberHooks{}
 		m := &fakeMembership{events: make(chan proc.MemberEvent)}
 		c := proctest.NewWith(t, []proctest.Option{
-			proctest.WithHooks(h),
+			proctest.WithHooks(h.hooks()),
 			proctest.WithConfig(func(_ string, cfg *proc.Config) { cfg.Membership = m }),
 		}, "a")
 		a := c.Node("a")

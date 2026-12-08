@@ -190,12 +190,12 @@ func (p *proc) took(it item) item {
 			p.lastMsg.Store(new(name))
 		}
 	}
-	if p.n.hooks != nil {
+	if len(p.n.hooks.receive) != 0 {
 		r := ReceiveInfo{PID: p.pid, Label: p.label, From: it.from, Body: it.body, Down: it.down, Exited: it.exited, Call: it.ref != 0}
 		if it.at != 0 {
 			r.Waited = time.Since(time.Unix(0, it.at))
 		}
-		it.md, p.handling = p.n.hooks.OnReceive(r, it.md)
+		it.md, p.handling = thread(p.n.hooks.receive, r, it.md)
 	}
 	if len(it.md) > 0 {
 		p.current.Store(new(it.md)) // not &it.md: that would move every item to the heap

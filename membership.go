@@ -179,12 +179,12 @@ func sameMember(a, b Member) bool {
 
 // memberChanged announces a change to Members: m listed (up) or unlisted.
 func (n *Node) memberChanged(m Member, up bool) {
-	switch {
-	case n.hooks == nil:
-	case up:
-		n.hooks.OnMemberUp(m)
-	default:
-		n.hooks.OnMemberDown(m)
+	fs := n.hooks.memberDown
+	if up {
+		fs = n.hooks.memberUp
+	}
+	for _, f := range fs {
+		f(m)
 	}
 }
 

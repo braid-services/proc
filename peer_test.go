@@ -798,7 +798,7 @@ func TestPartitionAndHeal(t *testing.T) {
 func TestKillAndRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		w, ch := watcher(t, a)
 

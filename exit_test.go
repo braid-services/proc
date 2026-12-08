@@ -66,7 +66,7 @@ func TestExitReasonOutlastsWhatTheProcessReturns(t *testing.T) {
 func TestShutdownIsForAStoppingNode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newTapHooks()
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a")
 		a := c.Node("a")
 		canceled, err := a.Spawn(func(*proc.Process[*testpb.Ping]) error { return context.Canceled })
 		if err != nil {

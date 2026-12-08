@@ -3,8 +3,9 @@
 // including a partition or a node dying, needs no sockets and no discovery
 // service.
 //
-// Every node's Hooks include one of the Cluster's own, which Kill waits on,
-// so its nodes never run the paths of a node without hooks.
+// Every node's Hooks end with one of the Cluster's own, which sets every
+// field, so its nodes never run the paths of a node without hooks; Kill
+// waits on its OnLinkDown.
 //
 // Its nodes dial a peer again at once after a dial to it failed
 // (Config.DialBackoff is negative), so the send right after Heal or Restart
@@ -27,6 +28,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc"
 )
@@ -34,8 +36,11 @@ import (
 // Option configures a Cluster.
 type Option func(*Cluster)
 
-// WithHooks installs h on every node.
-func WithHooks(h proc.Hooks) Option { return func(c *Cluster) { c.hooks = h } }
+// WithHooks adds hs to every node's hooks, in order, after those of an
+// earlier WithHooks.
+func WithHooks(hs ...proc.Hooks) Option {
+	return func(c *Cluster) { c.hooks = append(c.hooks, hs...) }
+}
 
 // WithLogger sets the logger every node uses. Default: discards.
 func WithLogger(l *slog.Logger) Option { return func(c *Cluster) { c.logger = l } }
@@ -43,7 +48,7 @@ func WithLogger(l *slog.Logger) Option { return func(c *Cluster) { c.logger = l 
 // WithConfig adjusts each node's Config before the node is created, each
 // time it starts (including after Restart): a Membership, hooks for one node
 // only. It runs after WithHooks and WithLogger have set theirs, so what it
-// sets wins, whatever the order of the options. The Cluster then joins a
+// sets wins, whatever the order of the options. The Cluster then adds a
 // hook of its own, which Kill waits on, after the node's Hooks.
 // Config.DialOptions, as the Cluster sets it, reaches the other nodes
 // through the simulated network, Partition included: to add options, call
@@ -64,7 +69,7 @@ func WithServices(fn func(n *proc.Node, s *grpc.Server)) Option {
 // from the test's, as t.Fatal requires.
 type Cluster struct {
 	t         testing.TB
-	hooks     proc.Hooks
+	hooks     []proc.Hooks
 	logger    *slog.Logger
 	services  []func(*proc.Node, *grpc.Server)
 	configure []func(string, *proc.Config)
@@ -95,12 +100,26 @@ func (m *member) running() bool { return m != nil && !m.dead }
 // stopTimeout bounds each node's Stop when the cluster stops it.
 const stopTimeout = 2 * time.Second
 
-// linkDowns is the hook a Cluster joins to each node's own: it tells Kill
-// that the node's session with a peer ended.
+// linkDowns is the hook a Cluster adds after each node's own: it tells
+// Kill that the node's session with a peer ended.
 type linkDowns struct {
-	proc.NopHooks
 	c *Cluster
 	m *member
+}
+
+// hooks are h's OnLinkDown, and a no-op in every other field.
+func (h linkDowns) hooks() proc.Hooks {
+	return proc.Hooks{
+		OnSpawn:      func(proc.Info) {},
+		OnExit:       func(proc.Info, string) {},
+		OnSend:       func(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) { return md, nil },
+		OnReceive:    func(_ proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) { return md, nil },
+		OnDeadLetter: func(proc.PID, proc.PID, proto.Message, string) {},
+		OnLinkUp:     func(proc.NodeID) {},
+		OnLinkDown:   h.OnLinkDown,
+		OnMemberUp:   func(proc.Member) {},
+		OnMemberDown: func(proc.Member) {},
+	}
 }
 
 func (h linkDowns) OnLinkDown(peer proc.NodeID, _ error) {
@@ -367,14 +386,14 @@ func (c *Cluster) start(name string) *proc.Node {
 		Resolver:    c.Resolver(),
 		DialOptions: func(string) []grpc.DialOption { return c.dialOptions(name, m) },
 		Logger:      c.logger,
-		Hooks:       c.hooks,
+		Hooks:       slices.Clone(c.hooks), // each node's own, for WithConfig to change
 		DialTimeout: 2 * time.Second,
 		DialBackoff: -1,
 	}
 	for _, fn := range c.configure {
 		fn(name, &cfg)
 	}
-	cfg.Hooks = proc.JoinHooks(cfg.Hooks, linkDowns{c: c, m: m})
+	cfg.Hooks = append(cfg.Hooks, linkDowns{c: c, m: m}.hooks())
 	node, err := proc.NewNode(cfg)
 	if err != nil {
 		srv.Stop()

@@ -279,7 +279,7 @@ that fails without it. The rules most easily broken:
   bumps `protoVersion` in `link.go` and records the new wire's hash in
   `wireHashes` (I27), and the release notes say whether nodes of the last
   release and this one can share a cluster.
-- No user code, hook or `Hooks` method runs under `n.mu` or a process's `mu`
+- No user code or hook runs under `n.mu` or a process's `mu`
   (I23); every `settling++` of a peer has its `settle(peer)` (I05).
 - A peer is declared down from its inbound link, never from an outbound
   failure (I07); `epochs` is taken, not incremented, on a larger count, and

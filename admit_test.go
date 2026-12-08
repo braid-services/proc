@@ -50,7 +50,7 @@ func TestAPolicyJudgesByName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &recorder{}
 		ledgerOnly := func(op proc.Op, name string) bool { return name == "ledger" && op != proc.OpExit }
-		c := admitted(t, ledgerOnly, hooksOn("b", r))
+		c := admitted(t, ledgerOnly, hooksOn("b", r.hooks()))
 		a, b := c.Node("a"), c.Node("b")
 		ledger := spawnEcho(t, b, proc.WithName("ledger"))
 		spawnEcho(t, b, proc.WithName("secret"))

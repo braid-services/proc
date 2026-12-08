@@ -4,6 +4,36 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.2.0 (2026-12-08)
+
+The wire is unchanged: nodes of v0.1.2 and v0.2.0 share a cluster. `Hooks`
+is a struct of funcs, so a hook added later breaks no one.
+
+```sh
+go get braid.services/proc@v0.2.0
+```
+
+### Breaking
+
+- `Hooks` is a struct with a func field per hook, each nil unless set,
+  in place of an interface. `NopHooks` and `JoinHooks` are gone.
+  `Config.Hooks` is a `[]Hooks`, run in the order listed: metadata passes
+  through each `OnSend` and `OnReceive` in turn, and their `Done`s run in
+  reverse, as `JoinHooks` did. A node calls only the funcs set. To move,
+  set the fields your type implements, and list several taps in place of
+  `JoinHooks`:
+
+  ```go
+  // before
+  Hooks: proc.JoinHooks(tracer, counter)
+  // after
+  Hooks: []proc.Hooks{{OnSend: tracer.OnSend, OnReceive: tracer.OnReceive}, counter.Hooks()}
+  ```
+
+  A field added to `Hooks` in a later minor release breaks no tap that
+  names its fields.
+- `proctest.WithHooks` takes any number of `Hooks`, installed in order.
+
 ## v0.1.2 (2026-12-08)
 
 The wire is unchanged: nodes of v0.1.1 and v0.1.2 share a cluster. What

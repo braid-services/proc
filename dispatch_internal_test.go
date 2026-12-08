@@ -113,7 +113,7 @@ func TestACallToAProcessOnItsWayOut(t *testing.T) {
 // whether or not its target exists.
 func TestAnUndecodableMessageToNoProcessIsATypeDeadLetter(t *testing.T) {
 	h := &hookLog{}
-	n := newTestNode(t, "a", h)
+	n := newTestNode(t, "a", h.hooks())
 	n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 99,
 		BodyType: "no.such.Type", Body: []byte{1}})
 	dead := h.log()

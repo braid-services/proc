@@ -187,14 +187,6 @@ func TestTheReaderStopsOnceItsLinkIsClosed(t *testing.T) {
 	})
 }
 
-// mdHooks returns, from OnSend, a map of its own, which it changes later.
-type mdHooks struct {
-	NopHooks
-	md Metadata
-}
-
-func (h *mdHooks) OnSend(SendInfo, Metadata) (Metadata, Done) { return h.md, nil }
-
 // An envelope to a peer holds metadata of its own: a map the application
 // changes once Send or Call has returned, the ctx's or the one OnSend
 // returned, leaves a frame already written as it was.
@@ -207,7 +199,9 @@ func TestAWrittenFrameKeepsItsMetadata(t *testing.T) {
 				var hooks []Hooks
 				ctx := WithMetadata(t.Context(), md)
 				if via == "hook" {
-					hooks, ctx = []Hooks{&mdHooks{md: md}}, t.Context()
+					// OnSend returns a map of its own, which the test changes later.
+					onSend := func(SendInfo, Metadata) (Metadata, Done) { return md, nil }
+					hooks, ctx = []Hooks{{OnSend: onSend}}, t.Context()
 				}
 				l := queuedLink(t, newTestNode(t, "a", hooks...), NodeID{Name: "b", Incarnation: 1})
 				frames := make(chan *procv1.Frame, 1)

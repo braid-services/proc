@@ -244,7 +244,7 @@ func TestAddrForms(t *testing.T) {
 func TestTypeMismatchIsDeadLetter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &countingHooks{}
-		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		e, _ := b.Spawn(echo, proc.WithName("echo"))
 

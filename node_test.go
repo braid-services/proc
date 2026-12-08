@@ -104,9 +104,11 @@ func TestAStopAfterAStoppedNodeReturnsNil(t *testing.T) {
 
 // deadHooks holds the first dead letter at its gate.
 type deadHooks struct {
-	proc.NopHooks
 	dead *gate
 }
+
+// hooks are its methods, as Hooks.
+func (h *deadHooks) hooks() proc.Hooks { return proc.Hooks{OnDeadLetter: h.OnDeadLetter} }
 
 func (h *deadHooks) OnDeadLetter(proc.PID, proc.PID, proto.Message, string) { h.dead.pass() }
 
@@ -120,7 +122,7 @@ func (h *deadHooks) OnDeadLetter(proc.PID, proc.PID, proto.Message, string) { h.
 // Guards I11.
 func TestStopLeavesWithItsContextWhileAHookHoldsALink(t *testing.T) {
 	h := &deadHooks{}
-	c := proctest.NewWith(t, []proctest.Option{hooksOn("b", h)}, "a", "b")
+	c := proctest.NewWith(t, []proctest.Option{hooksOn("b", h.hooks())}, "a", "b")
 	h.dead = newGate(t) // opened before the cluster stops
 	b := c.Node("b")
 	if err := proc.Named[*testpb.Ping]("b", "nobody").Send(t.Context(), c.Node("a"), &testpb.Ping{}); err != nil {
@@ -567,7 +569,7 @@ func TestStartedAtIsWhenStartRan(t *testing.T) {
 func TestStopWaitsForAnInboundLinkUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{up: newGate(t)}
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h.hooks())}, "a", "b")
 		a := c.Node("a")
 		sink, _ := collector(t, a)
 		if err := sink.Send(t.Context(), c.Node("b"), &testpb.Ping{}); err != nil {
@@ -614,7 +616,7 @@ func TestStopEndsADialWaitingForTheLastSessionsEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{down: newGate(t)}
 		defer h.down.open()
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h.hooks())}, "a", "b")
 		a := c.Node("a")
 		sink, got := collector(t, c.Node("b"))
 		if err := sink.Send(t.Context(), a, &testpb.Ping{}); err != nil {
@@ -650,7 +652,7 @@ func TestStopEndsADialWaitingForTheLastSessionsEnd(t *testing.T) {
 func TestStopEndsADialWaitingOnATeardown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &linkHooks{down: newGate(t)}
-		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h.hooks())}, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		if err := proc.Named[*testpb.Ping]("a", "x").Send(t.Context(), b, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
