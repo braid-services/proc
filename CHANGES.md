@@ -48,9 +48,8 @@ go get braid.services/proc@v0.3.0
   sender and the metadata, where it allocated only for a message with
   metadata or a deadline.
 - An exiting process answers `Node.Wait` after its other watchers have
-  its `Down`: a call to one of them made once `Wait` returns comes after
-  it. A program that waits for a supervised process to fail, then calls
-  its supervisor, is answered once the supervisor has restarted it.
+  its `Down`: a call to one of them made once `Wait` returns the reason
+  comes after it.
 
 ## v0.2.1 (2026-12-08)
 

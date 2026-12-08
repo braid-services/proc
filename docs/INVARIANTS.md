@@ -909,9 +909,11 @@ a call's deadline is set, and what they return is what it returns.
 ## I43 Wait is answered after the process's other watchers
 
 An exiting process sends its `Down` to every watcher that is not the node
-itself before it answers the node's waiters: once `Wait` returns, a process
-of this node watching it has the `Down` in its mailbox, and a peer's is on
-its link, so a call to a watcher made then comes after its `Down`.
+itself before it answers the node's waiters: once `Wait` returns the
+process's reason, a process of this node watching it has the `Down` in its
+mailbox, and a peer's is on its link, so a call to a watcher made then
+comes after its `Down`. A `Wait` that finds the process gone returns
+`ErrNoProc` at once, and promises no such order.
 
 - **Enforced by:** `terminate` puts the node's own watchers, a `Wait`'s,
   last

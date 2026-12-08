@@ -424,10 +424,11 @@ func (n *Node) deliverDown(from, to PID, ref uint64, reason string) {
 // one that no process of this node holds, or that has exited, is ErrNoProc,
 // so after Exit it says the process is gone already. Once Wait returns a
 // reason or ErrNoProc, the process is out of the registry: Node.Process
-// does not find it, and its name is free; and the process's other watchers
-// have its Down, so a call to one made once Wait returns comes after it: a
-// supervisor's, say, answers once it has restarted the process. A PID or a
-// Name with no node is taken as this node's. A process of a peer is
+// does not find it, and its name is free. Once it returns the reason, the
+// process's other watchers have its Down too, so a call to one made then
+// comes after it; ErrNoProc says no such thing of a process that had just
+// exited. A PID or a Name with no node is taken as this node's. A process
+// of a peer is
 // an error: Wait is a watch placed without a process, which only a process
 // of this node can carry.
 func (n *Node) Wait(ctx context.Context, to Target) (string, error) {

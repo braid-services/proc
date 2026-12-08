@@ -947,10 +947,10 @@ waiter rather than a mailbox. It is local only: a `Down` to the node's PID
 over a link would have no process to carry it, so a target on a peer is an
 error, and one that no process holds, or that has exited, is `ErrNoProc`.
 An exiting process answers its waiters after its other watchers (I43), so
-once `Wait` returns, a call to one of them comes after the `Down`: a
-program that waits for a supervised process to fail, then calls its
-supervisor, is answered once the supervisor has restarted it, with no
-timer to guess.
+once `Wait` returns the reason, a call to one of them comes after the
+`Down`. A `Wait` that finds the process already gone returns `ErrNoProc`
+at once, whose watchers may still be hearing of it: actor's `Children`
+does not rely on this order, and waits for a gone child's `Down` itself.
 
 ## Delivery and errors
 
