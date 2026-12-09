@@ -63,6 +63,8 @@ test named was written then, and fails with the edit.
 - [I40](#i40-stopped-closes-once-the-first-stop-has-returned-and-not-before): Stopped closes once the first Stop has returned, and not before
 - [I41](#i41-the-map-inspect-returns-is-the-callers): The map Inspect returns is the caller's
 - [I42](#i42-a-context-names-its-process-and-its-message-its-sender): A context names its process, and its message its sender
+- [I43](#i43-wait-is-answered-after-the-processs-other-watchers): Wait is answered after the process's other watchers
+- [I44](#i44-a-node-numbers-its-processes-in-spawn-order): A node numbers its processes in spawn order
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -921,6 +923,20 @@ comes after its `Down`. A `Wait` that finds the process gone returns
 - **Broken on purpose:** `terminate` answering every watcher in the map's
   order: TestWaitIsAnsweredAfterTheOtherWatchers, in 18 runs of 20, as
   the map's order puts the waiter last about one time in 33.
+
+## I44 A node numbers its processes in spawn order
+
+Of two processes a node spawns, the one whose spawn began once the other's
+had returned has the larger `PID.ID`, whether the node, a process or
+`SpawnMonitor` spawned it; and each is above the node's own, 0. A node's
+next incarnation numbers from the start again: what orders two of a node's
+processes is the incarnation, then the ID.
+
+- **Enforced by:** `newProc` takes each ID from the node's `nextID`, which
+  only grows
+- **Guards:** TestIDsGrowInSpawnOrder
+- **Broken on purpose:** `newProc` counting down from `math.MaxUint32`:
+  TestIDsGrowInSpawnOrder.
 
 ## What this map leaves open
 

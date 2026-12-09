@@ -747,3 +747,38 @@ func TestDemonitorTakesBackADownAlreadyQueued(t *testing.T) {
 		}
 	})
 }
+
+// Of two processes a node spawns, the one whose spawn began once the other's
+// had returned has the larger ID, spawned by the node, by a process or with
+// SpawnMonitor; and each is above the node's own, 0.
+// Guards I44.
+func TestIDsGrowInSpawnOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		first := spawnEcho(t, a)
+		children := make(chan []uint64, 1)
+		parent, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			child, err := p.Spawn(echo)
+			if err != nil {
+				return err
+			}
+			monitored, _, err := p.SpawnMonitor(echo)
+			if err != nil {
+				return err
+			}
+			children <- []uint64{child.PID().ID, monitored.PID().ID}
+			_, err = p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := append([]uint64{a.PID().ID, first.PID().ID, parent.PID().ID}, <-children...)
+		ids = append(ids, spawnEcho(t, a).PID().ID)
+		for i, id := range ids[1:] {
+			if id <= ids[i] {
+				t.Fatalf("IDs in spawn order %v, want each above the last", ids)
+			}
+		}
+	})
+}

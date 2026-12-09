@@ -14,7 +14,7 @@ import (
 type PID struct {
 	Node        string // the name of the process's node
 	Incarnation uint64 // the node's incarnation when it spawned the process
-	ID          uint64 // the process's number there; 0 is the node's own (Node.PID)
+	ID          uint64 // the process's number there, in spawn order (I44); 0 is the node's own (Node.PID)
 }
 
 // String formats p as <node.incarnation.id>.
