@@ -4,6 +4,36 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.3.1 (2026-12-09)
+
+The wire and the API are unchanged: nodes of v0.3.0 and v0.3.1 share a
+cluster. Local sends are as fast as in v0.1.0 again.
+
+```sh
+go get braid.services/proc@v0.3.1
+```
+
+### Added
+
+- A promise named in [docs/INVARIANTS.md](docs/INVARIANTS.md), with a
+  guard: of two processes a node spawns, the one whose spawn began once
+  the other's had returned has the larger `PID.ID`, whether the node, a
+  process or `SpawnMonitor` spawned it (I44). It held already; `PID`'s doc
+  now says so.
+
+### Fixed
+
+- A stream of local sends had slowed by about a fifth since v0.1.0, from
+  61 to 73 ns a message in [the benchmarks](https://github.com/braid-services/benchmarks)
+  on an Apple M3 Max. Since v0.1.1, `Receive` took every message through
+  the loop that passes over a `Down` `Demonitor` took back, and fell
+  behind its sender. Since v0.2.0, a send built `OnSend`'s `SendInfo`
+  with no send hook set, and since v0.3.0 it checked for a nil `Caller`
+  through a copy of the sender's origin. `Receive` now takes a message
+  already queued in line, and only a `Down` taken back goes through the
+  loop; a send with no send hook builds no `SendInfo`, and checks for a
+  nil `Caller` in place.
+
 ## v0.3.0 (2026-12-09)
 
 Nothing breaks, and the wire is unchanged: nodes of v0.2.1 and v0.3.0
