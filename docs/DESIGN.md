@@ -397,15 +397,19 @@ gap, and is where restarts belong.
 ```proto
 service Node { rpc Link(stream Frame) returns (stream Frame); }
 
-message Frame { repeated Envelope envelopes = 1; }   // everything queued since the last write
+message Frame {                                      // everything queued since the last write
+  repeated Envelope envelopes = 1;
+  repeated string body_types = 2;                    // each body type the envelopes name, once
+}
 
 message Envelope {                                   // one flat message, decoded cheaply
   Kind kind = 1;                                     // hello, send, call, reply, monitor, demonitor, down, exit
   uint64 from_incarnation = 2; uint64 from_id = 3;   // on the node that opened the link; a reply sends neither
-  uint64 to_incarnation = 4;   uint64 to_id = 5;     // on the node that accepted it
+  uint64 to_incarnation = 4;   uint64 to_id = 5;     // on the node that accepted it; incarnations XORed (below)
   string to_name = 6;
   uint64 ref = 7; Status status = 8; string reason = 9;
-  string body_type = 10; bytes body = 11;            // the message's full name and its encoding
+  string body_type = 10; uint32 body_type_index = 14; // the message's full name, or its place in body_types,
+  bytes body = 11;                                    // and its encoding
   Hello hello = 12;
   int64 timeout_nanos = 13;                          // a call's time left, not its deadline
   map<string, string> metadata = 15;                 // trace context, tenant ...
@@ -424,24 +428,43 @@ What an envelope carries, and why:
   whichever is less; an envelope larger than that goes alone. Under load
   many envelopes share gRPC's per-message cost; at low load a frame holds
   one envelope and nothing waits. The writer sizes each envelope to split
-  the batch, and its stream's codec (`frameCodec`) marshals the frame from
-  those sizes rather than sizing it again, as gRPC's codec would.
+  the batch, with `frameOverhead` (48 bytes) of room beyond its protobuf
+  size, which bounds what the wire adds to it (below).
+- **What repeats goes once, or not at all.** The dialer's codec
+  (`frameCodec`) writes a frame itself (`frameEncoder`), not through
+  protobuf. It names each body type once a frame, in `body_types`, and an
+  envelope its type by its place there, from 1 (`body_type_index`). It
+  XORs the incarnation of a process with an id with that of its end of the
+  link, the dialer's for `from_incarnation` and the server's for
+  `to_incarnation`, both known from the handshake, so a process of either
+  node as it runs now sends none; a `Down` for a process of an earlier
+  incarnation sends the difference, and a reply or a send by name, with no
+  id, sends the incarnation as it is. A send of a 4-byte message to a PID
+  takes 16 bytes in a frame of many, rather than 59, and 41 alone. As
+  protobuf would, the codec refuses a frame whose text is not UTF-8, which
+  the peer could not read, so a write fails rather than the peer's link;
+  it refuses a Hello too, which a dialer never sends. A frame's table is
+  its own: two frames concatenated, as protobuf merges them, are one
+  frame, whose second half names the first's types.
 - **A frame is read as its bytes.** The inbound reader receives each frame
   into a `frameIn`, whose protobuf methods, which gRPC's codec unmarshals
   through, copy the frame's encoding into a buffer rather than decode a
   `Frame`. The reader parses the envelopes into structs, each body aliasing
-  the buffer until it is dispatched, and names a body type registered in
-  the binary with one string per link: a message to a PID, of a registered
-  type and with no metadata, costs no allocation until its body is
-  decoded. It parses the whole frame before it dispatches any of it, and
-  refuses what `proto.Unmarshal` refuses, so a frame that does not decode
-  is not dispatched at all (I45). Once the frame is dispatched, the buffer
+  the buffer until it is dispatched, names a body type registered in the
+  binary with one string per link, and reads each envelope back as sent,
+  its body type from the frame's table and its incarnations XORed back
+  (`asSent`): a message to a PID, of a registered type and with no
+  metadata, costs no allocation until its body is decoded. It parses the
+  whole frame before it dispatches any of it, and refuses what
+  `proto.Unmarshal` refuses and an index past the frame's body types, so
+  a frame that does not decode is not dispatched at all (I45). Once the frame is dispatched, the buffer
   and the structs go back to a pool (`framePool`) that the collector
   empties, so a busy link reuses them and an idle one holds none; ones a
   frame grew past 4 MiB or 16,384 envelopes are not kept. A stats handler
   or an interceptor that reads or changes the frame through reflection
-  gets it decoded, once, into a `Frame`, which the reader then dispatches,
-  changes included, or refuses if it did not decode; `proto.Size` and
+  gets it decoded, once, into a `Frame` as the wire has it, body types by
+  index and incarnations XORed, which the reader then reads back as sent
+  and dispatches, changes included, or refuses if it did not decode; `proto.Size` and
   `proto.Marshal` read its bytes as they arrived unless it was decoded. The reader reuses the `frameIn` for the
   next frame and empties it once the `RecvMsg` that received it has
   returned and the frame is dispatched, so a handler that keeps a frame
@@ -508,7 +531,7 @@ checked before it is queued, where its sender can be told (I20):
 
 | What | Rule |
 |---|---|
-| a message or a call | one that encodes, metadata included, larger than `Config.MaxMessageSize` (4 MiB by default, gRPC's own, at least 64 KiB) less the 32 bytes its frame may add fails with `ErrTooLarge`; metadata that is not valid UTF-8 fails to encode. Neither is sent. Local sends are not limited |
+| a message or a call | one that encodes, metadata included, larger than `Config.MaxMessageSize` (4 MiB by default, gRPC's own, at least 64 KiB) less the 48 bytes its frame may add fails with `ErrTooLarge`; metadata that is not valid UTF-8 fails to encode. Neither is sent. Local sends are not limited |
 | a reply | cannot be refused, or a caller would wait for ever: one that does not encode or fit reaches the caller as that error (`ErrTooLarge`, which `Reply` returns too) |
 | an exit reason, a handler's error | travels cut to 16 KiB, its invalid UTF-8 replaced |
 | a process name | one that could not travel is refused by `WithName`, so no process holds it; addressed anyway, it travels as no name, and the peer answers as for a process that does not exist, never as for another one |
@@ -911,7 +934,9 @@ were (a comment, a rename), the hash added under the same version (I27).
 The release notes say whether nodes of the last release and the new one can
 share a cluster.
 
-`protoVersion` is 1, the wire of v0.1.0, the first release.
+`protoVersion` is 2, the wire of v0.4.0. Version 1, the wire of v0.1.0 to
+v0.3.2, named each envelope's body type in full and sent incarnations as
+they were.
 
 ## Links, monitors and exits
 

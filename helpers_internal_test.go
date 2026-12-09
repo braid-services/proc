@@ -136,13 +136,21 @@ func (f *fakeStream) RecvMsg(m any) error {
 	return grpcDecode(fr, m.(proto.Message))
 }
 
-// grpcDecode unmarshals fr's encoding into m, as gRPC's codec does.
+// grpcDecode unmarshals into m what the dialer of the link reading into m
+// writes of fr, as gRPC's codec does.
 func grpcDecode(fr *procv1.Frame, m proto.Message) error {
-	b, err := proto.Marshal(fr)
-	if err != nil {
-		return err
+	return proto.Unmarshal(dialed(fr, m), m)
+}
+
+// dialed is fr as the dialer of the link reading into m writes it, with
+// the incarnations serveLink gave m.
+func dialed(fr *procv1.Frame, m proto.Message) []byte {
+	in := m.(*frameIn)
+	e := frameEncoder{self: in.from, to: in.self}
+	if _, err := e.size(fr); err != nil {
+		panic(err) // a test's frame no dialer would write
 	}
-	return proto.Unmarshal(b, m)
+	return e.append(nil, fr)
 }
 
 type fakeClientStream struct {

@@ -148,7 +148,7 @@ func TestALateLinkEndsNoLaterSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold, release := holdFirstLink()
 		t.Cleanup(release)
-		a, cc := wired(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 2, Version: 1, Session: 1}}), hold)
+		a, cc := wired(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 2, Version: 2, Session: 1}}), hold)
 		late, hello := linkAs(t, cc, 2, 1) // held once its Hello is sent
 		if hello.GetSession() != 1 {
 			t.Fatalf("the late link's Hello counts %d", hello.GetSession())
@@ -197,7 +197,7 @@ func TestALateLinkOfAReplacedIncarnationIsOld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold, release := holdFirstLink()
 		t.Cleanup(release)
-		a, cc := wired(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 3, Version: 1}}), hold)
+		a, cc := wired(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 3, Version: 2}}), hold)
 		late, _ := linkAs(t, cc, 2, 0)
 		linkAs(t, cc, 2, 0)
 		if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil { // a reaches b#3
@@ -230,7 +230,7 @@ func TestASessionCountNoNodeReachesIsRefused(t *testing.T) {
 	})
 	t.Run("by a's dial", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: tooMany}}))
+			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2, Session: tooMany}}))
 			if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "handshake") {
 				t.Fatalf("a dial answered counting %d ended sessions: %v", uint64(tooMany), err)
 			}
@@ -261,7 +261,7 @@ func TestCountsTravelInDecimal(t *testing.T) {
 	})
 	t.Run("to a's dial", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: math.MaxUint64 / 2}}))
+			a := lone(t, toPeer(t, &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2, Session: math.MaxUint64 / 2}}))
 			if err := toB.Send(t.Context(), a, &testpb.Ping{}); err != nil {
 				t.Fatalf("a dial answered counting %d ended sessions: %v", uint64(math.MaxUint64/2), err)
 			}
@@ -269,7 +269,7 @@ func TestCountsTravelInDecimal(t *testing.T) {
 	})
 	t.Run("from a", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			b := &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: 12}, counts: make(chan string, 4), drop: make(chan struct{})}
+			b := &peerServer{hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2, Session: 12}, counts: make(chan string, 4), drop: make(chan struct{})}
 			cfg := toPeer(t, b)
 			cfg.DialBackoff = -1
 			a := lone(t, cfg)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,39 +59,96 @@ func TestABodylessReplyFitsTheLeastMessageSize(t *testing.T) {
 	}
 }
 
-// A frame the writer sized marshals to the bytes gRPC's codec makes of it,
-// in a buffer of its own or a pooled one, and reads back as it was; one that
-// cannot be marshalled fails as gRPC's codec would.
-func TestFrameCodecMarshalsAsGRPCDoes(t *testing.T) {
-	grpcCodec := encoding.GetCodecV2(grpcproto.Name)
+// A frame the dialer writes, in a buffer of its own or a pooled one, reads
+// back as it was sent. It names each body type once, by index, and no
+// incarnation of a process of either end as it runs now, but that of one
+// of an earlier incarnation. The writer's next frame names only its own
+// body types, and it keeps no burst's room.
+// Guards I45.
+func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
+	const dialer, server = 7, 1 << 40
 	for _, body := range []int{10, 64 << 10} { // either side of gRPC's pooling threshold
 		f := &procv1.Frame{Envelopes: []*procv1.Envelope{
-			{Kind: procv1.Kind_KIND_SEND, ToName: "p", BodyType: "t", Body: make([]byte, body)},
-			{Kind: procv1.Kind_KIND_CALL, Ref: 7, Metadata: map[string]string{"k": "v"}},
+			{Kind: procv1.Kind_KIND_SEND, FromIncarnation: dialer, FromId: 2, ToIncarnation: server, ToId: 3,
+				BodyType: "a.T", Body: make([]byte, body)},
+			{Kind: procv1.Kind_KIND_CALL, FromIncarnation: dialer, FromId: 2, ToName: "p", Ref: 7,
+				BodyType: "b.T", Metadata: map[string]string{"k": "v"}},
+			{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: server, ToId: 3, Ref: 7, BodyType: "a.T"},
+			{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: dialer - 1, FromId: 2, ToIncarnation: server, ToId: 3, Ref: 9},
 		}}
-		frameOf(f.Envelopes, maxFrame)
-		got, err := frameCodec{}.Marshal(f)
+		got, err := frameCodec{&frameEncoder{self: dialer, to: server}}.Marshal(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := grpcCodec.Marshal(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got.Materialize(), want.Materialize()) {
-			t.Fatalf("body of %d bytes: the frame marshals unlike gRPC's codec", body)
-		}
-		var back procv1.Frame
-		if err := (frameCodec{}).Unmarshal(got, &back); err != nil || !proto.Equal(&back, f) {
-			t.Fatalf("body of %d bytes: read back %v, %v", body, &back, err)
-		}
+		b := got.Materialize()
 		got.Free()
-		want.Free()
+		var w procv1.Frame
+		if err := proto.Unmarshal(b, &w); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(w.GetBodyTypes(), []string{"a.T", "b.T"}) {
+			t.Errorf("body of %d bytes: body types %q", body, w.GetBodyTypes())
+		}
+		for i, env := range w.GetEnvelopes() {
+			if env.GetBodyType() != "" || i < 3 && (env.GetFromIncarnation() != 0 || env.GetToIncarnation() != 0) {
+				t.Errorf("body of %d bytes: envelope %d written as %v", body, i, env)
+			}
+		}
+		in := frameIn{from: dialer, self: server}
+		if err := proto.Unmarshal(b, &in); err != nil {
+			t.Fatal(err)
+		}
+		if envs, err := in.envelopes(); err != nil || !equalEnvelopes(envs, f.GetEnvelopes()) {
+			t.Fatalf("body of %d bytes: read back %v, %v", body, envs, err)
+		}
+	}
 
-		f.Envelopes[0].BodyType = "\xff"
-		frameOf(f.Envelopes, maxFrame)
-		if _, err := (frameCodec{}).Marshal(f); err == nil {
-			t.Fatalf("body of %d bytes: invalid UTF-8 marshalled", body)
+	e := frameEncoder{}
+	if _, err := e.size(&procv1.Frame{Envelopes: []*procv1.Envelope{{BodyType: "a.T"}, {BodyType: "b.T"}}}); err != nil {
+		t.Fatal(err)
+	}
+	next := &procv1.Frame{Envelopes: []*procv1.Envelope{{BodyType: "b.T"}}}
+	if _, err := e.size(next); err != nil {
+		t.Fatal(err)
+	}
+	var w procv1.Frame
+	if err := proto.Unmarshal(e.append(nil, next), &w); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(w.GetBodyTypes(), []string{"b.T"}) || w.GetEnvelopes()[0].GetBodyTypeIndex() != 1 {
+		t.Fatalf("the next frame is written as %v", &w)
+	}
+
+	// What a burst's frame grew the encoder to, it lets go of.
+	for envelopes, kept := range map[int]bool{poolEnvelopes: true, poolEnvelopes + 1: false} {
+		e := frameEncoder{envs: make([]encodedEnv, 0, envelopes)}
+		if _, err := e.size(next); err != nil {
+			t.Fatal(err)
+		}
+		if got := cap(e.envs) == envelopes; got != kept {
+			t.Errorf("room for %d envelopes kept: %t", envelopes, got)
+		}
+	}
+}
+
+// The dialer writes no frame its peer would not read: none with text that
+// is not UTF-8, as protobuf would not, nor one with a Hello, which a dialer
+// never sends.
+func TestTheDialerWritesNoFrameItsPeerWouldRefuse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  *procv1.Envelope
+		want error
+	}{
+		"process name":   {&procv1.Envelope{ToName: "\xff"}, errNotUTF8},
+		"reason":         {&procv1.Envelope{Reason: "\xff"}, errNotUTF8},
+		"body type":      {&procv1.Envelope{BodyType: "\xff"}, errNotUTF8},
+		"metadata key":   {&procv1.Envelope{Metadata: map[string]string{"\xff": "v"}}, errNotUTF8},
+		"metadata value": {&procv1.Envelope{Metadata: map[string]string{"k": "\xff"}}, errNotUTF8},
+		"hello":          {&procv1.Envelope{Hello: &procv1.Hello{Node: "a"}}, errHello},
+	} {
+		f := &procv1.Frame{Envelopes: []*procv1.Envelope{{ToName: "p"}, tc.env}}
+		if _, err := (frameCodec{new(frameEncoder)}).Marshal(f); !errors.Is(err, tc.want) {
+			t.Errorf("%s: marshalled with %v", name, err)
 		}
 	}
 }

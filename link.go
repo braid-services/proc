@@ -24,16 +24,17 @@ import (
 // protoVersion is carried in the handshake both ways, and a peer of another
 // version is refused. Any change to what peers send each other bumps it
 // (I27).
-const protoVersion = 1
+const protoVersion = 2
 
 // maxFrame is how large a Frame the writer builds, at most, from many
 // envelopes; one larger than that goes alone.
 const maxFrame = 1 << 20
 
-// frameOverhead is what a Frame adds around one envelope, its tag and
-// length, with room for the one field set after the size is checked: a
-// call's timeout, once its link is known.
-const frameOverhead = 32
+// frameOverhead bounds what an envelope takes on the wire beyond its size
+// as protobuf encodes it: its tag and length, the one field set after the
+// size is checked (a call's timeout, once its link is known), its
+// incarnations XORed and its body type's index (see frameEncoder).
+const frameOverhead = 48
 
 // maxSessions is the most ended sessions a handshake may count. No node
 // ends that many, and a count taken from a peer is then counted on without
@@ -390,6 +391,7 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 		return err
 	}
 	l := &inLink{peer: peer, policy: pol, done: make(chan struct{}), established: time.Now()}
+	l.in.from, l.in.self = peer.Incarnation, n.id.Incarnation
 	if err := n.installIn(l, no, session, hello); err != nil {
 		return err
 	}

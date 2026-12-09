@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/encoding"
 	grpcproto "google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/mem"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -116,12 +117,10 @@ func (n *Node) fits(env *procv1.Envelope) error {
 	return nil
 }
 
-// frameCodec is the dialer's codec of a link's stream. A Frame it marshals
-// as gRPC's proto codec does, but from the sizes frameOf has just cached in
-// its envelopes, rather than sizing each again: the link's writer sizes and
-// sends them, and nothing changes a queued envelope. Anything else, such as
+// frameCodec is the dialer's codec of a link's stream. A Frame it writes
+// with enc, as the wire has it (see proc.proto). Anything else, such as
 // what the stream reads, the Hello, goes through gRPC's codec.
-type frameCodec struct{}
+type frameCodec struct{ enc *frameEncoder }
 
 func (frameCodec) Name() string { return grpcproto.Name }
 
@@ -129,26 +128,205 @@ func (frameCodec) Unmarshal(data mem.BufferSlice, v any) error {
 	return encoding.GetCodecV2(grpcproto.Name).Unmarshal(data, v)
 }
 
-func (frameCodec) Marshal(v any) (mem.BufferSlice, error) {
+func (c frameCodec) Marshal(v any) (mem.BufferSlice, error) {
 	f, ok := v.(*procv1.Frame)
 	if !ok { // a stream interceptor's own message
 		return encoding.GetCodecV2(grpcproto.Name).Marshal(v)
 	}
-	opts := proto.MarshalOptions{UseCachedSize: true}
-	size := opts.Size(f)
+	size, err := c.enc.size(f)
+	if err != nil {
+		return nil, err
+	}
 	if mem.IsBelowBufferPoolingThreshold(size) {
-		b, err := opts.Marshal(f)
-		if err != nil {
-			return nil, err
-		}
-		return mem.BufferSlice{mem.SliceBuffer(b)}, nil
+		return mem.BufferSlice{mem.SliceBuffer(c.enc.append(make([]byte, 0, size), f))}, nil
 	}
 	pool := mem.DefaultBufferPool()
 	buf := pool.Get(size)
-	if _, err := opts.MarshalAppend((*buf)[:0], f); err != nil {
-		return nil, err // buf goes to the collector, not back to the pool
-	}
+	*buf = c.enc.append((*buf)[:0], f)
 	return mem.BufferSlice{mem.NewBuffer(buf, pool)}, nil
+}
+
+// frameEncoder writes the frames of one link's writer: each body type once,
+// in the frame's body_types, and the incarnations of processes XORed with
+// those of the link's ends. It refuses a frame whose text is not UTF-8,
+// which the peer would not read, as protobuf does, and one with a Hello,
+// which a dialer never sends.
+type frameEncoder struct {
+	self, to uint64 // the dialer's incarnation, and its peer's from the Hello
+	types    []string
+	index    map[string]uint32 // each of types' place in it, from 1
+	envs     []encodedEnv      // f's envelopes', in order
+}
+
+type encodedEnv struct {
+	size int
+	typ  uint32 // its body_type_index
+}
+
+var errHello = errors.New("proc: a dialer sends no Hello")
+
+// size fills e's table for f and returns how large f is encoded.
+func (e *frameEncoder) size(f *procv1.Frame) (int, error) {
+	if cap(e.envs) > poolEnvelopes { // a burst's, not kept for the link's life
+		e.envs, e.types, e.index = nil, nil, nil
+	}
+	e.types, e.envs = e.types[:0], e.envs[:0]
+	clear(e.index)
+	n, last, lastIndex := 0, "", uint32(0)
+	for _, env := range f.GetEnvelopes() {
+		var typ uint32
+		if t := env.GetBodyType(); t != "" {
+			if t != last {
+				last, lastIndex = t, e.typeIndex(t)
+			}
+			typ = lastIndex
+		}
+		s, err := e.envSize(env, typ)
+		if err != nil {
+			return 0, err
+		}
+		e.envs = append(e.envs, encodedEnv{s, typ})
+		n += 1 + protowire.SizeBytes(s)
+	}
+	for _, t := range e.types {
+		if !utf8.ValidString(t) {
+			return 0, errNotUTF8
+		}
+		n += bytesField(len(t))
+	}
+	return n, nil
+}
+
+func (e *frameEncoder) typeIndex(t string) uint32 {
+	if i, ok := e.index[t]; ok {
+		return i
+	}
+	if e.index == nil {
+		e.index = make(map[string]uint32)
+	}
+	e.types = append(e.types, t)
+	i := uint32(len(e.types))
+	e.index[t] = i
+	return i
+}
+
+func (e *frameEncoder) envSize(env *procv1.Envelope, typ uint32) (int, error) {
+	if env.GetHello() != nil {
+		return 0, errHello
+	}
+	if !utf8.ValidString(env.GetToName()) || !utf8.ValidString(env.GetReason()) {
+		return 0, errNotUTF8
+	}
+	n := varintField(uint64(env.GetKind())) +
+		varintField(e.fromIncarnation(env)) + varintField(env.GetFromId()) +
+		varintField(e.toIncarnation(env)) + varintField(env.GetToId()) +
+		bytesField(len(env.GetToName())) + varintField(env.GetRef()) +
+		varintField(uint64(env.GetStatus())) + bytesField(len(env.GetReason())) +
+		varintField(uint64(typ)) + bytesField(len(env.GetBody())) +
+		varintField(uint64(env.GetTimeoutNanos()))
+	for k, v := range env.GetMetadata() {
+		if !utf8.ValidString(k) || !utf8.ValidString(v) {
+			return 0, errNotUTF8
+		}
+		n += 1 + protowire.SizeBytes(mapEntrySize(k, v))
+	}
+	return n, nil
+}
+
+// append appends f to b as size, which it follows, measured it.
+func (e *frameEncoder) append(b []byte, f *procv1.Frame) []byte {
+	for _, t := range e.types {
+		b = appendString(b, 2, t)
+	}
+	for i, env := range f.GetEnvelopes() {
+		b = protowire.AppendVarint(protowire.AppendTag(b, 1, protowire.BytesType), uint64(e.envs[i].size))
+		b = e.appendEnv(b, env, e.envs[i].typ)
+	}
+	return b
+}
+
+func (e *frameEncoder) appendEnv(b []byte, env *procv1.Envelope, typ uint32) []byte {
+	b = appendVarint(b, 1, uint64(env.GetKind()))
+	b = appendVarint(b, 2, e.fromIncarnation(env))
+	b = appendVarint(b, 3, env.GetFromId())
+	b = appendVarint(b, 4, e.toIncarnation(env))
+	b = appendVarint(b, 5, env.GetToId())
+	b = appendString(b, 6, env.GetToName())
+	b = appendVarint(b, 7, env.GetRef())
+	b = appendVarint(b, 8, uint64(env.GetStatus()))
+	b = appendString(b, 9, env.GetReason())
+	b = appendBytes(b, 11, env.GetBody())
+	b = appendVarint(b, 13, uint64(env.GetTimeoutNanos()))
+	b = appendVarint(b, 14, uint64(typ))
+	for k, v := range env.GetMetadata() {
+		b = protowire.AppendVarint(protowire.AppendTag(b, 15, protowire.BytesType), uint64(mapEntrySize(k, v)))
+		b = protowire.AppendString(protowire.AppendTag(b, 1, protowire.BytesType), k)
+		b = protowire.AppendString(protowire.AppendTag(b, 2, protowire.BytesType), v)
+	}
+	return b
+}
+
+// fromIncarnation and toIncarnation are env's incarnations as the wire has
+// them: XORed, when they name a process, with the dialer's and its peer's.
+func (e *frameEncoder) fromIncarnation(env *procv1.Envelope) uint64 {
+	return xorIncarnation(env.GetFromIncarnation(), env.GetFromId(), e.self)
+}
+
+func (e *frameEncoder) toIncarnation(env *procv1.Envelope) uint64 {
+	return xorIncarnation(env.GetToIncarnation(), env.GetToId(), e.to)
+}
+
+// xorIncarnation is the incarnation of the process id XORed with that of
+// its end of the link, or, with no process, the incarnation as it is: the
+// wire's form of it, and back.
+func xorIncarnation(incarnation, id, end uint64) uint64 {
+	if id == 0 {
+		return incarnation
+	}
+	return incarnation ^ end
+}
+
+// varintField and bytesField are the sizes of a field of a number below 16
+// holding v, or n bytes, which proto3 writes only when they are not 0.
+func varintField(v uint64) int {
+	if v == 0 {
+		return 0
+	}
+	return 1 + protowire.SizeVarint(v)
+}
+
+func bytesField(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return 1 + protowire.SizeBytes(n)
+}
+
+// mapEntrySize is the size of a metadata entry, which has both its fields,
+// as protobuf writes it.
+func mapEntrySize(k, v string) int {
+	return 1 + protowire.SizeBytes(len(k)) + 1 + protowire.SizeBytes(len(v))
+}
+
+func appendVarint(b []byte, num protowire.Number, v uint64) []byte {
+	if v == 0 {
+		return b
+	}
+	return protowire.AppendVarint(protowire.AppendTag(b, num, protowire.VarintType), v)
+}
+
+func appendString(b []byte, num protowire.Number, s string) []byte {
+	if s == "" {
+		return b
+	}
+	return protowire.AppendString(protowire.AppendTag(b, num, protowire.BytesType), s)
+}
+
+func appendBytes(b []byte, num protowire.Number, v []byte) []byte {
+	if len(v) == 0 {
+		return b
+	}
+	return protowire.AppendBytes(protowire.AppendTag(b, num, protowire.BytesType), v)
 }
 
 func encodeBody(env *procv1.Envelope, m proto.Message) error {

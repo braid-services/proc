@@ -164,8 +164,12 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 // Frame is what a link writes at once: every envelope queued since its last
 // write, in order. Under load many envelopes share one gRPC message.
 type Frame struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Envelopes     []*Envelope            `protobuf:"bytes,1,rep,name=envelopes,proto3" json:"envelopes,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Envelopes []*Envelope            `protobuf:"bytes,1,rep,name=envelopes,proto3" json:"envelopes,omitempty"`
+	// The body types the frame's envelopes name by body_type_index, each
+	// once. They are the frame's own: two frames concatenated, as protobuf
+	// merges them, are one frame, whose second half names the first's types.
+	BodyTypes     []string `protobuf:"bytes,2,rep,name=body_types,json=bodyTypes,proto3" json:"body_types,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,6 +207,13 @@ func (*Frame) Descriptor() ([]byte, []int) {
 func (x *Frame) GetEnvelopes() []*Envelope {
 	if x != nil {
 		return x.Envelopes
+	}
+	return nil
+}
+
+func (x *Frame) GetBodyTypes() []string {
+	if x != nil {
+		return x.BodyTypes
 	}
 	return nil
 }
@@ -275,6 +286,11 @@ func (x *PID) GetId() uint64 {
 // the link, the target on the node that accepted it, so neither node name
 // travels with each envelope. It is one flat message so that decoding one
 // allocates little.
+//
+// On a Link stream, the incarnation of a process with an id is XORed with
+// that of its end of the link: from_incarnation with the dialer's,
+// to_incarnation with the server's (each Hello's incarnation). A process of
+// either node as it runs now is then 0, which is not sent.
 type Envelope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=braid.proc.v1.Kind" json:"kind,omitempty"`
@@ -292,11 +308,14 @@ type Envelope struct {
 	Status Status `protobuf:"varint,8,opt,name=status,proto3,enum=braid.proc.v1.Status" json:"status,omitempty"`
 	// A reply's error, or the reason of a down or an exit.
 	Reason string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
-	// The body of a send, a call or a reply: its message type's full name and
-	// its encoding.
-	BodyType string `protobuf:"bytes,10,opt,name=body_type,json=bodyType,proto3" json:"body_type,omitempty"`
-	Body     []byte `protobuf:"bytes,11,opt,name=body,proto3" json:"body,omitempty"`
-	Hello    *Hello `protobuf:"bytes,12,opt,name=hello,proto3" json:"hello,omitempty"`
+	// The body of a send, a call or a reply: its message type's full name,
+	// or that name's place in the frame's body_types, counted from 1, and its
+	// encoding. A body_type_index names the type whatever body_type says, and
+	// one past the frame's body_types makes the frame undecodable.
+	BodyType      string `protobuf:"bytes,10,opt,name=body_type,json=bodyType,proto3" json:"body_type,omitempty"`
+	BodyTypeIndex uint32 `protobuf:"varint,14,opt,name=body_type_index,json=bodyTypeIndex,proto3" json:"body_type_index,omitempty"`
+	Body          []byte `protobuf:"bytes,11,opt,name=body,proto3" json:"body,omitempty"`
+	Hello         *Hello `protobuf:"bytes,12,opt,name=hello,proto3" json:"hello,omitempty"`
 	// A call's time left, in nanoseconds, when it was written: its caller
 	// waits that long for the reply. 0 for a caller with no deadline. A time
 	// left rather than a deadline, so that clocks need not agree.
@@ -408,6 +427,13 @@ func (x *Envelope) GetBodyType() string {
 	return ""
 }
 
+func (x *Envelope) GetBodyTypeIndex() uint32 {
+	if x != nil {
+		return x.BodyTypeIndex
+	}
+	return 0
+}
+
 func (x *Envelope) GetBody() []byte {
 	if x != nil {
 		return x.Body
@@ -514,13 +540,15 @@ var File_braid_proc_v1_proc_proto protoreflect.FileDescriptor
 
 const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\n" +
-	"\x18braid/proc/v1/proc.proto\x12\rbraid.proc.v1\">\n" +
+	"\x18braid/proc/v1/proc.proto\x12\rbraid.proc.v1\"]\n" +
 	"\x05Frame\x125\n" +
-	"\tenvelopes\x18\x01 \x03(\v2\x17.braid.proc.v1.EnvelopeR\tenvelopes\"K\n" +
+	"\tenvelopes\x18\x01 \x03(\v2\x17.braid.proc.v1.EnvelopeR\tenvelopes\x12\x1d\n" +
+	"\n" +
+	"body_types\x18\x02 \x03(\tR\tbodyTypes\"K\n" +
 	"\x03PID\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\x04R\x02id\"\xc6\x04\n" +
+	"\x02id\x18\x03 \x01(\x04R\x02id\"\xee\x04\n" +
 	"\bEnvelope\x12'\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x13.braid.proc.v1.KindR\x04kind\x12)\n" +
 	"\x10from_incarnation\x18\x02 \x01(\x04R\x0ffromIncarnation\x12\x17\n" +
@@ -532,7 +560,8 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\x0e2\x15.braid.proc.v1.StatusR\x06status\x12\x16\n" +
 	"\x06reason\x18\t \x01(\tR\x06reason\x12\x1b\n" +
 	"\tbody_type\x18\n" +
-	" \x01(\tR\bbodyType\x12\x12\n" +
+	" \x01(\tR\bbodyType\x12&\n" +
+	"\x0fbody_type_index\x18\x0e \x01(\rR\rbodyTypeIndex\x12\x12\n" +
 	"\x04body\x18\v \x01(\fR\x04body\x12*\n" +
 	"\x05hello\x18\f \x01(\v2\x14.braid.proc.v1.HelloR\x05hello\x12#\n" +
 	"\rtimeout_nanos\x18\r \x01(\x03R\ftimeoutNanos\x12A\n" +

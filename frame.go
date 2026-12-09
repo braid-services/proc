@@ -20,27 +20,32 @@ import (
 // changed through reflection, the Frame they decode into (see
 // docs/DESIGN.md).
 type frameIn struct {
-	raw     bool  // bufs.buf holds the frame as it arrived
-	decoded bool  // frame holds it, as reflection reads and changes it
-	err     error // why bufs.buf does not decode
-	frame   procv1.Frame
-	bufs    *frameBufs        // while a frame is read
-	types   map[string]string // the body types registered here, by name
+	raw      bool  // bufs.buf holds the frame as it arrived
+	decoded  bool  // frame holds it, as reflection reads and changes it
+	resolved bool  // frame's envelopes are as sent (see asSent)
+	err      error // why the frame does not decode
+	frame    procv1.Frame
+	bufs     *frameBufs        // while a frame is read
+	types    map[string]string // the body types registered here, by name
+
+	from, self uint64 // the incarnations of the link's ends: its dialer's and this node's
 }
 
 // frameBufs are what a link reads a frame with: its bytes, and the envelopes
-// parsed from them, each body aliasing the bytes.
+// parsed from them, each body aliasing the bytes, with its body types.
 type frameBufs struct {
-	buf  []byte
-	envs []procv1.Envelope
-	ptrs []*procv1.Envelope
+	buf   []byte
+	envs  []procv1.Envelope
+	ptrs  []*procv1.Envelope
+	types []string
 }
 
 // framePool holds the frameBufs no link is reading a frame with, which the
 // collector may take: an idle link holds none.
 var framePool sync.Pool
 
-// frameBufs grown past this go to the collector, not the pool.
+// frameBufs grown past this, in bytes or in envelopes or body types, go to
+// the collector, not the pool.
 const (
 	poolBytes     = 4 << 20
 	poolEnvelopes = 1 << 14
@@ -49,6 +54,7 @@ const (
 var (
 	errNotUTF8     = errors.New("proc: a frame's text is not UTF-8")
 	errFieldNumber = errors.New("proc: a frame's field number is past the largest")
+	errTypeIndex   = errors.New("proc: a frame's body type index is past its body types")
 )
 
 func (f *frameIn) ProtoReflect() protoreflect.Message {
@@ -57,7 +63,7 @@ func (f *frameIn) ProtoReflect() protoreflect.Message {
 
 // Reset empties f, letting go of what it read and parsed.
 func (f *frameIn) Reset() {
-	f.raw, f.decoded, f.err = false, false, nil
+	f.raw, f.decoded, f.resolved, f.err = false, false, false, nil
 	f.frame.Reset()
 	if b := f.bufs; b != nil {
 		f.bufs = nil
@@ -77,10 +83,11 @@ func takeBufs() *frameBufs {
 func (b *frameBufs) release() bool {
 	clear(b.envs) // the strings, maps and bodies they hold
 	clear(b.ptrs)
-	if cap(b.buf) > poolBytes || cap(b.envs) > poolEnvelopes {
+	clear(b.types)
+	if cap(b.buf) > poolBytes || cap(b.envs) > poolEnvelopes || cap(b.types) > poolEnvelopes {
 		return false
 	}
-	b.buf, b.envs, b.ptrs = b.buf[:0], b.envs[:0], b.ptrs[:0]
+	b.buf, b.envs, b.ptrs, b.types = b.buf[:0], b.envs[:0], b.ptrs[:0], b.types[:0]
 	framePool.Put(b)
 	return true
 }
@@ -196,25 +203,30 @@ func (f *frameIn) decode() {
 	}
 }
 
-// envelopes are the frame's, in order, or an error and none of them if it
-// does not decode as a Frame: a frame is dispatched whole or not at all.
-// They and their bodies are good until Reset.
+// envelopes are the frame's, in order and as sent, or an error and none of
+// them if it does not decode as a Frame or names a body type it lacks: a
+// frame is dispatched whole or not at all. They and their bodies are good
+// until Reset, and f takes no other frame till then.
 func (f *frameIn) envelopes() ([]*procv1.Envelope, error) {
 	if f.decoded || !f.raw {
+		if f.err == nil && !f.resolved {
+			f.resolved = true
+			f.err = f.asSent(f.frame.GetEnvelopes(), f.frame.GetBodyTypes())
+		}
 		if f.err != nil {
 			return nil, f.err
 		}
 		return f.frame.GetEnvelopes(), nil
 	}
 	fb := f.bufs
-	fb.envs, fb.ptrs = fb.envs[:0], fb.ptrs[:0]
+	fb.envs, fb.ptrs, fb.types = fb.envs[:0], fb.ptrs[:0], fb.types[:0]
 	for b := fb.buf; len(b) > 0; {
 		num, typ, n, err := consumeTag(b)
 		if err != nil {
 			return nil, err
 		}
 		b = b[n:]
-		if num != 1 || typ != protowire.BytesType { // not an envelope
+		if typ != protowire.BytesType || num != 1 && num != 2 { // unknown
 			n = protowire.ConsumeFieldValue(num, typ, b)
 			if err := parseError(n); err != nil {
 				return nil, err
@@ -227,6 +239,14 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, error) {
 			return nil, err
 		}
 		b = b[n:]
+		if num == 2 {
+			t, err := f.typeName(v)
+			if err != nil {
+				return nil, err
+			}
+			fb.types = append(fb.types, t)
+			continue
+		}
 		fb.envs = append(fb.envs, procv1.Envelope{})
 		if err := f.parseEnvelope(v, &fb.envs[len(fb.envs)-1]); err != nil {
 			return nil, err
@@ -235,7 +255,27 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, error) {
 	for i := range fb.envs {
 		fb.ptrs = append(fb.ptrs, &fb.envs[i])
 	}
+	if err := f.asSent(fb.ptrs, fb.types); err != nil {
+		return nil, err
+	}
 	return fb.ptrs, nil
+}
+
+// asSent turns envs from the wire's form into what their sender sent: each
+// body type named by its index into types, and each incarnation XORed back
+// (see xorIncarnation).
+func (f *frameIn) asSent(envs []*procv1.Envelope, types []string) error {
+	for _, env := range envs {
+		if i := env.GetBodyTypeIndex(); i != 0 {
+			if uint(i) > uint(len(types)) {
+				return errTypeIndex
+			}
+			env.BodyType, env.BodyTypeIndex = types[i-1], 0
+		}
+		env.FromIncarnation = xorIncarnation(env.GetFromIncarnation(), env.GetFromId(), f.from)
+		env.ToIncarnation = xorIncarnation(env.GetToIncarnation(), env.GetToId(), f.self)
+	}
+	return nil
 }
 
 // parseEnvelope decodes b into env as proto.Unmarshal does, unknown fields
@@ -311,6 +351,8 @@ func setVarint(env *procv1.Envelope, num protowire.Number, v uint64) {
 		env.Status = procv1.Status(v)
 	case 13:
 		env.TimeoutNanos = int64(v)
+	case 14:
+		env.BodyTypeIndex = uint32(v)
 	}
 }
 

@@ -28,9 +28,10 @@ the per-peer record under `n.mu`, with `record`, `known` and `prune`; `stale`,
 call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
 their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
 limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
-`fits`, `frameCodec`, the dialer's codec of a link's stream), `frame.go`
+`fits`, `frameCodec`, the dialer's codec of a link's stream, and
+`frameEncoder`, which writes its frames), `frame.go`
 (`frameIn`, what an inbound link's reader receives a frame into, and the
-parser of its envelopes),
+parser of its envelopes, which reads them back as sent: `asSent`),
 `process.go` (`Process`, spawn options, `Spawn`, `spawn` with `newProc` and
 `admitChild`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
@@ -326,7 +327,8 @@ that fails without it. The rules most easily broken:
   settle loop waits until a minute passes with nothing new, since processes
   calling themselves keep the cluster busy. `FuzzDispatch` and
   `FuzzServeLink` feed a node arbitrary frames; `FuzzFrame` checks the
-  link's parser of a frame against `proto.Unmarshal`. CI replays the corpus; the
+  link's parser of a frame against `proto.Unmarshal` read as `proc.proto`
+  says, and the dialer's `frameEncoder` against the parser. CI replays the corpus; the
   nightly job fuzzes each target for 15 minutes and prints a failing input,
   which goes under `testdata/fuzz` as a seed. Before a release,
   `campaign.yml`, started by hand, fuzzes each for hours in two jobs and

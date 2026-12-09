@@ -60,9 +60,19 @@ func frameSeeds(t testing.TB) [][]byte {
 		nil,
 		marshal(t, &procv1.Frame{Envelopes: []*procv1.Envelope{full, full, {}}}),
 		envs(nil),
-		// Fields of a frame that are not envelopes.
-		slices.Concat(varint(2, 7), envs(varint(1, 1)), varint(1, 3)),
-		slices.Concat(field(2, varint(1, 1)), envs(varint(1, 2))),
+		// Fields of a frame it does not know, or of a type not theirs.
+		slices.Concat(varint(2, 7), envs(varint(1, 1)), varint(1, 3), str(3, "x")),
+		slices.Concat(varint(3, 1), envs(varint(1, 2))),
+		// Body types named by index, before and after the envelopes that
+		// name them, beside one named inline or by both, by an index
+		// truncated to 32 bits, past the frame's body types, or not UTF-8.
+		slices.Concat(str(2, "braid.proc.v1.Hello"), envs(varint(14, 1)), envs(slices.Concat(str(10, "x"), varint(14, 2))), str(2, "no.such.Type")),
+		slices.Concat(envs(varint(14, 1<<32|1)), envs(str(10, "x")), str(2, "a")),
+		slices.Concat(str(2, "a"), envs(varint(14, 2))),
+		slices.Concat(str(2, "\xff"), envs(varint(14, 1))),
+		// Incarnations of processes and of none, from the dialer and to it.
+		envs(slices.Concat(varint(2, 3), varint(3, 1), varint(4, 1<<40), varint(5, 2))),
+		envs(slices.Concat(varint(2, 3), varint(4, 1<<40), varint(5, 2))),
 		slices.Concat(tag(20, protowire.StartGroupType), varint(1, 1), tag(20, protowire.EndGroupType)),
 		// Fields of an envelope it does not know, or of a type not theirs.
 		envs(slices.Concat(str(1, "x"), varint(6, 1), tag(11, protowire.Fixed64Type), make([]byte, 8),
@@ -128,34 +138,40 @@ func TestATagIsRefusedAsProtobufRefusesIt(t *testing.T) {
 }
 
 // A frame's envelopes are what protobuf decodes it into, unknown fields
-// dropped, or, if protobuf does not decode it, none: a frame is dispatched
-// whole or not at all. Read through reflection, it is what protobuf decodes,
-// and what is dispatched. Each frame is parsed twice, the second time with
-// what the first let go.
+// dropped, read as proc.proto says (wantSent), or, if protobuf does not
+// decode it or an envelope names a body type the frame lacks, none: a frame
+// is dispatched whole or not at all. Read through reflection, it is what
+// protobuf decodes, and what is dispatched. Each frame is parsed twice, the
+// second time with what the first let go. Its envelopes, written as a
+// dialer writes them, read back as they are.
 // Guards I45.
 func FuzzFrame(f *testing.F) {
 	for _, b := range frameSeeds(f) {
-		f.Add(b)
+		f.Add(b, uint64(0), uint64(0))
+		f.Add(b, uint64(3), uint64(1<<40))
 	}
 	fd := (&procv1.Frame{}).ProtoReflect().Descriptor().Fields().ByNumber(1)
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(t *testing.T, data []byte, from, self uint64) {
 		var want, full procv1.Frame
 		wantErr := proto.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(data, &want)
 		fullErr := proto.Unmarshal(data, &full)
-		var in frameIn
+		wire := proto.Clone(&full)
+		wantOK := wantErr == nil && wantSent(&want, from, self)
+		fullOK := fullErr == nil && wantSent(&full, from, self)
+		in := frameIn{from: from, self: self}
 		for range 2 {
 			if err := proto.Unmarshal(data, &in); err != nil {
 				t.Fatal(err)
 			}
 			got, err := in.envelopes()
-			if (err == nil) != (wantErr == nil) {
+			if (err == nil) != wantOK {
 				t.Fatalf("parsed with error %v; protobuf decodes it with %v", err, wantErr)
 			}
-			if err == nil && !slices.EqualFunc(got, want.GetEnvelopes(), func(a, b *procv1.Envelope) bool { return proto.Equal(a, b) }) {
+			if err == nil && !equalEnvelopes(got, want.GetEnvelopes()) {
 				t.Fatalf("parsed %v\nprotobuf decodes %v", got, want.GetEnvelopes())
 			}
-			if fullErr == nil && !proto.Equal(&in, &full) {
-				t.Fatalf("reflection sees %v\nprotobuf decodes %v", &in.frame, &full)
+			if fullErr == nil && !proto.Equal(&in, wire) {
+				t.Fatalf("reflection sees %v\nprotobuf decodes %v", &in.frame, wire)
 			}
 			in.Reset()
 
@@ -164,15 +180,77 @@ func FuzzFrame(f *testing.F) {
 			}
 			in.ProtoReflect().Has(fd) // read through reflection first
 			got, err = in.envelopes()
-			if (err == nil) != (fullErr == nil) {
+			if (err == nil) != fullOK {
 				t.Fatalf("read through reflection, parsed with error %v; protobuf decodes it with %v", err, fullErr)
 			}
-			if err == nil && !slices.EqualFunc(got, full.GetEnvelopes(), func(a, b *procv1.Envelope) bool { return proto.Equal(a, b) }) {
+			if err == nil && !equalEnvelopes(got, full.GetEnvelopes()) {
 				t.Fatalf("read through reflection, parsed %v\nprotobuf decodes %v", got, full.GetEnvelopes())
 			}
 			in.Reset()
 		}
+		if wantOK {
+			roundTrip(t, &want, from, self)
+		}
 	})
+}
+
+// wantSent reads fr's envelopes as proc.proto says, into what their sender
+// sent: false if one names a body type fr lacks.
+func wantSent(fr *procv1.Frame, from, self uint64) bool {
+	for _, env := range fr.GetEnvelopes() {
+		if i := int(env.GetBodyTypeIndex()); i != 0 {
+			if i > len(fr.GetBodyTypes()) {
+				return false
+			}
+			env.BodyType, env.BodyTypeIndex = fr.GetBodyTypes()[i-1], 0
+		}
+		if env.GetFromId() != 0 {
+			env.FromIncarnation ^= from
+		}
+		if env.GetToId() != 0 {
+			env.ToIncarnation ^= self
+		}
+	}
+	return true
+}
+
+// roundTrip checks that fr's envelopes, written as a dialer of incarnation
+// from writes them to self, read back as they are, in as many bytes as the
+// writer sized, and in no more than frameOverhead an envelope beyond what
+// protobuf encodes each in; or, if one holds a Hello, are not written.
+func roundTrip(t *testing.T, fr *procv1.Frame, from, self uint64) {
+	t.Helper()
+	e := frameEncoder{self: from, to: self}
+	size, err := e.size(fr)
+	hello := slices.ContainsFunc(fr.GetEnvelopes(), func(env *procv1.Envelope) bool { return env.GetHello() != nil })
+	if hello != errors.Is(err, errHello) || !hello && err != nil {
+		t.Fatalf("sized with %v", err)
+	}
+	if hello {
+		return
+	}
+	b := e.append(nil, fr)
+	if len(b) != size {
+		t.Fatalf("wrote %d bytes, sized %d", len(b), size)
+	}
+	bound := 0
+	for _, env := range fr.GetEnvelopes() {
+		bound += proto.Size(env) + frameOverhead
+	}
+	if len(b) > bound {
+		t.Fatalf("wrote %d bytes, more than %d", len(b), bound)
+	}
+	in := frameIn{from: from, self: self}
+	if err := proto.Unmarshal(b, &in); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := in.envelopes(); err != nil || !equalEnvelopes(got, fr.GetEnvelopes()) {
+		t.Fatalf("wrote %v\nread back %v, %v", fr.GetEnvelopes(), got, err)
+	}
+}
+
+func equalEnvelopes(a, b []*procv1.Envelope) bool {
+	return slices.EqualFunc(a, b, func(a, b *procv1.Envelope) bool { return proto.Equal(a, b) })
 }
 
 // A frame read through reflection, as an interceptor or a stats handler
@@ -333,6 +411,19 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 			t.Fatalf("parsing a frame again: %d envelopes, %v", len(got), err)
 		}
 	}
+	// A frame decoded through reflection is read as sent once, however often
+	// its envelopes are asked for.
+	sent := &procv1.Envelope{FromIncarnation: 3, FromId: 2, ToIncarnation: 5, ToId: 1, BodyType: "a.T"}
+	decoded := frameIn{from: 3, self: 5}
+	if err := proto.Unmarshal(dialed(&procv1.Frame{Envelopes: []*procv1.Envelope{sent}}, &decoded), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	decoded.ProtoReflect().Range(func(protoreflect.FieldDescriptor, protoreflect.Value) bool { return true })
+	for range 2 {
+		if got, err := decoded.envelopes(); err != nil || !equalEnvelopes(got, []*procv1.Envelope{sent}) {
+			t.Fatalf("reading a decoded frame again: %v, %v", got, err)
+		}
+	}
 	f.Reset()
 	if f.bufs != nil {
 		t.Error("Reset kept what the frame was read with")
@@ -343,23 +434,24 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 	}
 
 	for _, c := range []struct {
-		bytes, envelopes int
-		pooled           bool
+		bytes, envelopes, types int
+		pooled                  bool
 	}{
-		{poolBytes, poolEnvelopes, true},
-		{poolBytes + 1, 0, false},
-		{0, poolEnvelopes + 1, false},
+		{poolBytes, poolEnvelopes, poolEnvelopes, true},
+		{poolBytes + 1, 0, 0, false},
+		{0, poolEnvelopes + 1, 0, false},
+		{0, 0, poolEnvelopes + 1, false},
 	} {
-		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, 0, c.envelopes)}
+		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, 0, c.envelopes), types: make([]string, 0, c.types)}
 		if b.release() != c.pooled {
-			t.Errorf("%d bytes and %d envelopes: pooled %t", c.bytes, c.envelopes, !c.pooled)
+			t.Errorf("%d bytes, %d envelopes and %d body types: pooled %t", c.bytes, c.envelopes, c.types, !c.pooled)
 		}
 	}
 
-	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}}
+	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}, types: []string{"a.T"}}
 	large.ptrs = []*procv1.Envelope{&large.envs[0]}
 	large.release()
-	if large.envs[0].GetToName() != "" || large.ptrs[0] != nil {
+	if large.envs[0].GetToName() != "" || large.ptrs[0] != nil || large.types[0] != "" {
 		t.Error("what a frame was read with holds its envelopes once let go")
 	}
 }
@@ -442,16 +534,16 @@ func TestALinkReadsFramesHoweverItsServersCodecDecodesThem(t *testing.T) {
 	for name, decode := range map[string]func(*procv1.Frame, proto.Message) error{
 		"methods": grpcDecode,
 		"reflection": func(fr *procv1.Frame, m proto.Message) error {
+			var w procv1.Frame
+			if err := proto.Unmarshal(dialed(fr, m), &w); err != nil {
+				return err
+			}
 			proto.Reset(m)
-			proto.Merge(m, fr)
+			proto.Merge(m, &w)
 			return nil
 		},
 		"merging": func(fr *procv1.Frame, m proto.Message) error {
-			b, err := proto.Marshal(fr)
-			if err != nil {
-				return err
-			}
-			return proto.UnmarshalOptions{Merge: true}.Unmarshal(b, m)
+			return proto.UnmarshalOptions{Merge: true}.Unmarshal(dialed(fr, m), m)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -477,10 +569,7 @@ func TestAFrameThatDoesNotDecodeIsNotDispatched(t *testing.T) {
 		frames := 0
 		var bad *frameIn
 		e := newReaderEnv(t, func(fr *procv1.Frame, m proto.Message) error {
-			b, err := proto.Marshal(fr)
-			if err != nil {
-				return err
-			}
+			b := dialed(fr, m)
 			if frames++; frames == 2 {
 				b = append(b, envs(str(6, "\xff"))...)
 				bad = m.(*frameIn)

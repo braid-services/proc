@@ -219,7 +219,13 @@ func answeredEmpty(fr *procv1.Frame, ref uint64) bool {
 // Guards I18.
 func FuzzServeLink(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
+		// As b's dialer writes them to a, both of incarnation 1; a Hello,
+		// which no dialer writes, as protobuf does.
+		e := frameEncoder{self: 1, to: 1}
 		b, err := proto.Marshal(fr)
+		if _, refused := e.size(fr); refused == nil {
+			b = e.append(nil, fr)
+		}
 		if err != nil {
 			f.Fatal(err)
 		}

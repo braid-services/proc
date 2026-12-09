@@ -938,23 +938,33 @@ processes is the incarnation, then the ID.
 - **Broken on purpose:** `newProc` counting down from `math.MaxUint32`:
   TestIDsGrowInSpawnOrder.
 
-## I45 A frame is dispatched as protobuf decodes it, whole or not at all
+## I45 A frame is dispatched as its dialer sent it, whole or not at all
 
 A frame a link reads is dispatched as `proto.Unmarshal` decodes it into a
-`Frame`, unknown fields dropped: each envelope, in order, with what it
-carries. A frame that `proto.Unmarshal` does not decode ends the link, and
-none of its envelopes is dispatched, not even those before the one that
-does not decode.
+`Frame`, unknown fields dropped, read as `proc.proto` says: each envelope,
+in order, with its body type from the frame's `body_types` when it names
+one by index, and its incarnations XORed back with those of the link's
+ends. A frame the dialer writes is so dispatched as its envelopes were
+queued. A frame that `proto.Unmarshal` does not decode, or whose envelope
+names a body type past its `body_types`, ends the link, and none of its
+envelopes is dispatched, not even those before the one at fault.
 
 - **Enforced by:** `frameIn`, whose `envelopes` parses the whole frame
   before `deliver` dispatches any of it (`parseEnvelope`, `consumeTag`,
-  `text`)
-- **Guards:** FuzzFrame, TestAFrameThatDoesNotDecodeIsNotDispatched
+  `text`) and reads it as sent (`asSent`); `frameEncoder`, which writes
+  what `asSent` reads back
+- **Guards:** FuzzFrame, TestAFrameThatDoesNotDecodeIsNotDispatched,
+  TestAFrameTheDialerWritesReadsBackAsSent
 - **Broken on purpose:** `consumeTag` taking a field number past the
   largest: FuzzFrame. `text` taking what is not UTF-8: FuzzFrame,
   TestAFrameThatDoesNotDecodeIsNotDispatched. The reader dispatching the
   envelopes parsed before one that did not decode:
-  TestAFrameThatDoesNotDecodeIsNotDispatched.
+  TestAFrameThatDoesNotDecodeIsNotDispatched. `asSent` taking an index
+  past the frame's body types: FuzzFrame. The dialer XORing
+  `to_incarnation` with its own incarnation:
+  TestAFrameTheDialerWritesReadsBackAsSent, and tests across nodes
+  (TestReplacedLinkDownsFirst, TestPolicySeesOps). The dialer keeping a
+  frame's body types for the next: TestAFrameTheDialerWritesReadsBackAsSent.
 
 ## What this map leaves open
 

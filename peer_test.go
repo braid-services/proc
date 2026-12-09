@@ -104,7 +104,7 @@ func TestHandshakeFailures(t *testing.T) {
 		{"not a hello", &fakePeer{hello: frame(&procv1.Envelope{Kind: procv1.Kind_KIND_EXIT})}, "expected Hello"},
 		{"empty frame", &fakePeer{hello: frame()}, "expected Hello"},
 		{"wrong version", &fakePeer{hello: hello("b", 99)}, "protocol 99"},
-		{"wrong node", &fakePeer{hello: hello("c", 1)}, `reached "c"`},
+		{"wrong node", &fakePeer{hello: hello("c", 2)}, `reached "c"`},
 		{"no hello", &fakePeer{hang: true}, "no Hello within DialTimeout (200ms): context canceled"},
 	}
 	for _, tc := range cases {
@@ -126,7 +126,7 @@ func TestHandshakeFailures(t *testing.T) {
 func TestDisconnectDropsADialUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		held := make(chan struct{})
-		hello := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1}}}}
+		hello := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2}}}}
 		n := nodeAgainst(t, &fakePeer{hello: hello, held: held}, time.Minute)
 		sent := make(chan error, 1)
 		go func() { sent <- proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
@@ -147,7 +147,7 @@ func TestDisconnectDropsADialUnderWay(t *testing.T) {
 
 // sessionHello is b's Hello, counting ended sessions as given.
 func sessionHello(session uint64) *procv1.Frame {
-	return &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 1, Session: session}}}}
+	return &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2, Session: session}}}}
 }
 
 // A Hello that counts more ended sessions than the node does tells it the
@@ -386,17 +386,17 @@ func TestInboundRejections(t *testing.T) {
 		if err := open("braid-version", "9", "braid-node", "other"); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "protocol version 9") {
 			t.Fatalf("protocol 9: %v", err)
 		}
-		if err := open("braid-version", "1"); status.Code(err) != codes.InvalidArgument {
+		if err := open("braid-version", "2"); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("no name: %v", err)
 		}
-		if err := open("braid-version", "1", "braid-node", "a"); status.Code(err) != codes.InvalidArgument {
+		if err := open("braid-version", "2", "braid-node", "a"); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("own name: %v", err)
 		}
-		if err := open("braid-version", "1", "braid-node", "z", "braid-incarnation", "5"); err != nil {
+		if err := open("braid-version", "2", "braid-node", "z", "braid-incarnation", "5"); err != nil {
 			t.Fatalf("good hello: %v", err)
 		}
 		// A second link from the same peer replaces the first, which is still open.
-		if err := open("braid-version", "1", "braid-node", "z", "braid-incarnation", "6"); err != nil {
+		if err := open("braid-version", "2", "braid-node", "z", "braid-incarnation", "6"); err != nil {
 			t.Fatalf("replacement: %v", err)
 		}
 		eventually(t, "the replacement link", func() bool {

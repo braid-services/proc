@@ -21,6 +21,10 @@ service Node {
 // write, in order. Under load many envelopes share one gRPC message.
 message Frame {
   repeated Envelope envelopes = 1;
+  // The body types the frame's envelopes name by body_type_index, each
+  // once. They are the frame's own: two frames concatenated, as protobuf
+  // merges them, are one frame, whose second half names the first's types.
+  repeated string body_types = 2;
 }
 
 // PID identifies a process anywhere in the cluster.
@@ -37,6 +41,11 @@ message PID {
 // the link, the target on the node that accepted it, so neither node name
 // travels with each envelope. It is one flat message so that decoding one
 // allocates little.
+//
+// On a Link stream, the incarnation of a process with an id is XORed with
+// that of its end of the link: from_incarnation with the dialer's,
+// to_incarnation with the server's (each Hello's incarnation). A process of
+// either node as it runs now is then 0, which is not sent.
 message Envelope {
   Kind kind = 1;
   // The process on the sending node; id 0 is the node itself. A reply
@@ -53,9 +62,12 @@ message Envelope {
   Status status = 8;
   // A reply's error, or the reason of a down or an exit.
   string reason = 9;
-  // The body of a send, a call or a reply: its message type's full name and
-  // its encoding.
+  // The body of a send, a call or a reply: its message type's full name,
+  // or that name's place in the frame's body_types, counted from 1, and its
+  // encoding. A body_type_index names the type whatever body_type says, and
+  // one past the frame's body_types makes the frame undecodable.
   string body_type = 10;
+  uint32 body_type_index = 14;
   bytes body = 11;
   Hello hello = 12;
   // A call's time left, in nanoseconds, when it was written: its caller

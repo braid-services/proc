@@ -813,7 +813,8 @@ func TestLinksCountWhatTheyCarry(t *testing.T) {
 					t.Fatal(err)
 				}
 				bytes += len(body)
-				envs = append(envs, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, ToIncarnation: to.PID().Incarnation, ToId: to.PID().ID,
+				// to's incarnation, a's own, is 0 on the wire.
+				envs = append(envs, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, ToId: to.PID().ID,
 					BodyType: string(proto.MessageName(m)), Body: body})
 			}
 			if err := l.stream.Send(&procv1.Frame{Envelopes: envs}); err != nil {

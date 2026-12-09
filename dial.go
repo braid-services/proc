@@ -342,11 +342,15 @@ func (n *Node) dial(peer string) (*outLink, error) {
 	// WaitForReady, and the wait for the Hello forever.
 	stop := context.AfterFunc(ctx, unlabelled(scancel))
 	// The link is proto whatever codec DialOptions choose for other calls.
+	enc := &frameEncoder{self: n.id.Incarnation}
 	stream, err := procv1.NewNodeClient(cc).Link(sctx,
-		grpc.ForceCodecV2(frameCodec{}), grpc.CallContentSubtype(grpcproto.Name))
+		grpc.ForceCodecV2(frameCodec{enc}), grpc.CallContentSubtype(grpcproto.Name))
 	var hello *procv1.Hello
 	if err == nil {
 		hello, err = handshake(peer, stream)
+	}
+	if err == nil {
+		enc.to = hello.GetIncarnation() // before the writer starts
 	}
 	if !stop() {
 		// The deadline passed and cancelled the stream, whatever the dial

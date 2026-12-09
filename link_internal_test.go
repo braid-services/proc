@@ -50,11 +50,11 @@ func (s *frameStream) done() []string {
 	return slices.Clone(s.did)
 }
 
-// A frame takes envelopes while they fit its budget with 32 bytes of room
+// A frame takes envelopes while they fit its budget with 48 bytes of room
 // each, as a message must fit MaxMessageSize with as much.
 func TestFramesLeaveRoomAroundEachEnvelope(t *testing.T) {
 	env := sized(t, 100)
-	for budget, want := range map[int]int{2 * (100 + 32): 2, 2*(100+32) - 1: 1} {
+	for budget, want := range map[int]int{2 * (100 + 48): 2, 2*(100+48) - 1: 1} {
 		if n, _ := frameOf([]*procv1.Envelope{env, env}, budget); n != want {
 			t.Fatalf("a budget of %d takes %d envelopes of 100 bytes, want %d", budget, n, want)
 		}
@@ -64,10 +64,10 @@ func TestFramesLeaveRoomAroundEachEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = n.Stop(context.Background()) })
-	if err := n.fits(sized(t, minMessageSize-32)); err != nil {
+	if err := n.fits(sized(t, minMessageSize-48)); err != nil {
 		t.Fatal(err)
 	}
-	if err := n.fits(sized(t, minMessageSize-31)); !errors.Is(err, ErrTooLarge) {
+	if err := n.fits(sized(t, minMessageSize-47)); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("one byte more: %v", err)
 	}
 }

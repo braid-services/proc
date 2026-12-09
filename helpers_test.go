@@ -437,7 +437,7 @@ func linkAs(t *testing.T, cc *grpc.ClientConn, inc, session uint64) (peerLink, *
 func openLink(t *testing.T, cc *grpc.ClientConn, inc, session uint64) (peerLink, *procv1.Hello, error) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ctx = metadata.AppendToOutgoingContext(ctx, "braid-node", "b", "braid-incarnation", strconv.FormatUint(inc, 10),
-		"braid-version", "1", "braid-session", strconv.FormatUint(session, 10))
+		"braid-version", "2", "braid-session", strconv.FormatUint(session, 10))
 	stream, err := procv1.NewNodeClient(cc).Link(ctx)
 	if err == nil {
 		var f *procv1.Frame
