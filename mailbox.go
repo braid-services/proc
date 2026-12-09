@@ -198,7 +198,15 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		p.serveInspect(r)
 	default:
 	}
-	if it, ok, batch := p.next(); ok {
+	// The next item; next passes over a Down Demonitor took back.
+	it, ok := p.mbox.tryPop()
+	batch := p.mbox.tookBatch() // false after a failed pop
+	if it.down != nil && !p.takeDue(it.down.Ref) {
+		var more bool
+		it, ok, more = p.next()
+		batch = batch || more
+	}
+	if ok {
 		if batch {
 			p.busySince.Store(p.sinceStart())
 		}

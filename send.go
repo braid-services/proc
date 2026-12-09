@@ -15,6 +15,9 @@ import (
 // hookSend runs OnSend. md is final: a process's inherited metadata was
 // merged in by the method that sent (see proc.outgoing).
 func (n *Node) hookSend(from PID, sender *proc, pid PID, name string, body proto.Message, md Metadata, call bool) (Metadata, Done) {
+	if len(n.hooks.send) == 0 { // no SendInfo to build
+		return md, nil
+	}
 	s := SendInfo{From: from, To: pid, ToName: name, Body: body, Call: call, Remote: pid.Node != n.id.Name}
 	if sender != nil {
 		s.FromLabel = sender.label

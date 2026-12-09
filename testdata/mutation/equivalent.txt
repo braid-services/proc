@@ -36,6 +36,7 @@ c5a35300d44dba54  link.go rejected peer: drops a log record only
 # nothing reads.
 9616494c6b772e92  dial.go dial scancel() dropped on a failed dial: cc.Close() next ends the stream, and sctx's parent is Background, which keeps no record of it
 b817efe7ae38fbbc  hooks.go joinDone "return dones[0]" removed: the closure that runs them in reverse then calls just that one; only an allocation differs
+748cd9161b3b6526  send.go hookSend "return md, nil" with no send hook removed: thread over no funcs returns md as it was and no Done; only the time a send takes differs
 923ba495870fa9dc  membership.go watchMembership unwatch() dropped for a watch given up: when late, the AfterFunc ran unwatch already; when stopping, the first Stop cancels n.ctx, watching's parent, right after setting the phase
 60e20bbde7430e11  wire.go decodeBody empty-body error dropped: FindMessageByName("") fails anyway, and only the text, which is logged, differs
 39b7ada6a6bb8dde  session.go unsettled without p.announcing != 0, for tearDown's quiet waiter, its only caller: an inbound link's announcement is counted in settling too (installIn settles after linkUp), and an outbound one's runs in finishDial, which Stop waits for too (dialed, n.dialWG); only failCalls may then run while that OnLinkUp does, which nothing orders, and the link is closed already (closeLinks)

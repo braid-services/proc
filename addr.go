@@ -106,7 +106,11 @@ func (a Addr[M]) globalName() string    { return a.global }
 //
 //	reserved, err := stock.Reserve(ctx, p, &Reserve{Sku: "apple", Qty: 2})
 func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) (R, error) {
-	o := originOf(ctx, from)
+	if from == nil {
+		var zero R
+		return zero, errNoSender
+	}
+	o := from.origin(ctx)
 	if o.n == nil {
 		var zero R
 		return zero, errNoSender
@@ -134,7 +138,10 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 //   - ctx's error, if ctx ends before the dial does;
 //   - [ErrNodeStopped], to a peer once the node has stopped.
 func (a Addr[M]) Send(ctx context.Context, from Caller, m M) error {
-	o := originOf(ctx, from)
+	if from == nil {
+		return errNoSender
+	}
+	o := from.origin(ctx)
 	if o.n == nil {
 		return errNoSender
 	}
@@ -164,14 +171,6 @@ func (n *Node) origin(ctx context.Context) origin {
 
 // errNoSender is the error of a send or a call by a nil Caller or *Process.
 var errNoSender = errors.New("proc: a nil Caller sends nothing; Self of a context of no process is nil")
-
-// originOf is from's origin; with no node for a nil from.
-func originOf(ctx context.Context, from Caller) origin {
-	if from == nil {
-		return origin{}
-	}
-	return from.origin(ctx)
-}
 
 func (p *Process[M]) origin(ctx context.Context) origin {
 	if p == nil {

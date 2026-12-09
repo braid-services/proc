@@ -897,7 +897,7 @@ which `Sender` returns, and its metadata over its parent's; the node's
 a call's deadline is set, and what they return is what it returns.
 
 - **Enforced by:** `newProc` puts the process in its `ctx`; `Msg.Context`,
-  `msgContext`; `toMsg` gives a `Msg` its node; `originOf`,
+  `msgContext`; `toMsg` gives a `Msg` its node;
   `Process.origin`, `Send` and `Call` (a nil sender)
 - **Guards:** TestAContextCarriesItsProcessAndSender,
   TestOnContextHooksMakeTheHandlersContext
@@ -905,7 +905,7 @@ a call's deadline is set, and what they return is what it returns.
   TestAContextCarriesItsProcessAndSender. `msgContext` not answering
   `Sender`: both. `toMsg` leaving the node unset, so no hook ran; the
   deadline left off: TestOnContextHooksMakeTheHandlersContext. `origin` of
-  a nil `*Process` unchecked, or `originOf` of a nil `Caller`: a panic in
+  a nil `*Process` unchecked, or `Send` and `Call` of a nil `Caller`: a panic in
   TestAContextCarriesItsProcessAndSender.
 
 ## I43 Wait is answered after the process's other watchers

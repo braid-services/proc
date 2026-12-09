@@ -242,6 +242,48 @@ func TestBusyForCountsFromABatchBegunByADownTakenBack(t *testing.T) {
 	})
 }
 
+// BusyFor counts from a batch taken when Downs that Demonitor took back end
+// the batch before it and begin this one, all of which Receive passes over.
+func TestBusyForCountsFromABatchBetweenDownsTakenBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		sent, taken := make(chan struct{}), make(chan struct{})
+		w, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-sent
+			ending := p.Monitor(proc.Name{Node: "a", Name: "nobody"}) // its Down queued behind the Ping
+			if _, err := p.Receive(); err != nil {                    // a batch of the Ping and that Down
+				return err
+			}
+			p.Demonitor(ending)
+			p.Demonitor(p.Monitor(proc.Name{Node: "a", Name: "nobody"})) // its Down begins the next batch
+			taken <- struct{}{}
+			<-sent
+			time.Sleep(2 * time.Second)
+			if _, err := p.Receive(); err != nil {
+				return err
+			}
+			time.Sleep(time.Second)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		send := func() {
+			if err := w.Send(t.Context(), a, &testpb.Ping{N: 1}); err != nil {
+				t.Fatal(err)
+			}
+			sent <- struct{}{}
+		}
+		send()
+		<-taken
+		send()
+		time.Sleep(2*time.Second + 500*time.Millisecond)
+		if info, _ := a.Process(w.PID()); info.BusyFor != 500*time.Millisecond {
+			t.Fatalf("busy for %v, want 500ms: since the batch it took", info.BusyFor)
+		}
+	})
+}
+
 // Busy counts the time a process spends anywhere but waiting in Receive,
 // waits in Call included, and BusyFor the time since it took the messages
 // queued for it at once.
