@@ -4,7 +4,7 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## v0.3.2 (unreleased)
+## v0.3.2 (2026-12-10)
 
 The wire and the API are unchanged: nodes of v0.3.1 and v0.3.2 share a
 cluster. A link reads its peer's messages with half the allocations.
