@@ -102,6 +102,9 @@ type fakeStream struct {
 	recvErr error
 	recv    chan *procv1.Frame
 	ended   sync.Once
+	// decode puts a frame RecvMsg received in its message; nil decodes it
+	// as gRPC's codec does.
+	decode func(*procv1.Frame, proto.Message) error
 }
 
 // end ends the stream: Recv returns recvErr from then on, as a real stream's
@@ -119,6 +122,27 @@ func (f *fakeStream) Recv() (*procv1.Frame, error) {
 		return env, nil
 	}
 	return nil, f.recvErr
+}
+
+// RecvMsg puts what Recv returns in m, through decode.
+func (f *fakeStream) RecvMsg(m any) error {
+	fr, err := f.Recv()
+	if err != nil {
+		return err
+	}
+	if f.decode != nil {
+		return f.decode(fr, m.(proto.Message))
+	}
+	return grpcDecode(fr, m.(proto.Message))
+}
+
+// grpcDecode unmarshals fr's encoding into m, as gRPC's codec does.
+func grpcDecode(fr *procv1.Frame, m proto.Message) error {
+	b, err := proto.Marshal(fr)
+	if err != nil {
+		return err
+	}
+	return proto.Unmarshal(b, m)
 }
 
 type fakeClientStream struct {

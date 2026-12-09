@@ -45,6 +45,11 @@ c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it 
 
 27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it out of the peer's in (takeLinks, supersede, Stop) closes it
 
+# What a pool saves: allocations only.
+f133d6068c842b32  frame.go takeBufs not taking what framePool gave: a new frameBufs, as when the pool is empty
+30fdf7d16e469534  frame.go release not putting b in framePool: the next frame's frameBufs is a new one, as when the collector emptied the pool
+ed74e9e2bbce05c9  frame.go Reset not releasing b: nothing reaches b once f.bufs is nil, so the collector takes it, and the next frame's frameBufs is a new one
+
 # Only timing tells it apart, judged by hand.
 bb2e6268711fbf0c  link.go writeLoop wrote() dropped after a failed write: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
 a6cc92b1152d2cf9  mailbox.go busyTimes p.busy.Load() == m -> true: a retry for a read torn by a concurrent pause or wake; an untorn read is the same either way

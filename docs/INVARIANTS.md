@@ -938,6 +938,24 @@ processes is the incarnation, then the ID.
 - **Broken on purpose:** `newProc` counting down from `math.MaxUint32`:
   TestIDsGrowInSpawnOrder.
 
+## I45 A frame is dispatched as protobuf decodes it, whole or not at all
+
+A frame a link reads is dispatched as `proto.Unmarshal` decodes it into a
+`Frame`, unknown fields dropped: each envelope, in order, with what it
+carries. A frame that `proto.Unmarshal` does not decode ends the link, and
+none of its envelopes is dispatched, not even those before the one that
+does not decode.
+
+- **Enforced by:** `frameIn`, whose `envelopes` parses the whole frame
+  before `deliver` dispatches any of it (`parseEnvelope`, `consumeTag`,
+  `text`)
+- **Guards:** FuzzFrame, TestAFrameThatDoesNotDecodeIsNotDispatched
+- **Broken on purpose:** `consumeTag` taking a field number past the
+  largest: FuzzFrame. `text` taking what is not UTF-8: FuzzFrame,
+  TestAFrameThatDoesNotDecodeIsNotDispatched. The reader dispatching the
+  envelopes parsed before one that did not decode:
+  TestAFrameThatDoesNotDecodeIsNotDispatched.
+
 ## What this map leaves open
 
 - Breaks that change nothing a test can see, for mutation testing to mark
@@ -950,10 +968,10 @@ processes is the incarnation, then the ID.
     of the inbound reader, which starts on gRPC's handler goroutine.
   - `readFrames` selecting on its stream's context: it would drop only frames
     of a peer that cancelled its stream, and gRPC's server may return that
-    cancel from `Recv` ahead of frames still buffered anyway (its
+    cancel from `RecvMsg` ahead of frames still buffered anyway (its
     `recvBufferReader` selects between the two). What I07 promises holds
-    either way; that "a peer's cancel is seen through Recv, after everything
-    that preceded it" does not, for a cancelled stream. A stream the peer
+    either way; that "a peer's cancel is seen through RecvMsg, after
+    everything that preceded it" does not, for a cancelled stream. A stream the peer
     half-closes, as `Stop` does, ends with `io.EOF` after every frame.
 - `inLink.deliver` dispatching a frame's replies ahead of its other
   envelopes breaks I35 only until it has dispatched the rest of the

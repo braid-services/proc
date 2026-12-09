@@ -96,8 +96,14 @@ func (e settleEnv) stream(t *testing.T, inc string) (*fakeStream, chan error) {
 // recovered, as a recovery interceptor would. The stream ends with the test,
 // as a real one does when its server stops.
 func serveStream(t *testing.T, n *Node, inc string) (*fakeStream, chan error) {
+	return serveDecoding(t, n, inc, nil)
+}
+
+// serveDecoding is serveStream, the frames it receives put in what the
+// reader reads into by decode, or, if nil, as gRPC's codec does.
+func serveDecoding(t *testing.T, n *Node, inc string, decode func(*procv1.Frame, proto.Message) error) (*fakeStream, chan error) {
 	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(mdNode, "b", mdIncarnation, inc, mdVersion, strconv.Itoa(protoVersion)))
-	fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame)}
+	fs := &fakeStream{ctx: ctx, recvErr: io.EOF, recv: make(chan *procv1.Frame), decode: decode}
 	t.Cleanup(fs.end)
 	served := make(chan error, 1)
 	go func() {

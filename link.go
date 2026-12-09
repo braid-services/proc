@@ -294,6 +294,7 @@ type inLink struct {
 	mu      sync.Mutex
 	stopped bool
 	linkStats
+	in frameIn // only the reader touches it
 }
 
 func (l *inLink) info() LinkInfo {
@@ -322,18 +323,18 @@ func (l *inLink) close() {
 
 // deliver dispatches a frame's envelopes in order, unless the link has
 // closed; it reports whether it did.
-func (l *inLink) deliver(n *Node, f *procv1.Frame) bool {
+func (l *inLink) deliver(n *Node, envs []*procv1.Envelope) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stopped {
 		return false
 	}
 	body := 0
-	for _, env := range f.GetEnvelopes() {
+	for _, env := range envs {
 		n.dispatch(l, l.peer.Name, l.policy, env)
 		body += bodySize(env)
 	}
-	l.messages.Add(uint64(len(f.GetEnvelopes())))
+	l.messages.Add(uint64(len(envs)))
 	l.bytes.Add(uint64(body))
 	return true
 }
@@ -502,23 +503,23 @@ func (n *Node) putIn(l *inLink, no helloNo) (began bool) {
 }
 
 // readFrames reads l's stream, dispatching each frame, until the peer ends
-// it or this node closes or cuts the link. Recv cannot be interrupted, so it
+// it or this node closes or cuts the link. A read cannot be interrupted, so it
 // runs on its own goroutine, which also dispatches what it reads (no hop
 // through a channel), and the handler can return when the link is closed
 // from this side. The stream's own context is deliberately not selected on:
-// it reads until Recv fails, so a stream the peer half-closes ends with EOF
+// it reads until a read fails, so a stream the peer half-closes ends with EOF
 // after every frame; one the peer cancels may lose frames gRPC had already
 // buffered.
 func (n *Node) readFrames(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame], l *inLink) error {
 	errs := make(chan error, 1)
 	go unlabelled(func() {
 		for {
-			f, err := stream.Recv()
+			ok, err := n.readFrame(stream, l)
+			l.in.Reset() // a link holds nothing of a frame it read
 			if err != nil {
 				errs <- err
-				return
 			}
-			if !l.deliver(n, f) {
+			if !ok {
 				return
 			}
 		}
@@ -538,6 +539,20 @@ func (n *Node) readFrames(stream grpc.BidiStreamingServer[procv1.Frame, procv1.F
 	}
 	n.inLost(l, err)
 	return nil
+}
+
+// readFrame reads a frame of l's into l.in and dispatches it. It returns
+// false when the link reads no more: the read failed, the frame does not
+// decode, or the link closed.
+func (n *Node) readFrame(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame], l *inLink) (bool, error) {
+	if err := stream.RecvMsg(&l.in); err != nil {
+		return false, err
+	}
+	envs, err := l.in.envelopes()
+	if err != nil {
+		return false, status.Errorf(codes.Internal, "proc: a frame from %s does not decode: %v", l.peer.Name, err)
+	}
+	return l.deliver(n, envs), nil
 }
 
 // refuse turns away a link from an old incarnation of a node.

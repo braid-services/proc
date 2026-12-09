@@ -4,6 +4,45 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.3.2 (unreleased)
+
+The wire and the API are unchanged: nodes of v0.3.1 and v0.3.2 share a
+cluster. A link reads its peer's messages with half the allocations.
+
+```sh
+go get braid.services/proc@v0.3.2
+```
+
+### Changed
+
+- A link's reader no longer decodes each frame into a `Frame` and an
+  `Envelope` a message. It parses the frame's bytes into envelopes, and
+  decodes each body from those bytes, with buffers that links share
+  through a pool. In [the benchmarks](https://github.com/braid-services/benchmarks)
+  on an Apple M3 Max, a stream of remote sends takes about 284 ns a message
+  rather than 328, with 3 allocations rather than 6 and 46% fewer bytes; a
+  remote call takes as long, with 35 allocations rather than 43 and a
+  quarter fewer bytes.
+- A stream interceptor or a stats handler on the server sees each frame
+  a link receives as a message of the package's own, not a
+  `*procv1.Frame`: code that type-asserts `*procv1.Frame` skips those
+  frames. Read through protobuf, as `protojson`, `proto.Marshal`,
+  `proto.Size` and `proto.Clone` read it, it is the frame;
+  `proto.Clone(m.(proto.Message)).(*procv1.Frame)` gives a `Frame` with
+  either version. The reader empties it once the `RecvMsg` that received
+  it has returned and the frame is dispatched, so one kept longer is a
+  copy. A frame that does not decode no longer fails `RecvMsg`: the
+  reader refuses it right after, and the link ends with an `Internal`
+  status, as gRPC's decoding ended it before.
+
+### Added
+
+- A promise named in [docs/INVARIANTS.md](docs/INVARIANTS.md), with
+  guards: a frame is dispatched as `proto.Unmarshal` decodes it, whole or
+  not at all (I45). It held, through gRPC's decoding; the link's own
+  parser keeps it now, and `FuzzFrame` checks the parser against
+  `proto.Unmarshal`.
+
 ## v0.3.1 (2026-12-09)
 
 The wire and the API are unchanged: nodes of v0.3.0 and v0.3.1 share a

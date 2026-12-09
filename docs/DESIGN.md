@@ -117,6 +117,7 @@ The package's files, each one concern:
 | `call.go` | calls both ways: a pending call, an open call, `Reply` |
 | `watch.go` | monitors and links, their `Down`s and exit signals, `Wait` |
 | `wire.go` | an envelope's limits and encoding, and the text that travels |
+| `frame.go` | `frameIn`, what an inbound link reads each frame into, and the parser of its envelopes |
 | `process.go` | `Process`, spawn options, `Spawn`, a process's run and its end |
 | `mailbox.go` | `Msg`, `Receive`, and the busy clock |
 | `addr.go` | `Addr[M]`, typed `Send` and `Call`, `Caller`, metadata |
@@ -425,6 +426,28 @@ What an envelope carries, and why:
   one envelope and nothing waits. The writer sizes each envelope to split
   the batch, and its stream's codec (`frameCodec`) marshals the frame from
   those sizes rather than sizing it again, as gRPC's codec would.
+- **A frame is read as its bytes.** The inbound reader receives each frame
+  into a `frameIn`, whose protobuf methods, which gRPC's codec unmarshals
+  through, copy the frame's encoding into a buffer rather than decode a
+  `Frame`. The reader parses the envelopes into structs, each body aliasing
+  the buffer until it is dispatched, and names a body type registered in
+  the binary with one string per link: a message to a PID, of a registered
+  type and with no metadata, costs no allocation until its body is
+  decoded. It parses the whole frame before it dispatches any of it, and
+  refuses what `proto.Unmarshal` refuses, so a frame that does not decode
+  is not dispatched at all (I45). Once the frame is dispatched, the buffer
+  and the structs go back to a pool (`framePool`) that the collector
+  empties, so a busy link reuses them and an idle one holds none; ones a
+  frame grew past 4 MiB or 16,384 envelopes are not kept. A stats handler
+  or an interceptor that reads or changes the frame through reflection
+  gets it decoded, once, into a `Frame`, which the reader then dispatches,
+  changes included, or refuses if it did not decode; `proto.Size` and
+  `proto.Marshal` read its bytes as they arrived unless it was decoded. The reader reuses the `frameIn` for the
+  next frame and empties it once the `RecvMsg` that received it has
+  returned and the frame is dispatched, so a handler that keeps a frame
+  keeps a copy (`proto.Clone` makes a `Frame`), as gRPC asks of a stats
+  handler's payload. A codec of the server's own that unmarshals through
+  reflection fills a `Frame`, which the reader dispatches as it is.
 - **No node names.** Every envelope on a link goes from a process of the
   node that opened it to one of the node that accepted it, so PIDs travel as
   incarnation and ID, and the reader fills the node names in.
@@ -762,12 +785,12 @@ watch's `noconnection` comes with the end of the session current then, at
 both ends. A watch whose link closes under it needs no cut: the peer sees
 that link end, and declares this node down (I07).
 
-### A link ends as its reader's `Recv` says
+### A link ends as its reader's read says
 
 The inbound handler never selects on its stream's context: it reads until
-`Recv` fails. A stream the peer half-closes, as `Stop` does, ends with
+`RecvMsg` fails. A stream the peer half-closes, as `Stop` does, ends with
 `io.EOF` after every frame; one the peer cancels may lose frames gRPC had
-already buffered, since gRPC's server may return the cancel from `Recv`
+already buffered, since gRPC's server may return the cancel from `RecvMsg`
 ahead of them. The peer is declared down once the reader has dispatched
 what it read (I07).
 

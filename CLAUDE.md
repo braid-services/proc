@@ -28,7 +28,9 @@ the per-peer record under `n.mu`, with `record`, `known` and `prune`; `stale`,
 call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
 their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
 limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
-`fits`, `frameCodec`, the dialer's codec of a link's stream),
+`fits`, `frameCodec`, the dialer's codec of a link's stream), `frame.go`
+(`frameIn`, what an inbound link's reader receives a frame into, and the
+parser of its envelopes),
 `process.go` (`Process`, spawn options, `Spawn`, `spawn` with `newProc` and
 `admitChild`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
@@ -90,7 +92,7 @@ go test -race -count=1 -run '^TestLinkAcrossNodes$' . # one test
 go vet ./... && golangci-lint run ./...              # lint (config in .golangci.yml)
 test -z "$(gofmt -l .)"                              # formatting gate
 buf lint && buf generate                             # after editing a .proto
-go test -run '^$' -fuzz '^FuzzScenario$' -fuzztime 5m .        # FuzzDispatch, FuzzServeLink too
+go test -run '^$' -fuzz '^FuzzScenario$' -fuzztime 5m .        # FuzzDispatch, FuzzServeLink, FuzzFrame too
 go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...  # the nightly stress, for a concurrency change
 (c=$(mktemp -d) && trap 'rm -rf "$c"' EXIT && GOCACHE=$c go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 .)  # mutation: operators flipped, in a throwaway GOCACHE
 ALLOW=testdata/mutation/equivalent.txt scripts/mutate.sh . /tmp/mutation  # mutation: statements and branches removed (go-mutesting, see the script)
@@ -235,7 +237,7 @@ call (`answerTo.via`), and a watch into the watched process's `watchers`;
 newer session that is owed nothing. A watch that gets no link to the peer
 cuts the peer's `in` current then (`placeWatch`, I38), the session it would
 have gone on, so the peer's watches fire as the watcher's does. The inbound
-handler never selects on the stream's context: it reads until `Recv` fails.
+handler never selects on the stream's context: it reads until `RecvMsg` fails.
 A half-closed stream, as `Stop` leaves, ends with EOF after every frame; a cancelled one may lose
 frames gRPC had already buffered (its read picks at random between the two).
 
@@ -323,7 +325,8 @@ that fails without it. The rules most easily broken:
   once and exactly once for a target that ended, nothing is left running. Its
   settle loop waits until a minute passes with nothing new, since processes
   calling themselves keep the cluster busy. `FuzzDispatch` and
-  `FuzzServeLink` feed a node arbitrary frames. CI replays the corpus; the
+  `FuzzServeLink` feed a node arbitrary frames; `FuzzFrame` checks the
+  link's parser of a frame against `proto.Unmarshal`. CI replays the corpus; the
   nightly job fuzzes each target for 15 minutes and prints a failing input,
   which goes under `testdata/fuzz` as a seed. Before a release,
   `campaign.yml`, started by hand, fuzzes each for hours in two jobs and

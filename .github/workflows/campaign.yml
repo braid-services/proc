@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [FuzzDispatch, FuzzServeLink, FuzzScenario]
+        target: [FuzzDispatch, FuzzServeLink, FuzzFrame, FuzzScenario]
         shard: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 360

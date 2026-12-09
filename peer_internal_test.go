@@ -119,7 +119,7 @@ func TestNoDispatchAfterClose(t *testing.T) {
 		n := newTestNode(t, "a")
 		l := &inLink{peer: NodeID{Name: "b"}, done: make(chan struct{})}
 		l.close()
-		if l.deliver(n, &procv1.Frame{Envelopes: []*procv1.Envelope{{}}}) {
+		if l.deliver(n, []*procv1.Envelope{{}}) {
 			t.Fatal("dispatched after close")
 		}
 	})
