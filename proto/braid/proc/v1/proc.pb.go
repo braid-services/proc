@@ -287,10 +287,11 @@ func (x *PID) GetId() uint64 {
 // travels with each envelope. It is one flat message so that decoding one
 // allocates little.
 //
-// On a Link stream, the incarnation of a process with an id is XORed with
-// that of its end of the link: from_incarnation with the dialer's,
-// to_incarnation with the server's (each Hello's incarnation). A process of
-// either node as it runs now is then 0, which is not sent.
+// On a Link stream, each incarnation is XORed with that of its end of the
+// link, from_incarnation with the dialer's and to_incarnation with the
+// server's (each Hello's incarnation), but a reply's from_incarnation and
+// the to_incarnation of a target by to_name, which name none. The node and
+// its processes, as each runs now, are then 0, which is not sent.
 type Envelope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=braid.proc.v1.Kind" json:"kind,omitempty"`

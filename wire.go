@@ -147,8 +147,8 @@ func (c frameCodec) Marshal(v any) (mem.BufferSlice, error) {
 }
 
 // frameEncoder writes the frames of one link's writer: each body type once,
-// in the frame's body_types, and the incarnations of processes XORed with
-// those of the link's ends. It refuses a frame whose text is not UTF-8,
+// in the frame's body_types, and incarnations XORed with those of the
+// link's ends (wireFrom, wireTo). It refuses a frame whose text is not UTF-8,
 // which the peer would not read, as protobuf does, and one with a Hello,
 // which a dialer never sends.
 type frameEncoder struct {
@@ -266,24 +266,26 @@ func (e *frameEncoder) appendEnv(b []byte, env *procv1.Envelope, typ uint32) []b
 	return b
 }
 
-// fromIncarnation and toIncarnation are env's incarnations as the wire has
-// them: XORed, when they name a process, with the dialer's and its peer's.
-func (e *frameEncoder) fromIncarnation(env *procv1.Envelope) uint64 {
-	return xorIncarnation(env.GetFromIncarnation(), env.GetFromId(), e.self)
-}
+func (e *frameEncoder) fromIncarnation(env *procv1.Envelope) uint64 { return wireFrom(env, e.self) }
 
-func (e *frameEncoder) toIncarnation(env *procv1.Envelope) uint64 {
-	return xorIncarnation(env.GetToIncarnation(), env.GetToId(), e.to)
-}
+func (e *frameEncoder) toIncarnation(env *procv1.Envelope) uint64 { return wireTo(env, e.to) }
 
-// xorIncarnation is the incarnation of the process id XORed with that of
-// its end of the link, or, with no process, the incarnation as it is: the
-// wire's form of it, and back.
-func xorIncarnation(incarnation, id, end uint64) uint64 {
-	if id == 0 {
-		return incarnation
+// wireFrom and wireTo are env's incarnations as the wire has them, and back:
+// XORed with those of the link's ends, the dialer's and the server's,
+// unless env has none to send, as a reply names no sender and a target by
+// name no incarnation.
+func wireFrom(env *procv1.Envelope, dialer uint64) uint64 {
+	if env.GetKind() == procv1.Kind_KIND_REPLY {
+		return env.GetFromIncarnation()
 	}
-	return incarnation ^ end
+	return env.GetFromIncarnation() ^ dialer
+}
+
+func wireTo(env *procv1.Envelope, server uint64) uint64 {
+	if env.GetToName() != "" {
+		return env.GetToIncarnation()
+	}
+	return env.GetToIncarnation() ^ server
 }
 
 // varintField and bytesField are the sizes of a field of a number below 16

@@ -61,8 +61,8 @@ func TestABodylessReplyFitsTheLeastMessageSize(t *testing.T) {
 
 // A frame the dialer writes, in a buffer of its own or a pooled one, reads
 // back as it was sent. It names each body type once, by index, and no
-// incarnation of a process of either end as it runs now, but that of one
-// of an earlier incarnation. The writer's next frame names only its own
+// incarnation of either end or its processes as each runs now, but that of
+// one of an earlier incarnation. The writer's next frame names only its own
 // body types, and it keeps no burst's room.
 // Guards I45.
 func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
@@ -74,6 +74,8 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 			{Kind: procv1.Kind_KIND_CALL, FromIncarnation: dialer, FromId: 2, ToName: "p", Ref: 7,
 				BodyType: "b.T", Metadata: map[string]string{"k": "v"}},
 			{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: server, ToId: 3, Ref: 7, BodyType: "a.T"},
+			{Kind: procv1.Kind_KIND_SEND, FromIncarnation: dialer, ToIncarnation: server, ToId: 3}, // from the node
+			{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: server, Ref: 8},                          // to the node
 			{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: dialer - 1, FromId: 2, ToIncarnation: server, ToId: 3, Ref: 9},
 		}}
 		got, err := frameCodec{&frameEncoder{self: dialer, to: server}}.Marshal(f)
@@ -90,7 +92,7 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 			t.Errorf("body of %d bytes: body types %q", body, w.GetBodyTypes())
 		}
 		for i, env := range w.GetEnvelopes() {
-			if env.GetBodyType() != "" || i < 3 && (env.GetFromIncarnation() != 0 || env.GetToIncarnation() != 0) {
+			if env.GetBodyType() != "" || i < len(f.Envelopes)-1 && (env.GetFromIncarnation() != 0 || env.GetToIncarnation() != 0) {
 				t.Errorf("body of %d bytes: envelope %d written as %v", body, i, env)
 			}
 		}

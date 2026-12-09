@@ -70,9 +70,12 @@ func frameSeeds(t testing.TB) [][]byte {
 		slices.Concat(envs(varint(14, 1<<32|1)), envs(str(10, "x")), str(2, "a")),
 		slices.Concat(str(2, "a"), envs(varint(14, 2))),
 		slices.Concat(str(2, "\xff"), envs(varint(14, 1))),
-		// Incarnations of processes and of none, from the dialer and to it.
+		// Incarnations of processes and of the nodes, from the dialer and to
+		// it, and those a reply and a target by name leave as they are.
 		envs(slices.Concat(varint(2, 3), varint(3, 1), varint(4, 1<<40), varint(5, 2))),
 		envs(slices.Concat(varint(2, 3), varint(4, 1<<40), varint(5, 2))),
+		envs(slices.Concat(varint(1, uint64(procv1.Kind_KIND_REPLY)), varint(2, 3), varint(4, 1<<40))),
+		envs(slices.Concat(varint(2, 3), varint(4, 1<<40), str(6, "n"))),
 		slices.Concat(tag(20, protowire.StartGroupType), varint(1, 1), tag(20, protowire.EndGroupType)),
 		// Fields of an envelope it does not know, or of a type not theirs.
 		envs(slices.Concat(str(1, "x"), varint(6, 1), tag(11, protowire.Fixed64Type), make([]byte, 8),
@@ -204,10 +207,10 @@ func wantSent(fr *procv1.Frame, from, self uint64) bool {
 			}
 			env.BodyType, env.BodyTypeIndex = fr.GetBodyTypes()[i-1], 0
 		}
-		if env.GetFromId() != 0 {
+		if env.GetKind() != procv1.Kind_KIND_REPLY {
 			env.FromIncarnation ^= from
 		}
-		if env.GetToId() != 0 {
+		if env.GetToName() == "" {
 			env.ToIncarnation ^= self
 		}
 	}

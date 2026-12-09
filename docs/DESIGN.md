@@ -434,13 +434,16 @@ What an envelope carries, and why:
   (`frameCodec`) writes a frame itself (`frameEncoder`), not through
   protobuf. It names each body type once a frame, in `body_types`, and an
   envelope its type by its place there, from 1 (`body_type_index`). It
-  XORs the incarnation of a process with an id with that of its end of the
-  link, the dialer's for `from_incarnation` and the server's for
-  `to_incarnation`, both known from the handshake, so a process of either
-  node as it runs now sends none; a `Down` for a process of an earlier
-  incarnation sends the difference, and a reply or a send by name, with no
-  id, sends the incarnation as it is. A send of a 4-byte message to a PID
-  takes 16 bytes in a frame of many, rather than 59, and 41 alone. As
+  XORs each incarnation with that of its end of the link, the dialer's for
+  `from_incarnation` and the server's for `to_incarnation`, both known
+  from the handshake, so the node and its processes as each runs now send
+  none; a `Down` for a process of an earlier incarnation sends the
+  difference, and one for a name no process held, from incarnation 0, the
+  dialer's. A reply names no sender and a target by name no
+  incarnation, so their 0 goes as it is: the reader tells them by kind and
+  by `to_name`, which the XOR leaves alone. A send of a 4-byte message to
+  a PID from a process takes 16 bytes in a frame of many, rather than 59,
+  and 41 alone; from the node itself, 14 rather than 57. As
   protobuf would, the codec refuses a frame whose text is not UTF-8, which
   the peer could not read, so a write fails rather than the peer's link;
   it refuses a Hello too, which a dialer never sends. A frame's table is

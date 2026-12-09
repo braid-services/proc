@@ -21,16 +21,17 @@ go get braid.services/proc@v0.4.0
 
 - A frame names each body type once, in `Frame.body_types`, and an
   envelope its type by its place there (`Envelope.body_type_index`),
-  rather than by name. The incarnation of a process with an id goes XORed
-  with that of its end of the link, so a process of either node as it
-  runs now sends none. A send of a 4-byte message to a PID takes 16 bytes
-  in a frame of many rather than 59, and 41 alone.
+  rather than by name. Each incarnation goes XORed with that of its end
+  of the link, so the node and its processes as each runs now send none.
+  A send of a 4-byte message to a PID from a process takes 16 bytes in a
+  frame of many rather than 59, and 41 alone; from the node itself, 14
+  rather than 57.
 - A stream of remote sends in
   [the benchmarks](https://github.com/braid-services/benchmarks), on an
-  Apple M3 Max, takes 284 to 440 ns a message rather than 278 to 328, and
-  allocates a fifth more bytes. Its writer, quicker now, often keeps up
-  with its sender, and then writes frames of 20 to 40 messages rather than
-  500, each a wake for the reader. A remote call takes as long.
+  Apple M3 Max, takes 467 to 499 ns a message rather than 279 to 309, and
+  allocates two fifths more bytes. Its writer, quicker now, keeps up with
+  its sender, and writes frames of about 26 messages rather than 500, each
+  a gRPC message and a wake for the reader. A remote call takes as long.
 - A stream interceptor or a stats handler that reads a frame through
   reflection, while the `RecvMsg` that received it runs, sees it as the
   wire has it: body types by index, and incarnations XORed.

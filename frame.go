@@ -263,7 +263,7 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, error) {
 
 // asSent turns envs from the wire's form into what their sender sent: each
 // body type named by its index into types, and each incarnation XORed back
-// (see xorIncarnation).
+// (wireFrom, wireTo).
 func (f *frameIn) asSent(envs []*procv1.Envelope, types []string) error {
 	for _, env := range envs {
 		if i := env.GetBodyTypeIndex(); i != 0 {
@@ -272,8 +272,7 @@ func (f *frameIn) asSent(envs []*procv1.Envelope, types []string) error {
 			}
 			env.BodyType, env.BodyTypeIndex = types[i-1], 0
 		}
-		env.FromIncarnation = xorIncarnation(env.GetFromIncarnation(), env.GetFromId(), f.from)
-		env.ToIncarnation = xorIncarnation(env.GetToIncarnation(), env.GetToId(), f.self)
+		env.FromIncarnation, env.ToIncarnation = wireFrom(env, f.from), wireTo(env, f.self)
 	}
 	return nil
 }
