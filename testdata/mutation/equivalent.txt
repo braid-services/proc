@@ -51,6 +51,9 @@ f133d6068c842b32  frame.go takeBufs not taking what framePool gave: a new frameB
 ed74e9e2bbce05c9  frame.go Reset not releasing b: nothing reaches b once f.bufs is nil, so the collector takes it, and the next frame's frameBufs is a new one
 e03972c299e5ad41  wire.go frameCodec.Marshal writing a frame below gRPC's pooling threshold into a pooled buffer: the same bytes, which gRPC frees back to its pool
 
+# A fast path skipped: the exact path after it gives the same answer.
+c5a9eb70189ceaf1  wire.go fits returning early when sizeBound is within the limit emptied: proto.Size, which sizeBound is never under, then passes the envelope too
+
 # Only timing tells it apart, judged by hand.
 bb2e6268711fbf0c  link.go writeLoop wrote() dropped after a failed write: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
 a6cc92b1152d2cf9  mailbox.go busyTimes p.busy.Load() == m -> true: a retry for a read torn by a concurrent pause or wake; an untorn read is the same either way

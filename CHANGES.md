@@ -7,8 +7,10 @@ new one can share a cluster.
 ## v0.4.1 (unreleased)
 
 The wire and the API are unchanged: nodes of v0.4.0 and v0.4.1 share a
-cluster. A stream of remote sends is about as fast as in v0.3.2 again on
-an Apple M3 Max, and faster on Linux.
+cluster. A stream of remote sends is faster than in v0.3.2: in
+[the benchmarks](https://github.com/braid-services/benchmarks), 263 to 285
+ns a message on an Apple M3 Max, rather than 279 to 309, and on Linux, in
+a container on the same machine, about 230 rather than 297.
 
 ```sh
 go get braid.services/proc@v0.4.1
@@ -16,17 +18,21 @@ go get braid.services/proc@v0.4.1
 
 ### Fixed
 
-- A stream of remote sends had slowed in v0.4.0: it took 467 to 499 ns a
-  message rather than 279 to 309 in
-  [the benchmarks](https://github.com/braid-services/benchmarks) on an
-  Apple M3 Max, and on Linux, in a container on the same machine, 338
-  rather than 297. A link's writer allocated its senders' next buffer
-  while it held the queue's lock, and a send that came meanwhile waited
-  for it, parked. v0.4.0's writer, quicker, took the queue far more
-  often: on the M3 Max, for frames of about 26 messages rather than 500.
-  It now allocates the buffer outside the lock, after each batch it
-  takes, for the next, and the stream takes 275 to 338 ns a message on
-  the M3 Max and 267 to 276 on Linux.
+- A stream of remote sends had slowed in v0.4.0, to 467 to 499 ns a
+  message on the M3 Max and 338 on Linux. A link's writer allocated its
+  senders' next buffer while it held the queue's lock, and a send that
+  came meanwhile waited for it, parked. v0.4.0's writer, quicker, took
+  the queue far more often: on the M3 Max, for frames of about 26
+  messages rather than 500. It now allocates the buffer outside the lock,
+  after each batch it takes, for the next.
+
+### Changed
+
+- A remote send or call held its envelope to `Config.MaxMessageSize` by
+  measuring it with `proto.Size` before queuing it, which took twice as
+  long as encoding a small message. It now adds up the lengths of the
+  envelope's text, bytes and metadata, with room for the rest, and
+  measures one with `proto.Size` only near the limit.
 
 ## v0.4.0 (2026-12-10)
 

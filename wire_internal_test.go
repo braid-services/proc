@@ -11,7 +11,9 @@ import (
 
 	"google.golang.org/grpc/encoding"
 	grpcproto "google.golang.org/grpc/encoding/proto"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -26,6 +28,57 @@ func TestFitsUpToTheDefaultLimit(t *testing.T) {
 	}
 	if err := n.fits(sized(t, limit+1)); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("a byte over: %v", err)
+	}
+}
+
+// sizeBound is never under the size of an envelope with every field set,
+// and one unknown, nor over it by more than scalarSlack, at lengths either
+// side of where a varint takes another byte.
+func TestSizeBoundIsTheSizeOrJustOver(t *testing.T) {
+	for _, n := range []int{0, 1, 127, 128, 16383, 16384, 1 << 21} {
+		env := &procv1.Envelope{}
+		fill(t, env.ProtoReflect(), n)
+		env.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 99, protowire.BytesType), make([]byte, n)))
+		if size, bound := proto.Size(env), sizeBound(env); bound < size || bound > size+scalarSlack {
+			t.Fatalf("text %d long: bound %d, size %d", n, bound, size)
+		}
+	}
+}
+
+// fill sets every field of m, scalars to what encodes longest, and text,
+// bytes and each of two metadata entries to n bytes. A field of a kind it
+// does not know fails t, so that a field added to the wire is bounded too.
+func fill(t *testing.T, m protoreflect.Message, n int) {
+	t.Helper()
+	text := strings.Repeat("x", n)
+	fields := m.Descriptor().Fields()
+	for i := range fields.Len() {
+		fd := fields.Get(i)
+		switch {
+		case fd.IsMap() && fd.MapKey().Kind() == protoreflect.StringKind && fd.MapValue().Kind() == protoreflect.StringKind:
+			mp := m.Mutable(fd).Map()
+			for _, k := range []string{text, text + "y"} {
+				mp.Set(protoreflect.ValueOfString(k).MapKey(), protoreflect.ValueOfString(text))
+			}
+		case fd.IsMap() || fd.IsList():
+			t.Fatalf("%s: a field sizeBound does not know", fd.FullName())
+		case fd.Kind() == protoreflect.MessageKind:
+			fill(t, m.Mutable(fd).Message(), n)
+		case fd.Kind() == protoreflect.EnumKind:
+			m.Set(fd, protoreflect.ValueOfEnum(-1))
+		case fd.Kind() == protoreflect.Uint64Kind:
+			m.Set(fd, protoreflect.ValueOfUint64(math.MaxUint64))
+		case fd.Kind() == protoreflect.Uint32Kind:
+			m.Set(fd, protoreflect.ValueOfUint32(math.MaxUint32))
+		case fd.Kind() == protoreflect.Int64Kind:
+			m.Set(fd, protoreflect.ValueOfInt64(-1))
+		case fd.Kind() == protoreflect.StringKind:
+			m.Set(fd, protoreflect.ValueOfString(text))
+		case fd.Kind() == protoreflect.BytesKind:
+			m.Set(fd, protoreflect.ValueOfBytes([]byte(text)))
+		default:
+			t.Fatalf("%s: a field sizeBound does not know", fd.FullName())
+		}
 	}
 }
 

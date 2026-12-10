@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -109,12 +110,39 @@ func (n *Node) encode(env *procv1.Envelope, m proto.Message) error {
 }
 
 // fits fails an envelope larger than a peer's server takes, which would end
-// the link it went on.
+// the link it went on. sizeBound settles all but an envelope near the
+// limit, which proto.Size does.
 func (n *Node) fits(env *procv1.Envelope) error {
-	if size, limit := proto.Size(env), n.cfg.MaxMessageSize-frameOverhead; size > limit {
+	limit := n.cfg.MaxMessageSize - frameOverhead
+	if sizeBound(env) <= limit { //nomutant:conditionals-boundary at the bound, proto.Size settles it the same
+		return nil
+	}
+	if size := proto.Size(env); size > limit {
 		return fmt.Errorf("%w: %d bytes encoded, Config.MaxMessageSize allows %d", ErrTooLarge, size, limit)
 	}
 	return nil
+}
+
+// scalarSlack is what an envelope's nine scalar fields take at most: a
+// byte of tag and ten of varint each.
+const scalarSlack = 9 * (1 + binary.MaxVarintLen64)
+
+// sizeBound is at least proto.Size(env): its text, bytes, Hello, metadata
+// and unknown fields as protobuf encodes them, empty or not, each tag one
+// byte as its field number is under 16, and scalarSlack for the rest.
+func sizeBound(env *procv1.Envelope) int {
+	size := scalarSlack + len(env.ProtoReflect().GetUnknown())
+	for _, s := range []string{env.GetToName(), env.GetReason(), env.GetBodyType()} {
+		size += 1 + protowire.SizeBytes(len(s))
+	}
+	size += 1 + protowire.SizeBytes(len(env.GetBody()))
+	if h := env.GetHello(); h != nil {
+		size += 1 + protowire.SizeBytes(proto.Size(h))
+	}
+	for k, v := range env.GetMetadata() {
+		size += 1 + protowire.SizeBytes(2+protowire.SizeBytes(len(k))+protowire.SizeBytes(len(v)))
+	}
+	return size
 }
 
 // frameCodec is the dialer's codec of a link's stream. A Frame it writes

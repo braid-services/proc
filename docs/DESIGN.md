@@ -1525,9 +1525,10 @@ What belongs to the core and is not done, roughly in order:
   traces against two real nodes, so that CI, not review, holds the model and
   the code to each other.
 - **One bound for a link's queue.** `MaxQueuedBytes` counts message
-  bodies; counting each envelope's encoded size instead, which `fits`
-  already computes for every remote send and call, would cover floods of
-  small envelopes, and `MaxQueued` could then go.
+  bodies; counting each envelope's size instead, which `fits` already
+  bounds for the sends, calls and replies that go through `encode`
+  (`sizeBound`), would cover floods of small envelopes, and `MaxQueued`
+  could then go; exits, watches and `Down`s would need it too.
 - **Message size limits told to peers**, as ergo's handshake does: a node's
   `Hello` would carry what its server takes, and a sender would check each
   peer's. Deferred: the node cannot read its server's limit, and the
