@@ -4,7 +4,7 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## v0.4.0 (unreleased)
+## v0.4.0 (2026-12-10)
 
 The wire changes, and only the wire: the API is as it was, but a node of
 v0.4.0 and one of an earlier release refuse each other's links, as their
@@ -31,7 +31,10 @@ go get braid.services/proc@v0.4.0
   Apple M3 Max, takes 467 to 499 ns a message rather than 279 to 309, and
   allocates two fifths more bytes. Its writer, quicker now, keeps up with
   its sender, and writes frames of about 26 messages rather than 500, each
-  a gRPC message and a wake for the reader. A remote call takes as long.
+  a gRPC message and a wake for the reader. On Linux, in a container on
+  the same machine, frames hold thousands of messages either way, and the
+  stream takes 338 ns a message rather than 297. A remote call takes as
+  long.
 - A stream interceptor or a stats handler that reads a frame through
   reflection, while the `RecvMsg` that received it runs, sees it as the
   wire has it: body types by index, and incarnations XORed.

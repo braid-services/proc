@@ -65,6 +65,7 @@ test named was written then, and fails with the edit.
 - [I42](#i42-a-context-names-its-process-and-its-message-its-sender): A context names its process, and its message its sender
 - [I43](#i43-wait-is-answered-after-the-processs-other-watchers): Wait is answered after the process's other watchers
 - [I44](#i44-a-node-numbers-its-processes-in-spawn-order): A node numbers its processes in spawn order
+- [I45](#i45-a-frame-is-dispatched-as-its-dialer-sent-it-whole-or-not-at-all): A frame is dispatched as its dialer sent it, whole or not at all
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
