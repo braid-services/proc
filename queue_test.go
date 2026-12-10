@@ -112,12 +112,21 @@ func TestLinkQueueDrains(t *testing.T) {
 		d := newLinkQueue()
 		offerUnbounded(d, env(1))
 		offerUnbounded(d, env(2))
-		if b := d.drain(); len(b) != 2 || waiting(d) != 0 {
-			t.Fatalf("batch %v", envRefs(b))
+		first := d.drain()
+		if len(first) != 2 || waiting(d) != 0 {
+			t.Fatalf("batch %v", envRefs(first))
 		}
 		offerUnbounded(d, env(3))
 		if b := d.drain(); !slices.Equal(envRefs(b), []uint64{3}) {
 			t.Fatalf("batch %v", envRefs(b))
+		}
+		if cap(d.in) != 2 {
+			t.Fatalf("the producers' buffer holds %d, not the first batch's 2", cap(d.in))
+		}
+		offerUnbounded(d, env(4))
+		offerUnbounded(d, env(5))
+		if b := d.drain(); !slices.Equal(envRefs(b), []uint64{4, 5}) || !slices.Equal(envRefs(first), []uint64{1, 2}) {
+			t.Fatalf("batch %v, the first %v", envRefs(b), envRefs(first)) // a batch's buffer never goes back to the producers
 		}
 		if d.drain() != nil {
 			t.Fatal("an empty queue drained a batch")

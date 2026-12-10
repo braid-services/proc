@@ -165,6 +165,8 @@ type linkQueue struct {
 	in     []*procv1.Envelope
 	closed bool
 	notify chan struct{} // capacity 1; single consumer
+	// spare is the producers' next buffer, empty; consumer only.
+	spare []*procv1.Envelope
 
 	// What offer counts: items offered and not yet released, which the
 	// consumer does once it is done with them rather than when it takes
@@ -229,17 +231,20 @@ func (q *linkQueue) holding() (items, bytes int) {
 	return int(q.held), int(q.heldBytes)
 }
 
-// drain takes everything queued. The slice is the consumer's, never reused
-// by the queue: a link's writer hands it to gRPC, which may read it after
-// Send returns. Consumer only.
+// drain takes everything queued and gives the producers spare, allocated
+// outside the lock as large as the last batch. The slice is the consumer's,
+// never reused by the queue: a link's writer hands it to gRPC, which may
+// read it after Send returns. Consumer only.
 func (q *linkQueue) drain() []*procv1.Envelope {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	if len(q.in) == 0 {
+		q.mu.Unlock()
 		return nil // never the producers' buffer
 	}
 	batch := q.in
-	q.in = make([]*procv1.Envelope, 0, len(batch))
+	q.in = q.spare
+	q.mu.Unlock()
+	q.spare = make([]*procv1.Envelope, 0, len(batch))
 	return batch
 }
 

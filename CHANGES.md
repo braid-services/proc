@@ -4,6 +4,30 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.4.1 (unreleased)
+
+The wire and the API are unchanged: nodes of v0.4.0 and v0.4.1 share a
+cluster. A stream of remote sends is about as fast as in v0.3.2 again on
+an Apple M3 Max, and faster on Linux.
+
+```sh
+go get braid.services/proc@v0.4.1
+```
+
+### Fixed
+
+- A stream of remote sends had slowed in v0.4.0: it took 467 to 499 ns a
+  message rather than 279 to 309 in
+  [the benchmarks](https://github.com/braid-services/benchmarks) on an
+  Apple M3 Max, and on Linux, in a container on the same machine, 338
+  rather than 297. A link's writer allocated its senders' next buffer
+  while it held the queue's lock, and a send that came meanwhile waited
+  for it, parked. v0.4.0's writer, quicker, took the queue far more
+  often: on the M3 Max, for frames of about 26 messages rather than 500.
+  It now allocates the buffer outside the lock, after each batch it
+  takes, for the next, and the stream takes 275 to 338 ns a message on
+  the M3 Max and 267 to 276 on Linux.
+
 ## v0.4.0 (2026-12-10)
 
 The wire changes, and only the wire: the API is as it was, but a node of
