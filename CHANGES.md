@@ -4,7 +4,7 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## v0.4.1 (unreleased)
+## v0.4.1 (2026-12-10)
 
 The wire and the API are unchanged: nodes of v0.4.0 and v0.4.1 share a
 cluster. A stream of remote sends is faster than in v0.3.2: in
