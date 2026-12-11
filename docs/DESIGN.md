@@ -816,7 +816,12 @@ half a millisecond for a frame of 16,384 envelopes, the most a writer puts
 in one. Under macOS, with 16 messages in flight over in-memory
 connections, a message took 765 ns rather than 680; over TCP, and under
 Linux, as long. A frame of one envelope, as a call or a message at low
-load travels, waits for nothing. Local sends, the `Down`s and exits a link
+load travels, waits for nothing. Measured again, 8 rounds each,
+signalling each message at once moved no median, 99th or 99.9th
+percentile of `Latency` over TCP, a burst of 1, 16 or 256 every 100µs,
+under either OS. Under Linux a stream 256 ahead over in-memory
+connections took 6% longer; under macOS a remote flood took 43% longer,
+and a stream 16 ahead 11% less. Local sends, the `Down`s and exits a link
 carries, and a process whose mailbox is bounded are signalled at once: a
 bounded process drains while the frame is dispatched, rather than refuse
 what the frame brings past its limit.
@@ -1290,7 +1295,10 @@ the mailbox's lock, where the depth and a limit are read; what is left at
 exit comes off it too. On amd64 each atomic write is a full fence, and what
 sends inherit shares a cache line with what senders read of the process:
 with four more atomic writes on every message, a local stream took 1.7
-times as long.
+times as long. Counting every item as the process keeps it rather than
+as `tryPop` takes it, so that a `Down` is counted as any other, makes the
+same write later: with `procs` a `sync.Map`, a local flood took 31% longer
+under Linux, and twice as long under macOS.
 
 **A stream's speed depends on which side is ahead.** A sender ahead of its
 receiver fills the producers' buffer while the receiver works through the
@@ -1354,7 +1362,10 @@ processes and marks fill three quarters of it, or when exits leave it four
 times longer than it would be built, so its size follows the processes that
 run. On an M3 Max a lookup takes 3.4 ns, a `sync.Map`'s 10.7, and a map
 read under `n.mu` 5.7, its read lock a write to one word that every sender
-on the node makes.
+on the node makes. With `procs` a `sync.Map`, as `names` is, under Linux a
+local stream 16 ahead took 7.6% longer, a traced one 256 ahead 11.5%, and
+a spawn two allocations more, in 6 rounds; only a traced call between
+nodes took less, 2.9%.
 
 **`LinkInfo` per peer and direction:** state (`LinkUp`, or `LinkDown` for a
 peer whose dials are backed off), established at, reconnects, sessions
