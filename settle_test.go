@@ -65,7 +65,7 @@ func newSettleEnv(t *testing.T) settleEnv {
 	})
 	p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 	n.mu.Lock()
-	n.procs.store(5, p)
+	n.procs.store(p)
 	n.mu.Unlock()
 	return settleEnv{n, h, p}
 }

@@ -501,7 +501,7 @@ func newReaderEnv(t *testing.T, decode func(*procv1.Frame, proto.Message) error)
 	p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox(),
 		accept: func(m proto.Message) bool { _, ok := m.(*procv1.Hello); return ok }}
 	n.mu.Lock()
-	n.procs.store(5, p)
+	n.procs.store(p)
 	n.mu.Unlock()
 	fs, served := serveDecoding(t, n, "1", decode)
 	return readerEnv{p, fs, served, downs}

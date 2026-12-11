@@ -294,7 +294,7 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts) (Ref, error) {
 	if o.name != "" {
 		n.names.store(o.name, p)
 	}
-	n.procs.store(p.pid.ID, p)
+	n.procs.store(p)
 	n.wg.Add(1)
 	return ref, nil
 }

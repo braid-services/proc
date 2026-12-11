@@ -749,9 +749,10 @@ spawn may take the name at once.
 
 - **Enforced by:** `terminate` sets `exited` and deletes the process from
   `procs` and `names` in one critical section, `n.mu` with its `mu` inside;
-  what reads them without a lock sees a delete made before it, a
-  `sync.Map`'s load, and reads again under `n.mu` what it missed
-  (`registry.load`, I46)
+  what reads them without a lock sees a delete made before it, which the
+  table of `procs` it loads, or the `sync.Map` of `names`, holds no more,
+  and reads again under `n.mu` what it missed (`procTable.load`,
+  `registry.load`, I46)
 - **Guards:** TestAProcessFoundExitedHasLeftTheRegistry
 - **Broken on purpose:** `terminate` deleted the process under `n.mu`
   after setting `exited` under its `mu`, as it did until 2026-12-05:
@@ -981,14 +982,16 @@ a spawn and an exit write them one after the other.
 - **Enforced by:** `admitChild` and `terminate` write `procs` and `names`
   under `n.mu`, a name stored before its PID and deleted before it, so that
   a name is held without its PID only while a spawn holds `n.mu`;
-  `registry.load` reads with no lock what it finds, and reads again under
-  `n.mu`, once such a write is done, what it misses
+  `procTable.load` and `registry.load` read with no lock what they find,
+  and read again under `n.mu`, once such a write is done, what they miss
 - **Guards:** TestANameAndItsPIDComeAndGoAsOne
 - **Broken on purpose:** `registry.load` reading once, with no lock:
   TestANameAndItsPIDComeAndGoAsOne fails in 10 runs of 10 on 2, 4 and 8
   CPUs, never on 1, its name found before its PID on a spawn. With the
   PID stored first, so that only an exit is torn: the same, its PID gone
-  before its name. `terminate` deleting the PID first, as it did until
+  before its name. `procTable.load` reading once, `procs` a table of slots
+  since 2026-12-11: the same, in 10 runs of 10 on 2, 4 and 8 CPUs, and in
+  none on one. `terminate` deleting the PID first, as it did until
   2026-12-11, lets a `Whereis` between the two deletes find a name whose
   PID is gone: no test fails, as one that finds the name just before the
   exit gives the same answers.

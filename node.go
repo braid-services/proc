@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/bits"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -203,8 +204,8 @@ type Node struct {
 	// link only read, so they take mu shared; deliveries find their process
 	// in procs or names, which take no lock to read.
 	mu      sync.RWMutex
-	procs   registry[uint64]      // this node's processes, by ID
-	names   registry[string]      // this node's processes, by name (WithName)
+	procs   procTable             // this node's processes, by ID
+	names   registry              // this node's processes, by name (WithName)
 	peers   map[string]*peerState // per peer name, its links, its dial and its sessions (see peerState)
 	hellos  atomic.Uint64         // numbers the Hellos of inbound links
 	members map[string]Member     // what Membership reports up, by name (see Members)
@@ -280,6 +281,7 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	n.settled = sync.NewCond(&n.mu)
 	n.procs.mu, n.names.mu = &n.mu, &n.mu
+	n.procs.resize() // its first table, empty
 	n.linkBound = bound{items: int64(cfg.MaxQueued), bytes: int64(cfg.MaxQueuedBytes)}
 	n.log = cfg.Logger.With("node", cfg.Name)
 	return n, nil
@@ -607,21 +609,20 @@ func (n *Node) lookup(pid PID, name string) *proc {
 	return n.procs.load(pid.ID)
 }
 
-// registry holds the node's processes by one key. It is written under
-// Node.mu, and a delivery reads it with no lock: a process found exited
-// under its mu has left it, since terminate deletes it before it lets go of
-// that lock, and a sync.Map's load sees what was deleted before it.
-type registry[K comparable] struct {
-	mu  *sync.RWMutex // Node.mu
-	m   sync.Map      // K to *proc
-	len int           // under mu
+// registry holds the node's processes by name. It is written under Node.mu,
+// and a delivery reads it with no lock: a process found exited under its mu
+// has left it, since terminate deletes it before it lets go of that lock,
+// and a sync.Map's load sees what was deleted before it.
+type registry struct {
+	mu *sync.RWMutex // Node.mu
+	m  sync.Map      // name to *proc
 }
 
 // load is what k holds, read with no lock when it holds something. spawn
 // and terminate write procs and names one after the other, under mu: a miss
-// waits for such a write to finish and reads again, so neither map is seen
+// waits for such a write to finish and reads again, so neither is seen
 // changed without the other. Not under mu.
-func (r *registry[K]) load(k K) *proc {
+func (r *registry) load(k string) *proc {
 	if p := r.get(k); p != nil { //nomutant:conditionals-negation reading hits under mu rather than misses keeps the maps in step too, only slower
 		return p
 	}
@@ -631,32 +632,141 @@ func (r *registry[K]) load(k K) *proc {
 }
 
 // get is what k holds as the map has it, which under mu is the registry's.
-func (r *registry[K]) get(k K) *proc {
+func (r *registry) get(k string) *proc {
 	v, _ := r.m.Load(k)
 	p, _ := v.(*proc)
 	return p
 }
 
 // store registers p under k, which holds none. Under Node.mu.
-func (r *registry[K]) store(k K, p *proc) {
-	r.m.Store(k, p)
-	r.len++
-}
+func (r *registry) store(k string, p *proc) { r.m.Store(k, p) }
 
 // delete removes what k holds, if anything. Under Node.mu.
-func (r *registry[K]) delete(k K) {
-	if _, ok := r.m.LoadAndDelete(k); ok {
-		r.len--
+func (r *registry) delete(k string) { r.m.Delete(k) }
+
+// procTable holds the node's processes by ID, each in the first slot,
+// wrapping, that was free when it was spawned from its ID's: the ID times
+// spread. IDs are never reused, so a slot an exit frees holds gone, which a
+// later spawn may take.
+// It is written under Node.mu and read as a registry is: a table replaced
+// since its reader loaded it holds only processes that were registered as
+// the read began, or have exited since, which their mu says.
+type procTable struct {
+	mu    *sync.RWMutex                          // Node.mu
+	slots atomic.Pointer[[]atomic.Pointer[proc]] // a power of two long, at least a quarter nil
+	len   int                                    // processes held, under mu
+	used  int                                    // slots not nil, under mu
+}
+
+// spread is 2^64 over the golden ratio. Odd, so only IDs equal modulo a
+// table's length share a slot, it lays IDs handed out in order evenly over
+// the table rather than in a run that a later ID would probe through.
+const spread = 0x9e3779b97f4a7c15
+
+// slotsFor is the length of a table built for n processes: over four slots
+// each, and at least 64.
+func slotsFor(n int) int { return max(64, 1<<bits.Len(uint(4*n))) }
+
+// gone marks a slot whose process has exited.
+var gone = &proc{}
+
+// load is the process with ID id, read with no lock when it is found. As
+// registry.load does, a miss waits for a write under mu to finish and reads
+// again. Not under mu.
+func (t *procTable) load(id uint64) *proc {
+	if p := t.get(id); p != nil { //nomutant:conditionals-negation reading hits under mu rather than misses keeps the maps in step too, only slower
+		return p
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.get(id)
+}
+
+// get is the process with ID id as the table has it, which under mu is the
+// node's.
+func (t *procTable) get(id uint64) *proc {
+	_, p := find(*t.slots.Load(), id)
+	return p
+}
+
+// find is the slot of s that holds the process with ID id, and the process,
+// or nil and nil. A nil slot ends the search: every process sits before
+// the first nil slot from its ID's.
+func find(s []atomic.Pointer[proc], id uint64) (*atomic.Pointer[proc], *proc) {
+	for i := id * spread; ; i++ {
+		slot := &s[i&uint64(len(s)-1)]
+		switch p := slot.Load(); {
+		case p == nil:
+			return nil, nil
+		case p.pid.ID == id && p != gone:
+			return slot, p
+		}
 	}
 }
 
+// store registers p, whose ID no process held. Under Node.mu.
+func (t *procTable) store(p *proc) {
+	if (t.used+1)*4 > len(*t.slots.Load())*3 {
+		t.resize()
+	}
+	if put(*t.slots.Load(), p) {
+		t.used++
+	}
+	t.len++
+}
+
+// put places p in the first slot from its ID's that is nil or gone, and
+// says whether it was nil.
+func put(s []atomic.Pointer[proc], p *proc) bool {
+	for i := p.pid.ID * spread; ; i++ {
+		slot := &s[i&uint64(len(s)-1)]
+		switch slot.Load() {
+		case nil:
+			slot.Store(p)
+			return true
+		case gone:
+			slot.Store(p)
+			return false
+		}
+	}
+}
+
+// delete removes the process with ID id, if the table holds it. Under
+// Node.mu.
+func (t *procTable) delete(id uint64) {
+	s := *t.slots.Load()
+	slot, _ := find(s, id)
+	if slot == nil {
+		return
+	}
+	slot.Store(gone)
+	t.len--
+	if slotsFor(t.len)*4 <= len(s) {
+		t.resize()
+	}
+}
+
+// resize moves the processes to a new table of slotsFor them, which drops
+// the slots gone holds. Under Node.mu.
+func (t *procTable) resize() {
+	s := make([]atomic.Pointer[proc], slotsFor(t.len))
+	for _, p := range t.all() {
+		put(s, p)
+	}
+	t.slots.Store(&s)
+	t.used = t.len
+}
+
 // all is every process registered, as Node.mu, held, keeps them.
-func (r *registry[K]) all() []*proc {
-	ps := make([]*proc, 0, r.len)
-	r.m.Range(func(_, v any) bool {
-		ps = append(ps, v.(*proc))
-		return true
-	})
+func (t *procTable) all() []*proc {
+	ps := make([]*proc, 0, t.len)
+	if s := t.slots.Load(); s != nil {
+		for i := range *s {
+			if p := (*s)[i].Load(); p != nil && p != gone {
+				ps = append(ps, p)
+			}
+		}
+	}
 	return ps
 }
 

@@ -1257,6 +1257,21 @@ and a few nanoseconds on either side decide which: the write made as the
 receiver kept a message rather than as it took it, or a lookup 4 ns slower,
 each turned a stream into lock-step.
 
+**A delivery finds its process in a table of slots, with no lock.** `procs`
+is a power of two long, each process in the first slot free, when it was
+spawned, from its ID's: its ID times 2^64 over the golden ratio, which lays
+IDs handed out in order evenly over the table. On the raw ID, those of
+long-lived processes would hold a run of slots that a later ID, come round
+to the same slot, probes through: a thousand of them, a thousand slots. It
+is written under `n.mu` and read with no lock, a miss read again under it
+(I46). An exit marks its slot `gone`, which a later spawn may take, as IDs
+are never reused. The table is rebuilt over four slots a process when
+processes and marks fill three quarters of it, or when exits leave it four
+times longer than it would be built, so its size follows the processes that
+run. On an M3 Max a lookup takes 3.4 ns, a `sync.Map`'s 10.7, and a map
+read under `n.mu` 5.7, its read lock a write to one word that every sender
+on the node makes.
+
 **`LinkInfo` per peer and direction:** state (`LinkUp`, or `LinkDown` for a
 peer whose dials are backed off), established at, reconnects, sessions
 ended, envelopes and body bytes carried, envelopes and bytes waiting to be

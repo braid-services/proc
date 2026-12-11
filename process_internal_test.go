@@ -24,7 +24,7 @@ func TestLinkEdges(t *testing.T) {
 		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, name: "me", mbox: newMailbox()}
 		p.ctx, p.cancel = n.ctx, func(error) { t.Fatal("ended by an unlinked process") }
 		n.mu.Lock()
-		n.procs.store(5, p)
+		n.procs.store(p)
 		n.mu.Unlock()
 		t.Cleanup(func() { n.mu.Lock(); n.procs.delete(5); n.mu.Unlock() })
 
@@ -62,7 +62,7 @@ func TestWatchPlacedAsTheWatcherExits(t *testing.T) {
 			target := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 6}, mbox: newMailbox()}
 			p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 			n.mu.Lock()
-			n.procs.store(6, target)
+			n.procs.store(target)
 			n.mu.Unlock()
 			target.mu.Lock()
 			placed := make(chan struct{})

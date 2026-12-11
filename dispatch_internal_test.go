@@ -57,7 +57,7 @@ func TestDispatchMalformed(t *testing.T) {
 		// Down for a process that does not exist, and for a ref it never held.
 		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: 1})
 		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
-		n.procs.store(5, p)
+		n.procs.store(p)
 		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: p.pid.Incarnation, ToId: p.pid.ID, Ref: 1})
 		if p.mbox.len() != 0 {
 			t.Fatal("unknown ref must not deliver")
@@ -171,7 +171,7 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		p.ctx, p.cancel = n.ctx, func(error) { t.Fatal("ended by a link") }
 		p.trapExit.Store(true)
 		n.mu.Lock()
-		n.procs.store(5, p)
+		n.procs.store(p)
 		n.mu.Unlock()
 		t.Cleanup(func() { n.mu.Lock(); n.procs.delete(5); n.mu.Unlock() })
 		watched := PID{Node: "b", Incarnation: 2, ID: 7}
