@@ -459,9 +459,9 @@ func (p *proc) terminate(reason string) {
 	p.exited = true
 	watchers, monitors, links, open := p.watchers, p.monitors, p.links, p.open
 	p.watchers, p.monitors, p.links, p.open = nil, nil, nil, nil
+	n.names.delete(p.name) // only its holder's exit frees a name; before its PID (I46)
 	n.procs.delete(p.pid.ID)
-	n.names.delete(p.name) // only its holder's exit frees a name
-	n.exited.Add(1)        // with the delete, so Info's counts add up
+	n.exited.Add(1) // with the delete, so Info's counts add up
 	p.mu.Unlock()
 	n.mu.Unlock()
 	p.cancel(nil)

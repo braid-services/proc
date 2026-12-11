@@ -979,14 +979,19 @@ it, its name does not either. Deliveries look both up without a lock, and
 a spawn and an exit write them one after the other.
 
 - **Enforced by:** `admitChild` and `terminate` write `procs` and `names`
-  under `n.mu`; `registry.load` reads with no lock what it finds, and
-  reads again under `n.mu`, once such a write is done, what it misses
+  under `n.mu`, a name stored before its PID and deleted before it, so that
+  a name is held without its PID only while a spawn holds `n.mu`;
+  `registry.load` reads with no lock what it finds, and reads again under
+  `n.mu`, once such a write is done, what it misses
 - **Guards:** TestANameAndItsPIDComeAndGoAsOne
 - **Broken on purpose:** `registry.load` reading once, with no lock:
   TestANameAndItsPIDComeAndGoAsOne fails in 10 runs of 10 on 2, 4 and 8
   CPUs, never on 1, its name found before its PID on a spawn. With the
   PID stored first, so that only an exit is torn: the same, its PID gone
-  before its name.
+  before its name. `terminate` deleting the PID first, as it did until
+  2026-12-11, lets a `Whereis` between the two deletes find a name whose
+  PID is gone: no test fails, as one that finds the name just before the
+  exit gives the same answers.
 
 ## What this map leaves open
 
