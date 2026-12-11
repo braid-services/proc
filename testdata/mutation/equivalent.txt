@@ -49,7 +49,7 @@ c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it 
 f133d6068c842b32  frame.go takeBufs not taking what framePool gave: a new frameBufs, as when the pool is empty
 6dbda96e88170e1b  frame.go release not putting b in framePool: the next frame's frameBufs is a new one, as when the collector emptied the pool
 ed74e9e2bbce05c9  frame.go Reset not releasing b: nothing reaches b once f.bufs is nil, so the collector takes it, and the next frame's frameBufs is a new one
-e03972c299e5ad41  wire.go frameCodec.Marshal writing a frame below gRPC's pooling threshold into a pooled buffer: the same bytes, which gRPC frees back to its pool
+7807a0cc24651182  wire.go frameCodec.Marshal writing a frame below gRPC's pooling threshold into a pooled buffer: the same bytes, which gRPC frees back to its pool
 
 # A fast path skipped: the exact path after it gives the same answer.
 c5a9eb70189ceaf1  wire.go fits returning early when sizeBound is within the limit emptied: proto.Size, which sizeBound is never under, then passes the envelope too

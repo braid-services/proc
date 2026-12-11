@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -221,13 +222,14 @@ func FuzzServeLink(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
 		// As b's dialer writes them to a, both of incarnation 1; a Hello,
 		// which no dialer writes, as protobuf does.
-		e := frameEncoder{self: 1, to: 1}
 		b, err := proto.Marshal(fr)
-		if _, refused := e.size(fr); refused == nil {
-			b = e.append(nil, fr)
-		}
 		if err != nil {
 			f.Fatal(err)
+		}
+		if !slices.ContainsFunc(fr.GetEnvelopes(), hasHello) {
+			e := frameEncoder{self: 1, to: 1}
+			dialed, _ := built(&e, fr.GetEnvelopes()...)
+			b = e.append(nil, dialed)
 		}
 		f.Add("b", "1", strconv.Itoa(protoVersion), b, false)
 	}
@@ -285,3 +287,5 @@ func FuzzServeLink(f *testing.F) {
 		})
 	})
 }
+
+func hasHello(env *procv1.Envelope) bool { return env.GetHello() != nil }

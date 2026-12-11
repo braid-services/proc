@@ -3,6 +3,7 @@ package proc
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -147,10 +148,15 @@ func grpcDecode(fr *procv1.Frame, m proto.Message) error {
 func dialed(fr *procv1.Frame, m proto.Message) []byte {
 	in := m.(*frameIn)
 	e := frameEncoder{self: in.from, to: in.self}
-	if _, err := e.size(fr); err != nil {
-		panic(err) // a test's frame no dialer would write
-	}
-	return e.append(nil, fr)
+	f, _ := built(&e, fr.GetEnvelopes()...)
+	return e.append(nil, f)
+}
+
+// built is envs as e builds them into one frame, which its codec then
+// writes, and the frame's size encoded.
+func built(e *frameEncoder, envs ...*procv1.Envelope) (*procv1.Frame, int) {
+	f, _ := e.frame(envs, math.MaxInt)
+	return f, e.size
 }
 
 type fakeClientStream struct {

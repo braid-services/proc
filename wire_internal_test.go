@@ -131,7 +131,9 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 			{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: server, Ref: 8},                          // to the node
 			{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: dialer - 1, FromId: 2, ToIncarnation: server, ToId: 3, Ref: 9},
 		}}
-		got, err := frameCodec{&frameEncoder{self: dialer, to: server}}.Marshal(f)
+		enc := &frameEncoder{self: dialer, to: server}
+		fr, _ := built(enc, f.GetEnvelopes()...)
+		got, err := frameCodec{enc}.Marshal(fr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,13 +161,8 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	}
 
 	e := frameEncoder{}
-	if _, err := e.size(&procv1.Frame{Envelopes: []*procv1.Envelope{{BodyType: "a.T"}, {BodyType: "b.T"}}}); err != nil {
-		t.Fatal(err)
-	}
-	next := &procv1.Frame{Envelopes: []*procv1.Envelope{{BodyType: "b.T"}}}
-	if _, err := e.size(next); err != nil {
-		t.Fatal(err)
-	}
+	built(&e, &procv1.Envelope{BodyType: "a.T"}, &procv1.Envelope{BodyType: "b.T"})
+	next, _ := built(&e, &procv1.Envelope{BodyType: "b.T"})
 	var w procv1.Frame
 	if err := proto.Unmarshal(e.append(nil, next), &w); err != nil {
 		t.Fatal(err)
@@ -178,33 +175,45 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	// envelopes than a frame of the writer's holds.
 	for envelopes, kept := range map[int]bool{poolEnvelopes: true, poolEnvelopes + 1: false} {
 		e := frameEncoder{envs: make([]encodedEnv, envelopes)}
-		if _, err := e.size(next); err != nil {
-			t.Fatal(err)
-		}
+		built(&e, next.GetEnvelopes()...)
 		if got := cap(e.envs) == envelopes; got != kept {
 			t.Errorf("room for %d envelopes kept: %t", envelopes, got)
 		}
 	}
 }
 
-// The dialer writes no frame its peer would not read: none with text that
-// is not UTF-8, as protobuf would not, nor one with a Hello, which a dialer
-// never sends.
-func TestTheDialerWritesNoFrameItsPeerWouldRefuse(t *testing.T) {
-	for name, tc := range map[string]struct {
-		env  *procv1.Envelope
-		want error
-	}{
-		"process name":   {&procv1.Envelope{ToName: "\xff"}, errNotUTF8},
-		"reason":         {&procv1.Envelope{Reason: "\xff"}, errNotUTF8},
-		"body type":      {&procv1.Envelope{BodyType: "\xff"}, errNotUTF8},
-		"metadata key":   {&procv1.Envelope{Metadata: map[string]string{"\xff": "v"}}, errNotUTF8},
-		"metadata value": {&procv1.Envelope{Metadata: map[string]string{"k": "\xff"}}, errNotUTF8},
-		"hello":          {&procv1.Envelope{Hello: &procv1.Hello{Node: "a"}}, errHello},
+// A link's frame is read-only: the codec writes the envelopes its encoder
+// built a frame of last, in that frame or another, and refuses others in
+// their place or appended to them, and any once they are written.
+func TestTheCodecWritesOnlyTheFrameItsEncoderBuilt(t *testing.T) {
+	e := &frameEncoder{}
+	batch := []*procv1.Envelope{{ToName: "p"}, {ToName: "q"}}
+	f, _ := e.frame(batch[:1], maxFrame)
+	c := frameCodec{e}
+	for name, fr := range map[string]*procv1.Frame{
+		"the frame built":          f,
+		"its envelopes in another": {Envelopes: f.Envelopes},
 	} {
-		f := &procv1.Frame{Envelopes: []*procv1.Envelope{{ToName: "p"}, tc.env}}
-		if _, err := (frameCodec{new(frameEncoder)}).Marshal(f); !errors.Is(err, tc.want) {
-			t.Errorf("%s: marshalled with %v", name, err)
+		if _, err := c.Marshal(fr); err != nil {
+			t.Errorf("%s marshalled with %v", name, err)
+		}
+	}
+	for name, fr := range map[string]*procv1.Frame{
+		"the same envelope in another slice": {Envelopes: []*procv1.Envelope{batch[0]}},
+		"another envelope":                   {Envelopes: batch[1:]},
+		"none":                               {},
+		"appended to":                        {Envelopes: append(f.Envelopes, batch[1])},
+	} {
+		if _, err := c.Marshal(fr); !errors.Is(err, errFrameChanged) {
+			t.Errorf("%s marshalled with %v", name, err)
+		}
+	}
+	if e.written(); e.batch != nil {
+		t.Fatal("the encoder holds what it wrote")
+	}
+	for name, fr := range map[string]*procv1.Frame{"a frame written already": f, "none, once one is": {}} {
+		if _, err := c.Marshal(fr); !errors.Is(err, errFrameChanged) {
+			t.Errorf("%s marshalled with %v", name, err)
 		}
 	}
 }

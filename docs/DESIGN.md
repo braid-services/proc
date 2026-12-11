@@ -431,8 +431,8 @@ What an envelope carries, and why:
   envelopes share gRPC's per-message cost; at low load a frame holds one
   envelope and nothing waits. The writer's encoder sizes each envelope as it
   will write it, its body type counted the first time a frame carries it, to
-  split the batch; the codec sizes the frame again as it writes it, so a
-  frame an interceptor changed is written as it is then. A message is
+  split the batch, and the codec writes the frame as the encoder sized it.
+  A message is
   checked as it is sent, against `Config.MaxMessageSize` less
   `frameOverhead` (48 bytes), which bounds what the wire adds to its
   protobuf size (below).
@@ -449,10 +449,10 @@ What an envelope carries, and why:
   incarnation, so their 0 goes as it is: the reader tells them by kind and
   by `to_name`, which the XOR leaves alone. A send of a 4-byte message to
   a PID from a process takes 16 bytes in a frame of many, rather than 59,
-  and 41 alone; from the node itself, 14 rather than 57. As
-  protobuf would, the codec refuses a frame whose text is not UTF-8, which
-  the peer could not read, so a write fails rather than the peer's link;
-  it refuses a Hello too, which a dialer never sends. A frame's table is
+  and 41 alone; from the node itself, 14 rather than 57. The encoder
+  writes envelopes as `encode` and `wire` built them, their text UTF-8,
+  which the peer reads, and with no Hello, which a dialer never sends. A
+  frame's table is
   its own: two frames concatenated, as protobuf merges them, are one
   frame, whose second half names the first's types.
 - **A frame is read as its bytes.** The inbound reader receives each frame
@@ -470,17 +470,25 @@ What an envelope carries, and why:
   and the structs go back to a pool (`framePool`) that the collector
   empties, so a busy link reuses them and an idle one holds none; ones a
   frame grew past 4 MiB, or that held more than 16,384 envelopes, more
-  than a frame of the writer's, are not kept. A stats handler
-  or an interceptor that reads or changes the frame through reflection
-  gets it decoded, once, into a `Frame` as the wire has it, body types by
-  index and incarnations XORed, which the reader then reads back as sent
-  and dispatches, changes included, or refuses if it did not decode; `proto.Size` and
-  `proto.Marshal` read its bytes as they arrived unless it was decoded. The reader reuses the `frameIn` for the
-  next frame and empties it once the `RecvMsg` that received it has
-  returned and the frame is dispatched, so a handler that keeps a frame
-  keeps a copy (`proto.Clone` makes a `Frame`), as gRPC asks of a stats
-  handler's payload. A codec of the server's own that unmarshals through
-  reflection fills a `Frame`, which the reader dispatches as it is.
+  than a frame of the writer's, are not kept. The reader reuses the
+  `frameIn` for the next frame and empties it once the `RecvMsg` that
+  received it has returned and the frame is dispatched, so a handler that
+  keeps a frame keeps a copy (`proto.Clone` makes a `Frame`), as gRPC asks
+  of a stats handler's payload.
+- **A frame is read-only to interceptors.** A stream interceptor or a stats
+  handler may read a link's frames, not change them: changing what is on
+  the wire is not the package's to offer. On the dialer, the codec writes
+  only the envelopes its encoder built a frame of last, and refuses others
+  in their place or appended to them, which ends the link as a write that
+  failed; an envelope changed in place is written as the encoder sized it,
+  which the peer cannot read if its size changed. On the server, a frame
+  read through reflection is its
+  bytes decoded once into a `Frame` as the wire has it, body types by
+  index and incarnations XORed; `proto.Size` and `proto.Marshal` read the
+  bytes as they arrived, and the bytes are what is dispatched, whatever
+  reflection changed. A frame the server's codec fills through reflection
+  rather than unmarshal through its protobuf methods, as gRPC's codec does,
+  ends the link, undispatched.
 - **No node names.** Every envelope on a link goes from a process of the
   node that opened it to one of the node that accepted it, so PIDs travel as
   incarnation and ID, and the reader fills the node names in.

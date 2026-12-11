@@ -145,8 +145,10 @@ func sizeBound(env *procv1.Envelope) int {
 	return size
 }
 
-// frameCodec is the dialer's codec of a link's stream. A Frame it writes
-// with enc, as the wire has it (see proc.proto). Anything else, such as
+// frameCodec is the dialer's codec of a link's stream. A Frame of the
+// envelopes its encoder built a frame of last it writes as enc sized them,
+// as the wire has it (see proc.proto); one whose envelopes a stream
+// interceptor replaced or appended to it refuses. Anything else, such as
 // what the stream reads, the Hello, goes through gRPC's codec.
 type frameCodec struct{ enc *frameEncoder }
 
@@ -161,10 +163,10 @@ func (c frameCodec) Marshal(v any) (mem.BufferSlice, error) {
 	if !ok { // a stream interceptor's own message
 		return encoding.GetCodecV2(grpcproto.Name).Marshal(v)
 	}
-	size, err := c.enc.size(f)
-	if err != nil {
-		return nil, err
+	if envs := f.GetEnvelopes(); len(envs) == 0 || len(envs) != len(c.enc.batch) || &envs[0] != &c.enc.batch[0] {
+		return nil, errFrameChanged
 	}
+	size := c.enc.size
 	if mem.IsBelowBufferPoolingThreshold(size) {
 		return mem.BufferSlice{mem.SliceBuffer(c.enc.append(make([]byte, 0, size), f))}, nil
 	}
@@ -176,14 +178,15 @@ func (c frameCodec) Marshal(v any) (mem.BufferSlice, error) {
 
 // frameEncoder writes the frames of one link's writer: each body type once,
 // in the frame's body_types, and incarnations XORed with those of the
-// link's ends (wireFrom, wireTo). It refuses a frame whose text is not UTF-8,
-// which the peer would not read, as protobuf does, and one with a Hello,
-// which a dialer never sends.
+// link's ends (wireFrom, wireTo). It writes envelopes as encode and wire
+// built them, their text UTF-8 and with no Hello, so the peer reads them.
 type frameEncoder struct {
 	self, to uint64 // the dialer's incarnation, and its peer's from the Hello
 	types    []string
-	index    map[string]uint32 // each of types' place in it, from 1
-	envs     []encodedEnv      // f's envelopes', in order
+	index    map[string]uint32  // each of types' place in it, from 1
+	envs     []encodedEnv       // batch's, in order
+	batch    []*procv1.Envelope // those of the frame frame returned last, until written
+	size     int                // batch's frame's size encoded
 }
 
 type encodedEnv struct {
@@ -191,29 +194,25 @@ type encodedEnv struct {
 	typ  uint32 // its body_type_index
 }
 
-var errHello = errors.New("proc: a dialer sends no Hello")
-
-// size fills e's table for f and returns how large f is encoded.
-func (e *frameEncoder) size(f *procv1.Frame) (int, error) {
-	_, size, _, err := e.fit(f.GetEnvelopes(), math.MaxInt)
-	return size, err
-}
+var errFrameChanged = errors.New("proc: a stream interceptor changed a link's frame, which is read-only")
 
 // frame returns the frame of the leading envelopes of batch that fit in
 // budget bytes, at least one and at most as many as the pools keep, and
-// the message-body bytes they carry. With an envelope that cannot be
-// written, it returns the frame up to that one, and why. Marshal sizes the
-// frame again, as an interceptor may have changed it.
-func (e *frameEncoder) frame(batch []*procv1.Envelope, budget int) (*procv1.Frame, int, error) {
-	k, _, body, err := e.fit(batch[:min(len(batch), poolEnvelopes)], budget)
-	return &procv1.Frame{Envelopes: batch[:k:k]}, body, err // an interceptor's append copies
+// the message-body bytes they carry, and sizes it for Marshal.
+func (e *frameEncoder) frame(batch []*procv1.Envelope, budget int) (*procv1.Frame, int) {
+	k, size, body := e.fit(batch[:min(len(batch), poolEnvelopes)], budget)
+	e.batch, e.size = batch[:k:k], size // an append copies, leaving the batch
+	return &procv1.Frame{Envelopes: e.batch}, body
 }
+
+// written lets go of the envelopes of the frame frame returned last, which
+// the link's queue has let go of too.
+func (e *frameEncoder) written() { e.batch = nil }
 
 // fit fills e's table for the leading envelopes of envs that fit in a frame
 // of at most budget bytes, at least one, and returns how many, the frame's
-// size encoded and the message-body bytes they carry. With an envelope that
-// cannot be written, it counts the envelopes up to that one.
-func (e *frameEncoder) fit(envs []*procv1.Envelope, budget int) (k, size, body int, err error) {
+// size encoded and the message-body bytes they carry.
+func (e *frameEncoder) fit(envs []*procv1.Envelope, budget int) (k, size, body int) {
 	if len(e.envs) > poolEnvelopes { // a burst's, not kept for the link's life
 		e.envs, e.types, e.index = nil, nil, nil
 	}
@@ -224,21 +223,14 @@ func (e *frameEncoder) fit(envs []*procv1.Envelope, budget int) (k, size, body i
 		t := env.GetBodyType()
 		var typ uint32
 		var table int // what t adds to the frame's types
-		var err error
 		switch t {
 		case "":
 		case last:
 			typ = lastIndex
 		default:
-			typ, table, err = e.typeOf(t)
+			typ, table = e.typeOf(t)
 		}
-		s := 0
-		if err == nil {
-			s, err = e.envSize(env, typ)
-		}
-		if err != nil {
-			return k + 1, 0, body + bodySize(env), err
-		}
+		s := e.envSize(env, typ)
 		grow := 1 + protowire.SizeBytes(s) + table
 		if k > 0 && size+grow > budget {
 			break
@@ -254,28 +246,19 @@ func (e *frameEncoder) fit(envs []*procv1.Envelope, budget int) (k, size, body i
 		e.envs = append(e.envs, encodedEnv{s, typ})
 		k, size, body = k+1, size+grow, body+bodySize(env)
 	}
-	return k, size, body, nil
+	return k, size, body
 }
 
 // typeOf returns t's index in the frame's types, and what t adds to them
 // if it is not there yet.
-func (e *frameEncoder) typeOf(t string) (typ uint32, table int, err error) {
+func (e *frameEncoder) typeOf(t string) (typ uint32, table int) {
 	if i, ok := e.index[t]; ok {
-		return i, 0, nil
+		return i, 0
 	}
-	if !utf8.ValidString(t) {
-		return 0, 0, errNotUTF8
-	}
-	return uint32(len(e.types) + 1), bytesField(len(t)), nil
+	return uint32(len(e.types) + 1), bytesField(len(t))
 }
 
-func (e *frameEncoder) envSize(env *procv1.Envelope, typ uint32) (int, error) {
-	if env.GetHello() != nil {
-		return 0, errHello
-	}
-	if !utf8.ValidString(env.GetToName()) || !utf8.ValidString(env.GetReason()) {
-		return 0, errNotUTF8
-	}
+func (e *frameEncoder) envSize(env *procv1.Envelope, typ uint32) int {
 	n := varintField(uint64(env.GetKind())) +
 		varintField(e.fromIncarnation(env)) + varintField(env.GetFromId()) +
 		varintField(e.toIncarnation(env)) + varintField(env.GetToId()) +
@@ -284,15 +267,12 @@ func (e *frameEncoder) envSize(env *procv1.Envelope, typ uint32) (int, error) {
 		varintField(uint64(typ)) + bytesField(len(env.GetBody())) +
 		varintField(uint64(env.GetTimeoutNanos()))
 	for k, v := range env.GetMetadata() {
-		if !utf8.ValidString(k) || !utf8.ValidString(v) {
-			return 0, errNotUTF8
-		}
 		n += 1 + protowire.SizeBytes(mapEntrySize(k, v))
 	}
-	return n, nil
+	return n
 }
 
-// append appends f to b as size, which it follows, measured it.
+// append appends f, which frame built, to b as frame sized it.
 func (e *frameEncoder) append(b []byte, f *procv1.Frame) []byte {
 	for _, t := range e.types {
 		b = appendString(b, 2, t)

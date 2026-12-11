@@ -4,6 +4,38 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## Unreleased
+
+The wire is unchanged: nodes of v0.4.3 and of this release share a
+cluster.
+
+### Breaking
+
+- A link's frames are read-only to stream interceptors and stats handlers,
+  which may read them but not change them:
+  - On the dialer, a frame whose envelopes an interceptor replaced, or
+    appended to, is refused rather than written, which ends the link as a
+    failed write does. An envelope changed in place is written as it was
+    sized: if its size changed, the peer cannot read the frame, and ends
+    the link.
+  - On the server, what an interceptor changes in a frame through
+    reflection is no longer dispatched: the frame's bytes as they arrived
+    are.
+  - A server codec that fills a frame through reflection, rather than
+    unmarshal it through its protobuf methods as gRPC's codec does, ends
+    the link.
+
+  An interceptor that only reads frames, or counts their bytes, needs no
+  change. Metadata belongs in `Hooks.OnSend`, which may add to what a
+  message carries.
+
+### Changed
+
+- A link's writer sizes each frame once, not twice, and the reader
+  dispatches a frame's bytes whether or not an interceptor read it. Under
+  macOS, a remote stream with one or 16 messages in flight takes 5% and
+  12% less; under Linux, one with 256 in flight 6% less.
+
 ## v0.4.3 (2026-12-11)
 
 The wire and the API are unchanged: nodes of v0.4.2 and v0.4.3 share a

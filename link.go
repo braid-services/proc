@@ -166,26 +166,23 @@ func (l *outLink) writeLoop() {
 }
 
 // write sends batch, in as many frames as it takes, and returns why the
-// stream broke, or why a frame could not be written, if either happened.
-// The frame it was sending then may have gone out before the stream broke:
-// its messages are dead letters, and its calls fail with the peer, as
-// possibly handled. A frame that could not be written never went: its calls
-// fail at once, as unsent. The rest of the batch never went either: back on
-// the queue, where closing the link fails its calls as unsent.
+// stream broke, if it did. The frame it was sending then may have gone out
+// before the stream broke: its messages are dead letters, and its calls
+// fail with the peer, as possibly handled. The rest of the batch never
+// went: back on the queue, where closing the link fails its calls as
+// unsent.
 func (l *outLink) write(batch []*procv1.Envelope) error {
 	n := l.node
 	for len(batch) > 0 {
-		f, body, unsent := l.enc.frame(batch, min(maxFrame, n.cfg.MaxMessageSize))
-		err := unsent
-		if err == nil {
-			err = l.stream.Send(f)
-		}
+		f, body := l.enc.frame(batch, min(maxFrame, n.cfg.MaxMessageSize))
 		k := len(f.GetEnvelopes())
+		err := l.stream.Send(f)
+		l.enc.written()
 		// Written or lost, the frame is off the link's hands: room for more
 		// (Config.MaxQueued).
 		l.q.release(int64(k), int64(body))
 		if err != nil {
-			n.lost(l.peer.Name, batch[:k], unsent)
+			n.lost(l.peer.Name, batch[:k], nil)
 			if !l.q.putBack(batch[k:]) {
 				n.lost(l.peer.Name, batch[k:], err) // the link has closed meanwhile
 			}

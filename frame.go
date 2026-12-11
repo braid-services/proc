@@ -15,18 +15,19 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// frameIn is the Frame an inbound link reads each frame into: unmarshalled
-// through protobuf's methods, its bytes, which envelopes parses; read or
-// changed through reflection, the Frame they decode into (see
-// docs/DESIGN.md).
+// frameIn is the Frame an inbound link reads each frame into. Unmarshalled
+// through protobuf's methods, as gRPC's codec does, it keeps the frame's
+// bytes, which envelopes parses and the link dispatches. Read through
+// reflection, as an interceptor or a stats handler may, it is those bytes
+// decoded into a Frame, once; what reflection changes is not dispatched
+// (see docs/DESIGN.md).
 type frameIn struct {
-	raw      bool  // bufs.buf holds the frame as it arrived
-	decoded  bool  // frame holds it, as reflection reads and changes it
-	resolved bool  // frame's envelopes are as sent (see asSent)
-	err      error // why the frame does not decode
-	frame    procv1.Frame
-	bufs     *frameBufs        // while a frame is read
-	types    map[string]string // the body types registered here, by name
+	raw     bool // bufs.buf holds the frame as it arrived
+	decoded bool // frame holds bufs.buf decoded, for reflection
+	discard bool // what reflection reads drops unknown fields, as the unmarshal asked
+	frame   procv1.Frame
+	bufs    *frameBufs        // while a frame is read
+	types   map[string]string // the body types registered here, by name
 
 	from, self uint64 // the incarnations of the link's ends: its dialer's and this node's
 }
@@ -56,6 +57,7 @@ var (
 	errNotUTF8     = errors.New("proc: a frame's text is not UTF-8")
 	errFieldNumber = errors.New("proc: a frame's field number is past the largest")
 	errTypeIndex   = errors.New("proc: a frame's body type index is past its body types")
+	errNotRaw      = errors.New("proc: a frame was not unmarshalled through its protobuf methods, as gRPC's codec does")
 )
 
 func (f *frameIn) ProtoReflect() protoreflect.Message {
@@ -64,7 +66,7 @@ func (f *frameIn) ProtoReflect() protoreflect.Message {
 
 // Reset empties f, letting go of what it read and parsed.
 func (f *frameIn) Reset() {
-	f.raw, f.decoded, f.resolved, f.err = false, false, false, nil
+	f.raw, f.decoded, f.discard = false, false, false
 	f.frame.Reset()
 	if b := f.bufs; b != nil {
 		f.bufs = nil
@@ -94,13 +96,14 @@ func (b *frameBufs) release() bool {
 }
 
 // frameMessage is a frameIn seen through reflection: f.frame, decoded
-// from the frame's bytes once something reads or changes it.
+// from the frame's bytes once something reads it.
 type frameMessage struct {
 	protoreflect.Message
 	f *frameIn
 }
 
 var frameMethods = protoiface.Methods{
+	Flags:            protoiface.SupportUnmarshalDiscardUnknown,
 	Size:             sizeFrame,
 	Marshal:          marshalFrame,
 	Unmarshal:        unmarshalFrame,
@@ -111,32 +114,27 @@ var frameMethods = protoiface.Methods{
 // as protobuf merges frames.
 func unmarshalFrame(in protoiface.UnmarshalInput) (protoiface.UnmarshalOutput, error) {
 	f := in.Message.(frameMessage).f
-	if f.decoded { // merged into what reflection reads
-		err := proto.UnmarshalOptions{Merge: true}.Unmarshal(in.Buf, &f.frame)
-		return protoiface.UnmarshalOutput{Flags: protoiface.UnmarshalInitialized}, err
-	}
 	if f.bufs == nil {
 		f.bufs = takeBufs()
 	}
-	f.bufs.buf, f.raw = append(f.bufs.buf, in.Buf...), true
+	f.bufs.buf, f.raw, f.decoded = append(f.bufs.buf, in.Buf...), true, false
+	f.discard = in.Flags&protoiface.UnmarshalDiscardUnknown != 0
 	return protoiface.UnmarshalOutput{Flags: protoiface.UnmarshalInitialized}, nil
 }
 
-// sizeFrame measures the frame's bytes as they arrived, unless it was
-// decoded since.
+// sizeFrame measures the frame's bytes as they arrived.
 func sizeFrame(in protoiface.SizeInput) protoiface.SizeOutput {
 	f := in.Message.(frameMessage).f
-	if f.raw && !f.decoded {
+	if f.raw {
 		return protoiface.SizeOutput{Size: len(f.bufs.buf)}
 	}
 	return protoiface.SizeOutput{Size: proto.Size(&f.frame)}
 }
 
-// marshalFrame writes the frame's bytes as they arrived, unless it was
-// decoded since.
+// marshalFrame writes the frame's bytes as they arrived.
 func marshalFrame(in protoiface.MarshalInput) (protoiface.MarshalOutput, error) {
 	f := in.Message.(frameMessage).f
-	if f.raw && !f.decoded {
+	if f.raw {
 		return protoiface.MarshalOutput{Buf: append(in.Buf, f.bufs.buf...)}, nil
 	}
 	b, err := proto.MarshalOptions{}.MarshalAppend(in.Buf, &f.frame)
@@ -172,52 +170,24 @@ func (m frameMessage) GetUnknown() protoreflect.RawFields {
 	return m.Message.GetUnknown()
 }
 
-func (m frameMessage) Set(fd protoreflect.FieldDescriptor, v protoreflect.Value) {
-	m.f.decode()
-	m.Message.Set(fd, v)
-}
-
-func (m frameMessage) Mutable(fd protoreflect.FieldDescriptor) protoreflect.Value {
-	m.f.decode()
-	return m.Message.Mutable(fd)
-}
-
-func (m frameMessage) Clear(fd protoreflect.FieldDescriptor) {
-	m.f.decode()
-	m.Message.Clear(fd)
-}
-
-func (m frameMessage) SetUnknown(raw protoreflect.RawFields) {
-	m.f.decode()
-	m.Message.SetUnknown(raw)
-}
-
-// decode makes frame what is dispatched, filled from the frame's bytes if
-// it arrived as bytes. A frame that does not decode reads as what of it
-// did; envelopes refuses it.
+// decode fills frame from the frame's bytes, once, for reflection to read.
+// A frame that does not decode reads as what of it did; envelopes refuses
+// it.
 func (f *frameIn) decode() {
-	if !f.decoded {
+	if f.raw && !f.decoded {
 		f.decoded = true
-		if f.raw {
-			f.err = proto.Unmarshal(f.bufs.buf, &f.frame)
-		}
+		_ = proto.UnmarshalOptions{DiscardUnknown: f.discard}.Unmarshal(f.bufs.buf, &f.frame)
 	}
 }
 
-// envelopes are the frame's, in order and as sent, or an error and none of
-// them if it does not decode as a Frame or names a body type it lacks: a
-// frame is dispatched whole or not at all. They and their bodies are good
-// until Reset, and f takes no other frame till then.
+// envelopes are the frame's, parsed from its bytes, in order and as sent,
+// or an error and none of them if it does not decode as a Frame, names a
+// body type it lacks, or did not arrive as bytes: a frame is dispatched
+// whole or not at all. They and their bodies are good until Reset, and f
+// takes no other frame till then.
 func (f *frameIn) envelopes() ([]*procv1.Envelope, error) {
-	if f.decoded || !f.raw {
-		if f.err == nil && !f.resolved {
-			f.resolved = true
-			f.err = f.asSent(f.frame.GetEnvelopes(), f.frame.GetBodyTypes())
-		}
-		if f.err != nil {
-			return nil, f.err
-		}
-		return f.frame.GetEnvelopes(), nil
+	if !f.raw {
+		return nil, errNotRaw
 	}
 	fb := f.bufs
 	fb.envs, fb.ptrs, fb.types = fb.envs[:0], fb.ptrs[:0], fb.types[:0]

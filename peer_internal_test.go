@@ -429,6 +429,9 @@ func TestLinkBound(t *testing.T) {
 		if q := l.info().Queued; q != 0 {
 			t.Fatalf("queued %d once written", q)
 		}
+		if l.enc.batch != nil {
+			t.Fatal("the encoder holds what it wrote")
+		}
 		if err := peer.Send(t.Context(), n, &ping{}); err != nil {
 			t.Fatal(err)
 		}
@@ -446,20 +449,14 @@ func TestFrameSplitting(t *testing.T) {
 		}
 		var enc frameEncoder
 		fit := func(budget int, envs ...*procv1.Envelope) (n, body int) {
-			f, body, err := enc.frame(envs, budget)
-			if err != nil {
-				t.Fatal(err)
-			}
+			f, body := enc.frame(envs, budget)
 			if got := f.GetEnvelopes(); cap(got) != len(got) {
 				t.Fatalf("the frame's %d envelopes have room for %d: an append would write over the batch", len(got), cap(got))
 			}
 			return len(f.GetEnvelopes()), body
 		}
 		size := func(envs ...*procv1.Envelope) int {
-			size, err := enc.size(&procv1.Frame{Envelopes: envs})
-			if err != nil {
-				t.Fatal(err)
-			}
+			_, size := built(&enc, envs...)
 			return size
 		}
 		// Small envelopes all fit; their bodies are counted.
@@ -480,10 +477,7 @@ func TestFrameSplitting(t *testing.T) {
 		if n, _ := fit(size(a, b, a), a, b, a, a); n != 3 {
 			t.Fatalf("a type counted again: %d", n)
 		}
-		f, _, err := enc.frame([]*procv1.Envelope{a, b}, size(a, b)-1)
-		if err != nil {
-			t.Fatal(err)
-		}
+		f, _ := enc.frame([]*procv1.Envelope{a, b}, size(a, b)-1)
 		var w procv1.Frame
 		if err := proto.Unmarshal(enc.append(nil, f), &w); err != nil {
 			t.Fatal(err)
