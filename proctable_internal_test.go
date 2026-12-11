@@ -15,7 +15,7 @@ type procTableUnderTest struct {
 }
 
 func (u *procTableUnderTest) add(id uint64) {
-	p := &proc{pid: PID{Node: "a", Incarnation: 1, ID: id}}
+	p := &proc{pid: PID{Node: "a", Incarnation: 1, ID: id}, mbox: newMailbox(), cancel: func(error) {}} // what Stop ends
 	u.tab.store(p)
 	u.procs[id] = p
 }

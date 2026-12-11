@@ -557,6 +557,88 @@ func TestInspectOfAnExitingProcess(t *testing.T) {
 	})
 }
 
+// A stream of Inspects, each asked while the one before is served, leaves
+// the process its messages: Receive serves those waiting as it starts, and
+// takes a message before one asked since.
+func TestInspectsLeaveTheProcessItsMessages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		var self proc.PID
+		hold, handled := make(chan struct{}), make(chan int, 1)
+		served := 0
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				switch m.Body.N {
+				case 1:
+					<-hold
+				case 2:
+					handled <- served
+				}
+			}
+		}, proc.WithInspect(func() map[string]string {
+			if served++; served < 100 {
+				go func() { _, _ = a.Inspect(t.Context(), self) }()
+				synctest.Wait() // the next is asked before this one is answered
+			}
+			return nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		self = addr.PID()
+		_ = addr.Send(t.Context(), a, &testpb.Ping{N: 1})
+		synctest.Wait() // held
+		go func() { _, _ = a.Inspect(t.Context(), self) }()
+		_ = addr.Send(t.Context(), a, &testpb.Ping{N: 2})
+		synctest.Wait() // the first Inspect asked, the message queued
+		close(hold)
+		if after := <-handled; after != 1 {
+			t.Fatalf("the message waited for %d Inspects, want 1", after)
+		}
+	})
+}
+
+// A process told to exit as its inspect function runs still answers the
+// Inspect it took: the Inspect waits for the answer rather than say
+// ErrNoProc.
+func TestInspectOfAProcessExitingAsItAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		entered, release := make(chan struct{}), make(chan struct{})
+		addr, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			_, err := p.Receive()
+			return err
+		}, proc.WithInspect(func() map[string]string {
+			close(entered)
+			<-release
+			return map[string]string{"k": "v"}
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(chan error, 1)
+		var state map[string]string
+		go func() {
+			var err error
+			state, err = a.Inspect(t.Context(), addr.PID())
+			got <- err
+		}()
+		<-entered
+		if err := a.Exit(t.Context(), addr, "stop"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // the Inspect has seen the process's ctx end
+		close(release)
+		if err := <-got; err != nil || state["k"] != "v" {
+			t.Fatalf("got %v, %v", state, err)
+		}
+	})
+}
+
 // An inspect function that panics ends its process, as any panic in it
 // does, and Inspect says so at once rather than wait on an answer that will
 // not come.

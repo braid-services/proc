@@ -150,17 +150,34 @@ func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req 
 // cannot queue. No one else can, so nothing needs to find the call by its
 // ref, and the caller waits on nothing else but its ctx.
 func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req proto.Message, md Metadata) callResult {
-	ch := make(chan callResult, 1)
+	ch, _ := n.replies.Get().(chan callResult)
+	if ch == nil {
+		ch = make(chan callResult, 1)
+	}
 	it := item{from: from, body: req, md: md, ref: n.nextRef.Add(1)}
 	if d, ok := ctx.Deadline(); ok {
 		it.deadline = unixNanos(d)
 	}
 	n.deliver(to, name, it, ch)
+	r, answered := await(ctx, ch)
+	if answered {
+		n.replies.Put(ch) // its one holder has answered (see answer): nothing sends on it again
+	}
+	return r
+}
+
+// await is the answer on ch, or ctx's error if ctx ends first: then answered
+// is unset, and the answer may still come.
+func await(ctx context.Context, ch <-chan callResult) (r callResult, answered bool) {
+	done := ctx.Done()
+	if done == nil { // a ctx that never ends: one channel to wait on
+		return <-ch, true
+	}
 	select {
-	case r := <-ch:
-		return r
-	case <-ctx.Done():
-		return callResult{err: ctx.Err()}
+	case r = <-ch:
+		return r, true
+	case <-done:
+		return callResult{err: ctx.Err()}, false
 	}
 }
 
@@ -203,13 +220,9 @@ func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req pr
 	if err := l.send(env); err != nil {
 		return callResult{err: err}
 	}
-	select {
-	case r := <-pc.ch:
-		answered = true
-		return r
-	case <-ctx.Done():
-		return callResult{err: ctx.Err()}
-	}
+	var r callResult
+	r, answered = await(ctx, pc.ch)
+	return r
 }
 
 // reply answers a call: a caller of this node on a.ch, the channel it waits

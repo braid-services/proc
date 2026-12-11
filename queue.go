@@ -20,7 +20,8 @@ import (
 //
 // It also knows how long its oldest item has waited, reading the clock once
 // per batch rather than per item: when in goes from empty to holding
-// something, which stamps the oldest item of that batch exactly.
+// something, which stamps the oldest item of that batch exactly. Its stamps
+// count from born, on the monotonic clock.
 type mailbox struct {
 	// The producers' fields, written under mu, then the consumer's own, each
 	// within 64 bytes: between two batch swaps, a push and a pop write apart
@@ -30,7 +31,7 @@ type mailbox struct {
 	closed  bool
 	notify  chan struct{} // capacity 1; single consumer
 	pushed  int64         // see kept
-	inSince int64         // when in stopped being empty
+	inSince int64         // when in stopped being empty (now)
 
 	out  []item // consumer only
 	head int    // consumer only
@@ -39,13 +40,17 @@ type mailbox struct {
 	// both sides, so the send path has no contended atomic: what the
 	// consumer passes over, or leaves at exit, it takes from pushed, under mu.
 	kept     atomic.Int64 // items received (Info.Received); written by the consumer only
-	outSince atomic.Int64 // when the consumer's batch started queueing; 0 when used up
+	outSince atomic.Int64 // when the consumer's batch started queueing (now); 0 when used up
 	peak     atomic.Int64 // the most queued at a batch swap
+	born     time.Time
 }
 
 func newMailbox() *mailbox {
-	return &mailbox{notify: make(chan struct{}, 1)}
+	return &mailbox{notify: make(chan struct{}, 1), born: time.Now()}
 }
+
+// now is the time since born, from 1: a stamp is never 0, which says none.
+func (q *mailbox) now() int64 { return int64(time.Since(q.born)) + 1 }
 
 func (q *mailbox) push(v item) bool {
 	ok, _ := q.offer(v, 0)
@@ -65,16 +70,22 @@ func (q *mailbox) offer(v item, limit int64) (ok, full bool) {
 		return false, true
 	}
 	if len(q.in) == 0 {
-		q.inSince = time.Now().UnixNano()
+		q.inSince = q.now()
 	}
 	q.in = append(q.in, v)
 	q.pushed++
 	q.mu.Unlock()
+	q.signal()
+	return true, false
+}
+
+// signal wakes the consumer if it waits, or its next wait if not: what it
+// waits for is there to be seen. Any goroutine.
+func (q *mailbox) signal() {
 	select {
 	case q.notify <- struct{}{}:
-	default:
+	default: // a signal is already waiting
 	}
-	return true, false
 }
 
 // len is how many items are queued, not yet kept or passed over.
@@ -148,9 +159,9 @@ func (q *mailbox) refill() bool {
 	return len(q.out) > 0
 }
 
-// oldestStamp is when the oldest queued item was queued, in unix nanos, 0
-// if none: exactly for the first item of a batch, and at most that long ago
-// for the rest.
+// oldestStamp is when the oldest queued item was queued (now), 0 if none:
+// exactly for the first item of a batch, and at most that long ago for the
+// rest.
 func (q *mailbox) oldestStamp() int64 {
 	q.mu.Lock()
 	defer q.mu.Unlock()

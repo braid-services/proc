@@ -1236,9 +1236,9 @@ batch: at least as long as the current message has taken.
 
 **Taking a queued message makes one atomic write**, to the mailbox's count
 of what its process kept, which `Received` reads, as `tryPop` takes it.
-`State` is idle only while `Receive` waits, so a process that finds a
-message queued stays running and writes no state; what sends inherit is
-cleared only if the last message set it. A `Down`, the one item `Receive`
+`State` is read from the busy clock, idle while `Receive` waits, so no
+state is written for a message; what sends inherit is cleared only if the
+last message set it. A `Down`, the one item `Receive`
 may pass over, comes off the count of what was pushed as it is taken, and
 goes back on, with the count of what was kept, if it is kept, both under
 the mailbox's lock, where the depth and a limit are read; what is left at
@@ -1255,7 +1255,29 @@ swaps pass between the two cores on nearly every message. On an M3 Max a
 local stream took about 40 ns a message one way and 95 to 140 the other,
 and a few nanoseconds on either side decide which: the write made as the
 receiver kept a message rather than as it took it, or a lookup 4 ns slower,
-each turned a stream into lock-step.
+each turned a stream into lock-step. A receiver faster still keeps pace
+without it: with the one-channel wait below, and an inspect check that is
+one atomic load rather than a channel's, a local stream took 35 to 38 ns in
+15 runs of 16, its producers' buffer never growing, and 44 to 64 in the
+rest, more often with other work on the machine.
+
+**A waiting process waits on one channel**, its mailbox's signal. A
+`select` over three, the signal, inspect requests and the process's ctx,
+cost 100 to 130 ns a message to a goroutine that waits for each, on an M3
+Max, in a harness of bare channels. Whatever ends the process's ctx
+signals it (`end`): an exit, an exit signal, and `Stop`, which ends each
+process's ctx itself rather than count on the node's reaching it. An
+`Inspect` queues its request on the process (`asks`, counted in `asked`,
+which `Receive` reads without the lock) and signals. `Receive` looks for
+requests after each wake, and at the ctx before each wait: a signal wakes
+one wait, and a `Receive` called after its ctx ended must not wait for
+another. Only `ReceiveTimeout` selects, on its own ctx beside the signal.
+A local caller waits on its answer alone if its ctx never ends, and its
+answer's channel is reused once answered, as only its one holder sends on
+it (`answer`): a local call allocates nothing of its own. Together, on the M3 Max: a local call to an echo took 726 ns
+rather than 872, 599 rather than 829 with a ctx that never ends, and a
+stream whose sender waits for each message 305 to 565 ns rather than 425
+to 894, on 1 and 14 CPUs.
 
 **A delivery finds its process in a table of slots, with no lock.** `procs`
 is a power of two long, each process in the first slot free, when it was
@@ -1293,8 +1315,13 @@ The function runs **on the process's own goroutine**, inside `Receive`, so
 it reads state without a lock: an inspect request is served by `Receive`
 between two messages, ahead of what is queued. A process busy in a handler
 answers when it next calls `Receive`, and `Inspect`'s ctx bounds the wait;
-if the ctx ends before the process takes the request, the error says how
-long it has been busy, which is itself the diagnosis. This is how ergo's urgent queue behaves, without a second queue
+if the ctx ends before the process takes the request, `Inspect` takes it
+back, and the error says how long the process has been busy, which is
+itself the diagnosis. A request is taken back too if the process ends
+first (`ErrNoProc`); once taken, its answer comes. `Receive` serves the
+requests waiting as it starts, so one asked while another is served waits
+for the next message: a stream of them never keeps a process from its
+mailbox. This is how ergo's urgent queue behaves, without a second queue
 in the API. It stays in the core because nothing outside can run code on a
 process's goroutine between its messages.
 

@@ -27,7 +27,6 @@ type proc struct {
 	parent  PID
 	mbox    *mailbox
 	limit   int64 // WithMailboxLimit; 0 is none
-	sys     chan inspectReq
 	inspect func() map[string]string
 	accept  func(proto.Message) bool
 
@@ -44,7 +43,7 @@ type proc struct {
 
 	sent          atomic.Uint64
 	callsInFlight atomic.Int32
-	state         atomic.Uint32
+	exiting       atomic.Bool // its function has returned
 	lastMsg       atomic.Pointer[string]
 	trapExit      atomic.Bool
 
@@ -64,6 +63,8 @@ type proc struct {
 	downs    map[Ref]struct{}      // monitors whose Down is due and not yet taken (I37)
 	links    map[Ref]monitorTarget // whom I am linked to: one per target
 	open     map[openCall]answerTo // calls queued or taken, not yet answered
+	asks     []*inspectReq         // Inspects waiting to be served, oldest first
+	asked    atomic.Int32          // len(asks), which receive reads without mu
 }
 
 // SpawnOption configures Node.Spawn, Process.Spawn and Process.SpawnMonitor.
@@ -246,7 +247,6 @@ func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 		parent:  parentPID(parent),
 		mbox:    newMailbox(),
 		limit:   int64(o.mailboxLimit),
-		sys:     make(chan inspectReq),
 		inspect: o.inspect,
 		accept:  func(m proto.Message) bool { _, ok := m.(M); return ok },
 		ctx:     ctx,
@@ -255,7 +255,6 @@ func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 	}
 	p.log = n.log.With("pid", pidText, "label", o.label)
 	p.ctx = context.WithValue(ctx, selfKey{}, &Process[proto.Message]{p})
-	p.setState(StateRunning) // not yet in Receive
 	return p
 }
 
@@ -450,7 +449,7 @@ func (p *proc) terminate(reason string) {
 		err = errors.New(reason)
 	}
 	p.endHandling(err)
-	p.setState(StateExiting)
+	p.exiting.Store(true)
 	// Exited and out of the registry in one step: whoever finds it exited
 	// (Wait, a watch's noproc) finds its PID and name free.
 	n := p.n

@@ -216,3 +216,42 @@ func TestAReceivedDownLeavesNothingDue(t *testing.T) {
 		}
 	})
 }
+
+// The count receive reads without the lock is the number of Inspects
+// waiting, as each is asked, taken back, or served.
+func TestAsksAreCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		p := &proc{n: n, mbox: newMailbox()}
+		check := func(when string, want int) {
+			t.Helper()
+			if got := p.asked.Load(); got != int32(want) || len(p.asks) != want {
+				t.Fatalf("%s: counted %d, %d waiting, want %d", when, got, len(p.asks), want)
+			}
+		}
+		r1, r2 := &inspectReq{ch: make(chan map[string]string, 1)}, &inspectReq{ch: make(chan map[string]string, 1)}
+		p.ask(r1)
+		p.ask(r2)
+		check("asked", 2)
+		if !p.unask(r1) {
+			t.Fatal("not taken back")
+		}
+		check("one taken back", 1)
+		p.serveAsks(false)
+		check("served", 0)
+		if _, ok := <-r2.ch; !ok {
+			t.Fatal("not answered")
+		}
+	})
+}
+
+// The count of Inspects waiting may promise one that was taken back before
+// the process took the lock: it then serves none.
+func TestServeAsksAfterAnInspectTakenBack(t *testing.T) {
+	p := &proc{}
+	p.asked.Store(1) // read before the Inspect took its request back
+	p.serveAsks(false)
+	if p.asked.Load() != 1 {
+		t.Fatal("served an Inspect that was taken back")
+	}
+}

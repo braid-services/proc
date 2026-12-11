@@ -177,6 +177,7 @@ type Node struct {
 
 	nextID   atomic.Uint64
 	nextRef  atomic.Uint64
+	replies  sync.Pool     // chan callResult, capacity 1 and empty: what callLocal waits on
 	started  atomic.Int64  // unix nanos, 0 before Start succeeds
 	starting chan struct{} // holds the one Start under way; capacity 1
 
@@ -397,6 +398,15 @@ func (n *Node) Stop(ctx context.Context) error {
 	} else {
 		defer close(n.stop.halted)
 		n.cancel()
+		// Every process's ctx ends with the node's, and is ended here too, so
+		// that its wait in receive wakes however the node's reaches it (see
+		// end). None is admitted any more (phase).
+		n.mu.RLock()
+		procs := n.procs.all()
+		n.mu.RUnlock()
+		for _, p := range procs {
+			p.end(context.Canceled)
+		}
 		// Only once this Stop gives up are tearDown's waits cut short, so
 		// one that returns nil has seen each part done.
 		gaveUp, cancel := context.WithCancel(context.Background())

@@ -51,7 +51,7 @@ func (n *Node) undelivered(to PID, it item, reply chan<- callResult, reason stri
 
 func (n *Node) deliverExit(to PID, name, reason string) {
 	if p := n.lookup(to, name); p != nil {
-		p.cancel(&ExitError{Reason: reason})
+		p.end(&ExitError{Reason: reason})
 	}
 }
 

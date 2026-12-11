@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -26,6 +27,9 @@ type item struct {
 	via *inLink
 }
 
+// inspectReq is an Inspect waiting on a process: its answer comes on ch,
+// which has room for it, and which is closed with none if the inspect
+// function does not return.
 type inspectReq struct {
 	ch chan map[string]string
 }
@@ -191,14 +195,13 @@ func (p *proc) endHandling(err error) {
 }
 
 // receive serves inspect requests between messages, then blocks for the
-// next item. A wait is the only time not busy, and the only time idle.
+// next item. A wait is the only time not busy, and the only time idle. It
+// waits on the mailbox's signal alone, which whatever ends p.ctx sends (end,
+// Stop), as Inspect does once it has asked; only a ctx of its own, as
+// ReceiveTimeout's, is waited on beside it.
 func (p *proc) receive(ctx context.Context) (item, error) {
 	p.endHandling(nil)
-	select {
-	case r := <-p.sys:
-		p.serveInspect(r)
-	default:
-	}
+	p.serveAsks(false)
 	// The next item; next passes over a Down Demonitor took back.
 	it, ok := p.mbox.tryPop()
 	batch := p.mbox.tookBatch() // false after a failed pop
@@ -213,18 +216,27 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		}
 		return p.took(it), nil
 	}
-	p.setState(StateIdle)
-	defer p.setState(StateRunning)
+	var done <-chan struct{}
+	if ctx != p.ctx {
+		done = ctx.Done()
+	}
 	p.pause()
 	for {
-		select {
-		case <-p.mbox.notify:
-		case r := <-p.sys:
-			p.serveWaiting(r)
-		case <-ctx.Done():
+		// Checked before each wait: a signal is spent on one wake, and a
+		// Receive after its ctx ended must not wait for another.
+		if ctx.Err() != nil {
 			p.woke()
 			return item{}, context.Cause(ctx)
 		}
+		if done == nil {
+			<-p.mbox.notify
+		} else {
+			select {
+			case <-p.mbox.notify:
+			case <-done:
+			}
+		}
+		p.serveAsks(true)
 		if it, ok, _ := p.next(); ok {
 			p.woke()
 			return p.took(it), nil
@@ -267,7 +279,7 @@ func (p *proc) took(it item) item {
 	return it
 }
 
-func (p *proc) serveInspect(r inspectReq) {
+func (p *proc) serveInspect(r *inspectReq) {
 	// Closed however this ends: if p.inspect panics, nothing is sent, the
 	// process exits, and the closed channel tells inspectNow not to wait.
 	defer close(r.ch)
@@ -280,7 +292,7 @@ func (p *proc) serveInspect(r inspectReq) {
 
 // serveWaiting serves r inside a wait, which an inspect function that
 // panics or exits its goroutine ends.
-func (p *proc) serveWaiting(r inspectReq) {
+func (p *proc) serveWaiting(r *inspectReq) {
 	served := false
 	defer func() {
 		if !served {
@@ -291,39 +303,102 @@ func (p *proc) serveWaiting(r inspectReq) {
 	served = true
 }
 
+// inspectNow asks the process to run its inspect function between two items,
+// and waits for the answer. A request is taken back if ctx ends, or the
+// process does, before the process takes it; once taken, its answer comes.
 func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
-	r := inspectReq{ch: make(chan map[string]string, 1)}
-	select {
-	case p.sys <- r:
-	case <-ctx.Done():
-		if _, busyFor, waiting := p.busyTimes(); !waiting {
-			return nil, fmt.Errorf("proc: inspect %s: busy for %s: %w", p.pid, busyFor.Round(time.Millisecond), ctx.Err())
+	r := &inspectReq{ch: make(chan map[string]string, 1)}
+	p.ask(r)
+	ended := p.ctx.Done()
+	for {
+		select {
+		case m, ok := <-r.ch:
+			if !ok {
+				return nil, fmt.Errorf("proc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
+			}
+			return m, nil
+		case <-ctx.Done():
+			p.unask(r)
+			if _, busyFor, waiting := p.busyTimes(); !waiting {
+				return nil, fmt.Errorf("proc: inspect %s: busy for %s: %w", p.pid, busyFor.Round(time.Millisecond), ctx.Err())
+			}
+			return nil, fmt.Errorf("proc: inspect %s: %w", p.pid, ctx.Err())
+		case <-ended:
+			if p.unask(r) {
+				return nil, ErrNoProc
+			}
+			ended = nil // taken: its answer comes, or ctx ends the wait
 		}
-		return nil, fmt.Errorf("proc: inspect %s: %w", p.pid, ctx.Err())
-	case <-p.ctx.Done():
-		return nil, ErrNoProc
-	}
-	select {
-	case m, ok := <-r.ch:
-		if !ok {
-			return nil, fmt.Errorf("proc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
-		}
-		return m, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
 	}
 }
 
-func (p *proc) setState(s State) { p.state.Store(uint32(s)) }
+// ask queues r for the process to serve, and wakes it. One that has exited
+// never takes r: its ctx has ended, which has inspectNow take r back.
+func (p *proc) ask(r *inspectReq) {
+	p.mu.Lock()
+	p.asks = append(p.asks, r)
+	p.asked.Add(1)
+	p.mu.Unlock()
+	p.mbox.signal()
+}
+
+// unask takes r back unless the process has taken it.
+func (p *proc) unask(r *inspectReq) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	i := slices.Index(p.asks, r)
+	if i < 0 {
+		return false
+	}
+	p.asks = slices.Delete(p.asks, i, i+1)
+	p.asked.Add(-1)
+	return true
+}
+
+// serveAsks serves the Inspects waiting as it starts, inside a wait if
+// waiting is set. One asked meanwhile is served at the next wake, which its
+// signal makes, after a message: a stream of them never keeps the process
+// from its mailbox.
+func (p *proc) serveAsks(waiting bool) {
+	for range p.asked.Load() {
+		r := p.nextAsk()
+		if r == nil {
+			return // taken back since
+		}
+		if waiting {
+			p.serveWaiting(r)
+		} else {
+			p.serveInspect(r)
+		}
+	}
+}
+
+// nextAsk takes the oldest Inspect waiting, nil if none. Process only.
+func (p *proc) nextAsk() *inspectReq {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.asks) == 0 {
+		return nil
+	}
+	r := p.asks[0]
+	p.asks = slices.Delete(p.asks, 0, 1)
+	p.asked.Add(-1)
+	return r
+}
 
 // stateNow is where the process is: waiting on a reply while a call it made
-// is in flight, unless it is exiting, else where its own goroutine is.
+// is in flight, unless it is exiting, else where its own goroutine is: idle
+// while it waits in receive (see pause).
 func (p *proc) stateNow() State {
-	s := State(p.state.Load())
-	if s != StateExiting && p.callsInFlight.Load() > 0 {
+	switch {
+	case p.exiting.Load():
+		return StateExiting
+	case p.callsInFlight.Load() > 0:
 		return StateWaitingReply
+	case p.busy.Load() < 0:
+		return StateIdle
 	}
-	return s
+	return StateRunning
 }
 
 // sinceStart is the clock busy is kept by.

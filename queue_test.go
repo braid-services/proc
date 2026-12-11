@@ -65,13 +65,13 @@ func TestMailbox(t *testing.T) {
 		if _, ok := q.tryPop(); ok || q.oldestStamp() != 0 {
 			t.Fatal("empty")
 		}
-		before := time.Now().UnixNano()
+		before := q.now()
 		for i := uint64(1); i <= 3; i++ {
 			q.push(it(i))
 		}
 		// Before the consumer takes a batch, the oldest is when the first came.
 		first := q.oldestStamp()
-		if q.len() != 3 || first < before || first > time.Now().UnixNano() {
+		if q.len() != 3 || first < before || first > q.now() {
 			t.Fatalf("len %d oldest %d", q.len(), first)
 		}
 		// Any item but a Down is kept as it is taken.
@@ -252,7 +252,7 @@ func TestLinkQueueBound(t *testing.T) {
 func TestMailboxStampsTheFirstOfABatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q := newMailbox()
-		first := time.Now().UnixNano()
+		first := q.now()
 		q.push(it(1))
 		if got := q.oldestStamp(); got != first {
 			t.Fatalf("one item: oldest %d, want %d", got, first)
@@ -270,6 +270,19 @@ func TestMailboxStampsTheFirstOfABatch(t *testing.T) {
 		}
 		if got := q.oldestStamp(); got != 0 {
 			t.Fatalf("empty: oldest %d", got)
+		}
+	})
+}
+
+// A stamp is never 0, which says none: not even one made a nanosecond after
+// the mailbox was.
+func TestMailboxStampsAreNeverNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q := newMailbox()
+		time.Sleep(time.Nanosecond)
+		q.push(it(1))
+		if q.oldestStamp() == 0 {
+			t.Fatal("a queued item stamped as none")
 		}
 	})
 }

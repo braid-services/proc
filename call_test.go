@@ -464,3 +464,25 @@ func TestACallOnALinkThatEndedCleanlyFailsWithNoConnection(t *testing.T) {
 		}
 	})
 }
+
+// A local call allocates nothing of its own: the channel its answer comes
+// on is reused once answered.
+func TestALocalCallAllocatesNothing(t *testing.T) {
+	n := lone(t, proc.Config{})
+	back, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		for {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			_ = m.Reply(m.Body, nil)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &testpb.Ping{N: 1}
+	if got := testing.AllocsPerRun(100, func() { _, _ = back.Call[*testpb.Ping](context.Background(), n, req) }); got != 0 {
+		t.Fatalf("a local call allocated %v times", got)
+	}
+}

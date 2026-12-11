@@ -289,7 +289,14 @@ func (p *proc) exitSignal(from PID, name, reason string) {
 		p.push(item{from: from, exited: &Exited{PID: from, Name: name, Reason: reason}})
 		return
 	}
-	p.cancel(&ExitError{Reason: reason})
+	p.end(&ExitError{Reason: reason})
+}
+
+// end ends the process's ctx with cause and wakes its wait in receive, which
+// waits on its mailbox alone.
+func (p *proc) end(cause error) {
+	p.cancel(cause)
+	p.mbox.signal()
 }
 
 // peerDown drops every monitor, link and watcher that crossed the link to

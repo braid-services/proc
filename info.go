@@ -240,7 +240,7 @@ func (p *proc) info() Info {
 	info.Mailbox.Depth = p.mbox.len()
 	info.Mailbox.Limit = int(p.limit)
 	if at := p.mbox.oldestStamp(); at != 0 {
-		info.Mailbox.OldestAge = time.Since(time.Unix(0, at))
+		info.Mailbox.OldestAge = time.Duration(p.mbox.now() - at)
 	}
 	// Peak is measured at batch swaps; a mailbox nobody is taking from has
 	// its peak right now.
