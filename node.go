@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -201,11 +199,12 @@ type Node struct {
 	// it holds starting; a process's mu, one at a time. pendingMu, waitersMu and
 	// a queue's mu are leaves: nothing is locked while one is held. No hook
 	// or user code runs under mu or a process's mu (I23), so mu is let go
-	// before a link closes or a peer is declared down. Deliveries, and sends
-	// over a live link, only read, so they take mu shared.
+	// before a link closes or a peer is declared down. Sends over a live
+	// link only read, so they take mu shared; deliveries find their process
+	// in procs or names, which take no lock to read.
 	mu      sync.RWMutex
-	procs   map[uint64]*proc      // this node's processes, by ID
-	names   map[string]*proc      // this node's processes, by name (WithName)
+	procs   registry[uint64]      // this node's processes, by ID
+	names   registry[string]      // this node's processes, by name (WithName)
 	peers   map[string]*peerState // per peer name, its links, its dial and its sessions (see peerState)
 	hellos  atomic.Uint64         // numbers the Hellos of inbound links
 	members map[string]Member     // what Membership reports up, by name (see Members)
@@ -266,8 +265,6 @@ func NewNode(cfg Config) (*Node, error) {
 		hooks:    newHooks(cfg.Hooks),
 		ctx:      ctx,
 		cancel:   cancel,
-		procs:    map[uint64]*proc{},
-		names:    map[string]*proc{},
 		pending:  map[uint64]*pendingCall{},
 		waiters:  map[uint64]chan<- string{},
 		peers:    map[string]*peerState{},
@@ -282,6 +279,7 @@ func NewNode(cfg Config) (*Node, error) {
 		},
 	}
 	n.settled = sync.NewCond(&n.mu)
+	n.procs.mu, n.names.mu = &n.mu, &n.mu
 	n.linkBound = bound{items: int64(cfg.MaxQueued), bytes: int64(cfg.MaxQueuedBytes)}
 	n.log = cfg.Logger.With("node", cfg.Name)
 	return n, nil
@@ -531,7 +529,7 @@ func (n *Node) failCalls() {
 	}
 	// So will local calls still open on processes that outlived the wait.
 	n.mu.RLock()
-	procs := slices.Collect(maps.Values(n.procs))
+	procs := n.procs.all()
 	n.mu.RUnlock()
 	for _, p := range procs {
 		p.failLocalCalls(ErrNodeStopped)
@@ -540,9 +538,7 @@ func (n *Node) failCalls() {
 
 // Whereis resolves a name registered on this node.
 func (n *Node) Whereis(name string) (PID, bool) {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	if p := n.names[name]; p != nil {
+	if p := n.names.load(name); p != nil {
 		return p.pid, true
 	}
 	return PID{}, false
@@ -596,23 +592,72 @@ func (n *Node) local(pid PID) *proc {
 	if pid.Node != n.id.Name || pid.Incarnation != n.id.Incarnation {
 		return nil
 	}
-	n.mu.RLock()
-	defer n.mu.RUnlock()
-	return n.procs[pid.ID]
+	return n.procs.load(pid.ID)
 }
 
 // lookup resolves a delivery target on this node. A PID from another
 // incarnation resolves to nothing.
 func (n *Node) lookup(pid PID, name string) *proc {
-	n.mu.RLock()
-	defer n.mu.RUnlock()
 	if name != "" {
-		return n.names[name]
+		return n.names.load(name)
 	}
 	if pid.Incarnation != n.id.Incarnation {
 		return nil
 	}
-	return n.procs[pid.ID]
+	return n.procs.load(pid.ID)
+}
+
+// registry holds the node's processes by one key. It is written under
+// Node.mu, and a delivery reads it with no lock: a process found exited
+// under its mu has left it, since terminate deletes it before it lets go of
+// that lock, and a sync.Map's load sees what was deleted before it.
+type registry[K comparable] struct {
+	mu  *sync.RWMutex // Node.mu
+	m   sync.Map      // K to *proc
+	len int           // under mu
+}
+
+// load is what k holds, read with no lock when it holds something. spawn
+// and terminate write procs and names one after the other, under mu: a miss
+// waits for such a write to finish and reads again, so neither map is seen
+// changed without the other. Not under mu.
+func (r *registry[K]) load(k K) *proc {
+	if p := r.get(k); p != nil { //nomutant:conditionals-negation reading hits under mu rather than misses keeps the maps in step too, only slower
+		return p
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.get(k)
+}
+
+// get is what k holds as the map has it, which under mu is the registry's.
+func (r *registry[K]) get(k K) *proc {
+	v, _ := r.m.Load(k)
+	p, _ := v.(*proc)
+	return p
+}
+
+// store registers p under k, which holds none. Under Node.mu.
+func (r *registry[K]) store(k K, p *proc) {
+	r.m.Store(k, p)
+	r.len++
+}
+
+// delete removes what k holds, if anything. Under Node.mu.
+func (r *registry[K]) delete(k K) {
+	if _, ok := r.m.LoadAndDelete(k); ok {
+		r.len--
+	}
+}
+
+// all is every process registered, as Node.mu, held, keeps them.
+func (r *registry[K]) all() []*proc {
+	ps := make([]*proc, 0, r.len)
+	r.m.Range(func(_, v any) bool {
+		ps = append(ps, v.(*proc))
+		return true
+	})
+	return ps
 }
 
 // ---------- messaging from outside a process ----------

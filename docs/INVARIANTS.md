@@ -16,8 +16,8 @@ properties marked for it.
 IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
 
-The breaks were made on 2026-12-03, I35's to I37's on 2026-12-07, each
-edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
+The breaks were made on 2026-12-03, I35's to I37's on 2026-12-07, I46's
+on 2026-12-11, each edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
 deadlock panic, which stops the package there. Where nothing failed, the
 test named was written then, and fails with the edit.
 
@@ -66,6 +66,7 @@ test named was written then, and fails with the edit.
 - [I43](#i43-wait-is-answered-after-the-processs-other-watchers): Wait is answered after the process's other watchers
 - [I44](#i44-a-node-numbers-its-processes-in-spawn-order): A node numbers its processes in spawn order
 - [I45](#i45-a-frame-is-dispatched-as-its-dialer-sent-it-whole-or-not-at-all): A frame is dispatched as its dialer sent it, whole or not at all
+- [I46](#i46-a-processs-name-and-its-pid-come-and-go-as-one): A process's name and its PID come and go as one
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -747,7 +748,10 @@ returns its reason or `ErrNoProc`, or a watch placed as it exits is
 spawn may take the name at once.
 
 - **Enforced by:** `terminate` sets `exited` and deletes the process from
-  `procs` and `names` in one critical section, `n.mu` with its `mu` inside
+  `procs` and `names` in one critical section, `n.mu` with its `mu` inside;
+  what reads them without a lock sees a delete made before it, a
+  `sync.Map`'s load, and reads again under `n.mu` what it missed
+  (`registry.load`, I46)
 - **Guards:** TestAProcessFoundExitedHasLeftTheRegistry
 - **Broken on purpose:** `terminate` deleted the process under `n.mu`
   after setting `exited` under its `mu`, as it did until 2026-12-05:
@@ -966,6 +970,23 @@ envelopes is dispatched, not even those before the one at fault.
   TestAFrameTheDialerWritesReadsBackAsSent, and tests across nodes
   (TestReplacedLinkDownsFirst, TestPolicySeesOps). The dialer keeping a
   frame's body types for the next: TestAFrameTheDialerWritesReadsBackAsSent.
+
+## I46 A process's name and its PID come and go as one
+
+Once `Whereis` finds a process by its name, `Node.Process` finds it by its
+PID, and sends and watches by either reach it; once its PID no longer finds
+it, its name does not either. Deliveries look both up without a lock, and
+a spawn and an exit write them one after the other.
+
+- **Enforced by:** `admitChild` and `terminate` write `procs` and `names`
+  under `n.mu`; `registry.load` reads with no lock what it finds, and
+  reads again under `n.mu`, once such a write is done, what it misses
+- **Guards:** TestANameAndItsPIDComeAndGoAsOne
+- **Broken on purpose:** `registry.load` reading once, with no lock:
+  TestANameAndItsPIDComeAndGoAsOne fails in 10 runs of 10 on 2, 4 and 8
+  CPUs, never on 1, its name found before its PID on a spawn. With the
+  PID stored first, so that only an exit is torn: the same, its PID gone
+  before its name.
 
 ## What this map leaves open
 

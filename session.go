@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 )
 
@@ -349,7 +347,7 @@ func (n *Node) peerDown(id NodeID, err error) {
 // processes held on ours are dropped.
 func (n *Node) nodeDown(peer string, err error) {
 	n.mu.RLock()
-	procs := slices.Collect(maps.Values(n.procs))
+	procs := n.procs.all()
 	n.mu.RUnlock()
 	var failed []*pendingCall
 	n.pendingMu.Lock()

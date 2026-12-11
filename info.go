@@ -3,7 +3,6 @@ package proc
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -140,7 +139,7 @@ type NodeInfo struct {
 // read as it runs, without waiting for it.
 func (n *Node) Processes() []Info {
 	n.mu.RLock()
-	procs := slices.Collect(maps.Values(n.procs))
+	procs := n.procs.all()
 	n.mu.RUnlock()
 	slices.SortFunc(procs, func(a, b *proc) int { return cmp.Compare(a.pid.ID, b.pid.ID) }) // PIDs never change
 	out := make([]Info, len(procs))
@@ -180,7 +179,7 @@ func (n *Node) Info() NodeInfo {
 	n.mu.Lock()
 	info := NodeInfo{
 		ID:          n.id,
-		Processes:   len(n.procs),
+		Processes:   n.procs.len,
 		Spawned:     n.spawned.Load(),
 		Exited:      n.exited.Load(),
 		DeadLetters: n.deadLetters.Load(),

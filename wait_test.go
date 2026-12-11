@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"testing"
 	"testing/synctest"
 
@@ -114,6 +115,9 @@ func TestAProcessFoundExitedHasLeftTheRegistry(t *testing.T) {
 		if _, ok := n.Process(pid); ok {
 			return fmt.Errorf("spawn %d: registered once found exited", i)
 		}
+		if held, ok := n.Whereis("x"); ok && held == pid {
+			return fmt.Errorf("spawn %d: its name held once found exited", i)
+		}
 		return nil
 	}
 	for i := range 10000 {
@@ -153,5 +157,71 @@ func TestAProcessFoundExitedHasLeftTheRegistry(t *testing.T) {
 	}
 	if err := <-errc; err != nil {
 		t.Fatal("Monitor:", err)
+	}
+}
+
+// A process's name and its PID come and go as one: once its name finds it,
+// so does its PID, and once its PID no longer does, neither does its name.
+// The race is between goroutines, so the test repeats it, with a reader
+// looking the process up as it is spawned and as it exits.
+// Guards I46.
+func TestANameAndItsPIDComeAndGoAsOne(t *testing.T) {
+	n := proctest.New(t, "a").Node("a")
+	seen, stop := make(chan error), make(chan struct{})
+	defer close(stop)
+	wait := func(until func() bool) bool { // false once stopped
+		for !until() {
+			select {
+			case <-stop:
+				return false
+			default:
+			}
+			runtime.Gosched()
+		}
+		return true
+	}
+	go func() {
+		var last proc.PID
+		for {
+			var pid proc.PID
+			if !wait(func() bool {
+				var ok bool
+				pid, ok = n.Whereis("y")
+				return ok && pid != last
+			}) {
+				return
+			}
+			last = pid
+			var err error
+			if _, ok := n.Process(pid); !ok {
+				err = fmt.Errorf("%v found by its name, not by its PID", pid)
+			}
+			seen <- err
+			if !wait(func() bool { _, ok := n.Process(pid); return !ok }) {
+				return
+			}
+			err = nil
+			if held, ok := n.Whereis("y"); ok && held == pid {
+				err = fmt.Errorf("%v found by its name, no longer by its PID", pid)
+			}
+			seen <- err
+		}
+	}()
+	for i := range 10000 {
+		release := make(chan struct{})
+		a, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil }, proc.WithName("y"))
+		if err != nil {
+			t.Fatalf("spawn %d: %v", i, err)
+		}
+		if err := <-seen; err != nil {
+			t.Fatalf("spawn %d: %v", i, err)
+		}
+		close(release)
+		if err := <-seen; err != nil {
+			t.Fatalf("exit %d: %v", i, err)
+		}
+		if _, err := n.Wait(t.Context(), a.PID()); err != nil && !errors.Is(err, proc.ErrNoProc) {
+			t.Fatal(err)
+		}
 	}
 }

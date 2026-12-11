@@ -277,7 +277,7 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts) (Ref, error) {
 		return Ref{}, ErrNoProc // a process that has exited spawns nothing
 	case n.phase != phaseOpen:
 		return Ref{}, ErrNodeStopped
-	case n.names[o.name] != nil: // "" is never registered
+	case n.names.get(o.name) != nil: // "" is never registered
 		return Ref{}, ErrNameTaken
 	}
 	// Only a parent asks for these (see spawn).
@@ -292,9 +292,9 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts) (Ref, error) {
 		n.spawnWatch(parent, p, &p.links)
 	}
 	if o.name != "" {
-		n.names[o.name] = p
+		n.names.store(o.name, p)
 	}
-	n.procs[p.pid.ID] = p
+	n.procs.store(p.pid.ID, p)
 	n.wg.Add(1)
 	return ref, nil
 }
@@ -459,9 +459,9 @@ func (p *proc) terminate(reason string) {
 	p.exited = true
 	watchers, monitors, links, open := p.watchers, p.monitors, p.links, p.open
 	p.watchers, p.monitors, p.links, p.open = nil, nil, nil, nil
-	delete(n.procs, p.pid.ID)
-	delete(n.names, p.name) // only its holder's exit frees a name
-	n.exited.Add(1)         // with the delete, so Info's counts add up
+	n.procs.delete(p.pid.ID)
+	n.names.delete(p.name) // only its holder's exit frees a name
+	n.exited.Add(1)        // with the delete, so Info's counts add up
 	p.mu.Unlock()
 	n.mu.Unlock()
 	p.cancel(nil)

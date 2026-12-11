@@ -124,6 +124,25 @@ func TestInspectAndInfo(t *testing.T) {
 	})
 }
 
+// A node's counts add up: a process that exited counts as exited, and no
+// longer as running.
+func TestNodeInfoCountsAnExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		spawnEcho(t, a)
+		gone, err := a.Spawn(func(*proc.Process[*testpb.Ping]) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Wait(t.Context(), gone.PID()); err != nil && !errors.Is(err, proc.ErrNoProc) {
+			t.Fatal(err)
+		}
+		if ni := a.Info(); ni.Processes != 1 || ni.Spawned != 2 || ni.Exited != 1 {
+			t.Fatalf("%d running, %d spawned, %d exited; want 1, 2, 1", ni.Processes, ni.Spawned, ni.Exited)
+		}
+	})
+}
+
 func TestInspectWhileBacklogged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a")
