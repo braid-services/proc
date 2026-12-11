@@ -1274,7 +1274,24 @@ each turned a stream into lock-step. A receiver faster still keeps pace
 without it: with the one-channel wait below, and an inspect check that is
 one atomic load rather than a channel's, a local stream took 35 to 38 ns in
 15 runs of 16, its producers' buffer never growing, and 44 to 64 in the
-rest, more often with other work on the machine.
+rest, more often with other work on the machine. Builds since, with the
+same mailbox, have taken 53 ns in every run, and 36 with one of its fields
+moved to a cache line of its own: which mode a build falls into depends on
+more than the code a change touches, so a change to either side is
+measured with streams that keep pace as well as with floods.
+
+**The receiver's bookkeeping stays.** Without the clock read per batch
+that `BusyFor` needs, the receiver kept pace, and on the M3 Max a local
+stream on 14 CPUs took 149 ns rather than 53, and one with 16 messages in
+flight 201 rather than 166. Without the sender's clock read per batch,
+for `OldestAge`, a call or a one-at-a-time stream took at most 7% less on
+the M3 and 6% under Linux, where nothing contends for the lock: moving the
+read out of the lock would gain nothing there, and stamping lazily would
+leave a stuck process's queue unstamped. Looking `LastMessage`'s name up
+only when the body's Go type changes saved 3 ns of the receiver's work and
+moved the benchmarks by 1 to 4%, some up and some down: not worth the
+special case it needs for dynamicpb's messages, whose one Go type serves
+every proto type.
 
 **A waiting process waits on one channel**, its mailbox's signal. A
 `select` over three, the signal, inspect requests and the process's ctx,
