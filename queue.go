@@ -24,20 +24,21 @@ import (
 type mailbox struct {
 	// The producers' fields, written under mu, then the consumer's own, each
 	// within 64 bytes: between two batch swaps, a push and a pop write apart
-	// (a push to a bounded mailbox reads popped).
+	// (a push to a bounded mailbox reads kept).
 	mu      sync.Mutex
 	in      []item
 	closed  bool
 	notify  chan struct{} // capacity 1; single consumer
-	pushed  int64         // see popped
+	pushed  int64         // see kept
 	inSince int64         // when in stopped being empty
 
 	out  []item // consumer only
 	head int    // consumer only
-	// Producers count under mu; the consumer publishes what it has taken
-	// with a plain store. No counter is written by both sides, so the send
-	// path has no contended atomic.
-	popped   atomic.Int64 // written by the consumer only
+	// Producers count under mu; the consumer publishes what it has kept
+	// with a plain store, the one it makes per item. No atomic is written by
+	// both sides, so the send path has no contended atomic: what the
+	// consumer passes over, or leaves at exit, it takes from pushed, under mu.
+	kept     atomic.Int64 // items received (Info.Received); written by the consumer only
 	outSince atomic.Int64 // when the consumer's batch started queueing; 0 when used up
 	peak     atomic.Int64 // the most queued at a batch swap
 }
@@ -59,7 +60,7 @@ func (q *mailbox) offer(v item, limit int64) (ok, full bool) {
 	case q.closed:
 		q.mu.Unlock()
 		return false, false
-	case limit > 0 && q.pushed-q.popped.Load() >= limit:
+	case limit > 0 && q.pushed-q.kept.Load() >= limit:
 		q.mu.Unlock()
 		return false, true
 	}
@@ -76,14 +77,15 @@ func (q *mailbox) offer(v item, limit int64) (ok, full bool) {
 	return true, false
 }
 
-// len is how many items are queued, not yet taken by tryPop.
+// len is how many items are queued, not yet kept or passed over.
 func (q *mailbox) len() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return int(q.pushed - q.popped.Load())
+	return int(q.pushed - q.kept.Load())
 }
 
-// tryPop takes the next item. Consumer only.
+// tryPop takes the next item, which counts as queued until the consumer
+// keeps it or passes over it. Consumer only.
 func (q *mailbox) tryPop() (item, bool) {
 	if q.head == len(q.out) && !q.refill() {
 		return item{}, false
@@ -91,12 +93,25 @@ func (q *mailbox) tryPop() (item, bool) {
 	v := q.out[q.head]
 	q.out[q.head] = item{}
 	q.head++
-	q.popped.Store(q.popped.Load() + 1)
 	if q.head == len(q.out) {
 		q.outSince.Store(0)
 	}
 	return v, true
 }
+
+// keep counts the item tryPop took as received. Consumer only.
+func (q *mailbox) keep() { q.kept.Store(q.kept.Load() + 1) }
+
+// pass forgets the item tryPop took, which the consumer passes over
+// unreceived. Consumer only.
+func (q *mailbox) pass() {
+	q.mu.Lock()
+	q.pushed--
+	q.mu.Unlock()
+}
+
+// received is how many items the consumer has kept.
+func (q *mailbox) received() uint64 { return uint64(q.kept.Load()) }
 
 // tookBatch is whether the last tryPop took the first item of a batch.
 // Consumer only.
@@ -145,10 +160,13 @@ func (q *mailbox) close() []item {
 	return rest
 }
 
-// taken returns what the consumer swapped in but has not popped. Consumer only.
+// taken returns what the consumer swapped in but has not popped, which no
+// longer counts as queued. Consumer only.
 func (q *mailbox) taken() []item {
 	rest := q.out[q.head:]
-	q.popped.Store(q.popped.Load() + int64(len(rest)))
+	q.mu.Lock()
+	q.pushed -= int64(len(rest))
+	q.mu.Unlock()
 	q.out, q.head = nil, 0
 	return rest
 }

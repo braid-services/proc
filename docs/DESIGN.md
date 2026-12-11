@@ -1234,12 +1234,15 @@ starts and ends, and once per batch of queued messages rather than per
 message. `BusyFor` counts from the later of the last wait's end and the last
 batch: at least as long as the current message has taken.
 
-**`State` is idle only while `Receive` waits.** A process that finds a
-message queued stays running, so taking it writes no state, and clears what
-sends inherit only if the last message set it. On amd64 each atomic store
-is a full fence, and what sends inherit shares a cache line with what
-senders read of the process: with both stores made on every message, a
-local stream took 1.6 times as long.
+**Taking a queued message makes one atomic write**, to the mailbox's count
+of what its process kept, which `Received` reads. `State` is idle only while
+`Receive` waits, so a process that finds a message queued stays running and
+writes no state; what sends inherit is cleared only if the last message set
+it; a `Down` passed over, and what is left at exit, come off the count of
+what was pushed, under the mailbox's lock. On amd64 each atomic write is a
+full fence, and what sends inherit shares a cache line with what senders
+read of the process: with four more atomic writes on every message, a local
+stream took 1.7 times as long.
 
 **`LinkInfo` per peer and direction:** state (`LinkUp`, or `LinkDown` for a
 peer whose dials are backed off), established at, reconnects, sessions

@@ -201,6 +201,54 @@ func TestMailboxInfo(t *testing.T) {
 	})
 }
 
+// A Down that Demonitor took back counts in the mailbox until Receive passes
+// over it, and then neither there nor as received. One Receive here passes
+// over two: one as it starts, one as it looks for the next item.
+func TestADownTakenBackLeavesTheMailboxUnreceived(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		monitored, sent, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		defer close(done) // a failure lets the process end
+		took := make(chan error, 1)
+		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			refs := []proc.Ref{
+				p.Monitor(proc.Name{Node: "a", Name: "nobody"}),
+				p.Monitor(proc.Name{Node: "a", Name: "nobody either"}),
+			}
+			close(monitored)
+			<-sent
+			for _, ref := range refs {
+				p.Demonitor(ref)
+			}
+			m, err := p.Receive()
+			if err == nil && m.Down != nil {
+				err = fmt.Errorf("received the Down of %v, taken back", m.Down.Ref)
+			}
+			took <- err
+			<-done
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-monitored
+		synctest.Wait() // both Downs queued, before the Ping
+		if err := addr.Send(t.Context(), a, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		if info, _ := a.Process(addr.PID()); info.Mailbox.Depth != 3 {
+			t.Fatalf("%d queued, want two Downs and a Ping", info.Mailbox.Depth)
+		}
+		close(sent)
+		if err := <-took; err != nil {
+			t.Fatal(err)
+		}
+		if info, _ := a.Process(addr.PID()); info.Mailbox.Depth != 0 || info.Received != 1 {
+			t.Fatalf("depth %d, %d received; want 0 and the Ping", info.Mailbox.Depth, info.Received)
+		}
+	})
+}
+
 // isExit reports whether err is the exit asked with reason.
 func isExit(err error, reason string) bool {
 	ee, ok := errors.AsType[*proc.ExitError](err)

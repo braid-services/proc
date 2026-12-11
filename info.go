@@ -226,7 +226,7 @@ func (p *proc) info() Info {
 		Parent:        p.parent,
 		State:         p.stateNow(),
 		StartedAt:     p.started,
-		Received:      p.received.Load(),
+		Received:      p.mbox.received(),
 		Sent:          p.sent.Load(),
 		CallsInFlight: uint32(p.callsInFlight.Load()),
 		Monitors:      monitors,

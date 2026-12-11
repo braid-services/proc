@@ -42,11 +42,11 @@ type proc struct {
 	started  time.Time
 	log      *slog.Logger
 
-	received, sent atomic.Uint64
-	callsInFlight  atomic.Int32
-	state          atomic.Uint32
-	lastMsg        atomic.Pointer[string]
-	trapExit       atomic.Bool
+	sent          atomic.Uint64
+	callsInFlight atomic.Int32
+	state         atomic.Uint32
+	lastMsg       atomic.Pointer[string]
+	trapExit      atomic.Bool
 
 	// busy is the time not spent waiting in receive, by sinceStart: while
 	// waiting, -1 less the total; otherwise when the current stretch began
