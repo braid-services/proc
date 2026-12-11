@@ -4,6 +4,43 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.4.2 (2026-12-11)
+
+The wire and the API are unchanged: nodes of v0.4.1 and v0.4.2 share a
+cluster. Local sends are faster, and senders on one node no longer slow
+each other: in [the benchmarks](https://github.com/braid-services/benchmarks)
+on an Apple M3 Max, a stream of local sends takes 44 ns a message rather
+than 61, and eight senders, each to a process of its own, take 15 ns a
+message rather than 128. Remote sends and calls take as long.
+
+```sh
+go get braid.services/proc@v0.4.2
+```
+
+### Changed
+
+- A delivery finds its process with no lock. Every send and delivery on
+  a node took the node's lock shared, a write to one word that all its
+  senders made, so eight senders took longer a message than four. A
+  process is now found by its PID in a table of slots of the node's own,
+  and by its name in a `sync.Map`, both written under the lock as before.
+- Taking a queued message makes one atomic write rather than five. A
+  process that finds a message queued stays `StateRunning`, rather than
+  turning `StateIdle` and back, as `StateIdle`'s doc says, and what its
+  sends inherit is cleared only when the last message set it.
+- In the benchmarks' stream of local sends, the sender now runs ahead of
+  its receiver on the M3 Max, as it did under Linux, and the mailbox
+  holds what it ran ahead: 62 bytes a message rather than 1, given back
+  as the receiver catches up.
+
+### Added
+
+- A promise named in [docs/INVARIANTS.md](docs/INVARIANTS.md), with a
+  guard: a process's name and its PID come and go as one (I46). Once
+  `Whereis` finds a process by its name, `Node.Process` finds it by its
+  PID, and once its PID no longer finds it, its name does not either. It
+  held under the node's lock; the lookups without it keep it.
+
 ## v0.4.1 (2026-12-10)
 
 The wire and the API are unchanged: nodes of v0.4.0 and v0.4.1 share a
