@@ -50,13 +50,18 @@ func (s *frameStream) done() []string {
 	return slices.Clone(s.did)
 }
 
-// A frame takes envelopes while they fit its budget with 48 bytes of room
-// each, as a message must fit MaxMessageSize with as much.
-func TestFramesLeaveRoomAroundEachEnvelope(t *testing.T) {
+// A frame takes envelopes while it fits its budget, encoded; a message
+// must fit MaxMessageSize with 48 bytes of room, what the wire may add.
+func TestFramesFitTheirBudget(t *testing.T) {
 	env := sized(t, 100)
-	for budget, want := range map[int]int{2 * (100 + 48): 2, 2*(100+48) - 1: 1} {
-		if n, _ := frameOf([]*procv1.Envelope{env, env}, budget); n != want {
-			t.Fatalf("a budget of %d takes %d envelopes of 100 bytes, want %d", budget, n, want)
+	var e frameEncoder
+	two, err := e.size(&procv1.Frame{Envelopes: []*procv1.Envelope{env, env}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for budget, want := range map[int]int{two: 2, two - 1: 1} {
+		if f, _, _ := e.frame([]*procv1.Envelope{env, env}, budget); len(f.GetEnvelopes()) != want {
+			t.Fatalf("a budget of %d takes %d envelopes of 100 bytes, want %d", budget, len(f.GetEnvelopes()), want)
 		}
 	}
 	n, err := NewNode(Config{Admit: AdmitAll, Name: "a", Resolver: StaticResolver{}, MaxMessageSize: minMessageSize})
@@ -86,6 +91,48 @@ func TestFramesAreUpToAMiB(t *testing.T) {
 		l.close(nil)
 		if did := s.done(); !slices.Equal(did, []string{"frame of 2", "frame of 1"}) {
 			t.Fatalf("wrote %q", did)
+		}
+	})
+}
+
+// A frame the writer cannot write, as one with text that is not UTF-8,
+// never leaves, and takes its link down: its calls fail at once as unsent,
+// and the call behind it once the link closes, all with why. The frame
+// ends with the envelope that cannot be written: the queue lets go of it.
+func TestAFrameThatCannotBeWrittenIsUnsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		l := testOutLink(t, n, NodeID{Name: "b"})
+		s := &frameStream{}
+		l.stream = s
+		n.mu.Lock()
+		n.setOut(n.record("b"), "b", l)
+		n.mu.Unlock()
+		// The call to a name that is not UTF-8 ends the first frame, the
+		// call before it in it: the last call is the next frame's.
+		calls := map[uint64]*pendingCall{}
+		for _, env := range []*procv1.Envelope{
+			{Ref: 9, Body: make([]byte, 2)}, {Ref: 11, ToName: "\xff", Body: make([]byte, 3)}, {Ref: 10, Body: make([]byte, 5)},
+		} {
+			env.Kind = procv1.Kind_KIND_CALL
+			calls[env.GetRef()] = &pendingCall{node: "b", ch: make(chan callResult, 1)}
+			n.pendingMu.Lock()
+			n.pending[env.GetRef()] = calls[env.GetRef()]
+			n.pendingMu.Unlock()
+			_ = l.send(env)
+		}
+		go l.writeLoop()
+		<-l.done
+		for ref, pc := range calls {
+			if le, ok := errors.AsType[*LinkError]((<-pc.ch).err); !ok || !le.Unsent || !errors.Is(le, errNotUTF8) {
+				t.Errorf("call %d: %v", ref, le)
+			}
+		}
+		if q, b := l.q.holding(); q != 1 || b != 5 {
+			t.Errorf("still holds %d envelopes of %d bytes", q, b)
+		}
+		if did := s.done(); len(did) != 0 {
+			t.Errorf("wrote %q", did)
 		}
 	})
 }

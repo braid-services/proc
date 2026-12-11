@@ -17,12 +17,12 @@ import (
 )
 
 // outTo returns the link to peer, or nil if there is none. The caller holds
-// n.mu, shared or not.
+// n.mu.
 func (n *Node) outTo(peer string) (*outLink, error) {
 	if n.phase == phaseStopped {
 		return nil, ErrNodeStopped
 	}
-	if p := n.peers[peer]; p != nil { // in place, not a copy: every remote send reads it
+	if p := n.peers[peer]; p != nil {
 		return p.out, nil
 	}
 	return nil, nil
@@ -51,6 +51,13 @@ type dialOp struct {
 // as many ended sessions as the dial said, so the second dial goes through
 // unless yet another session ends meanwhile, or the peer is not one.)
 func (n *Node) getOut(ctx context.Context, peer string) (*outLink, error) {
+	outs := n.outs.Load()
+	if outs == nil {
+		return nil, ErrNodeStopped
+	}
+	if l := (*outs)[peer]; l != nil { // a link is only ever dialed to a valid name
+		return l, nil
+	}
 	if peer == "" {
 		return nil, errors.New("proc: empty destination node")
 	}
@@ -65,13 +72,6 @@ func (n *Node) getOut(ctx context.Context, peer string) (*outLink, error) {
 }
 
 func (n *Node) getOutOnce(ctx context.Context, peer string) (*outLink, error) {
-	// A send over a live link only reads, so it shares n.mu.
-	n.mu.RLock()
-	l, err := n.outTo(peer)
-	n.mu.RUnlock()
-	if l != nil || err != nil {
-		return l, err
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err // it would not wait for the dial, so it starts none
 	}
@@ -301,7 +301,7 @@ func (n *Node) putOut(l *outLink, answers []*procv1.Envelope) (began bool, err e
 	if began {
 		p.announcing++
 	}
-	p.out = l
+	n.setOut(p, l.peer.Name, l)
 	return began, nil
 }
 
@@ -379,6 +379,7 @@ func (n *Node) dial(peer string) (*outLink, error) {
 		session:     hello.GetSession(),
 		cc:          cc,
 		stream:      stream,
+		enc:         enc,
 		cancel:      scancel,
 		q:           newLinkQueue(),
 		done:        make(chan struct{}),

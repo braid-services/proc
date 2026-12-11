@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 )
 
@@ -67,6 +68,19 @@ func (n *Node) known(name string) peerState {
 		return *p
 	}
 	return peerState{}
+}
+
+// setOut makes l, or nil, the link to peer, whose peerState is p. Called
+// with n.mu held, not shared.
+func (n *Node) setOut(p *peerState, peer string, l *outLink) {
+	p.out = l
+	outs := maps.Clone(*n.outs.Load())
+	if l == nil {
+		delete(outs, peer)
+	} else {
+		outs[peer] = l
+	}
+	n.outs.Store(&outs)
 }
 
 // prune drops name's peerState once it holds nothing, as when a dial to a
@@ -221,7 +235,7 @@ func (n *Node) outLost(l *outLink, err error) {
 	down := current && n.known(peer).in == nil
 	backOff := current && young && n.cfg.DialBackoff >= 0 //nomutant:conditionals-boundary DialBackoff is never 0: NewNode makes it 5s
 	if current {
-		n.record(peer).out = nil
+		n.setOut(n.record(peer), peer, nil)
 	}
 	if backOff {
 		n.failedDial(peer, ended, why, l.wait)
@@ -281,7 +295,10 @@ func (n *Node) takeLinks(peer string) (out *outLink, in *inLink) {
 		return nil, nil
 	}
 	out, in = p.out, p.in
-	p.out, p.in = nil, nil
+	if out != nil {
+		n.setOut(p, peer, nil)
+	}
+	p.in = nil
 	p.settling++
 	p.epochs++
 	return out, in

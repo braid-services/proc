@@ -73,8 +73,8 @@ func testConn(t *testing.T) *grpc.ClientConn {
 // testOutLink is an outbound link from n to peer built by hand, with no
 // stream and no writer until the test gives it them.
 func testOutLink(t *testing.T, n *Node, peer NodeID) *outLink {
-	return &outLink{node: n, peer: peer, cc: testConn(t), q: newLinkQueue(), done: make(chan struct{}),
-		cancel: func() {}}
+	return &outLink{node: n, peer: peer, cc: testConn(t), enc: new(frameEncoder), q: newLinkQueue(),
+		done: make(chan struct{}), cancel: func() {}}
 }
 
 // queuedLink registers a link from n to peer that nothing writes, so that
@@ -83,11 +83,11 @@ func testOutLink(t *testing.T, n *Node, peer NodeID) *outLink {
 func queuedLink(t *testing.T, n *Node, peer NodeID) *outLink {
 	l := testOutLink(t, n, peer)
 	n.mu.Lock()
-	n.record(peer.Name).out = l
+	n.setOut(n.record(peer.Name), peer.Name, l)
 	n.mu.Unlock()
 	t.Cleanup(func() {
 		n.mu.Lock()
-		n.record(peer.Name).out = nil
+		n.setOut(n.record(peer.Name), peer.Name, nil)
 		n.mu.Unlock()
 		l.close(nil)
 	})

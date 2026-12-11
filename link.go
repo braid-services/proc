@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -27,7 +26,8 @@ import (
 const protoVersion = 2
 
 // maxFrame is how large a Frame the writer builds, at most, from many
-// envelopes; one larger than that goes alone.
+// envelopes; one larger than that goes alone. A frame holds at most
+// poolEnvelopes, as many as the pools keep.
 const maxFrame = 1 << 20
 
 // frameOverhead bounds what an envelope takes on the wire beyond its size
@@ -79,6 +79,7 @@ type outLink struct {
 	cc      *grpc.ClientConn
 	stream  grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]
 	cancel  context.CancelFunc
+	enc     *frameEncoder // the stream's codec's
 	q       *linkQueue
 	done    chan struct{}
 	once    sync.Once
@@ -165,20 +166,26 @@ func (l *outLink) writeLoop() {
 }
 
 // write sends batch, in as many frames as it takes, and returns why the
-// stream broke, if it did. The frame it was sending then may have gone out
-// before the stream broke: its messages are dead letters, and its calls fail
-// with the peer, as possibly handled. The rest of the batch never went: back
-// on the queue, where closing the link fails its calls as unsent.
+// stream broke, or why a frame could not be written, if either happened.
+// The frame it was sending then may have gone out before the stream broke:
+// its messages are dead letters, and its calls fail with the peer, as
+// possibly handled. A frame that could not be written never went: its calls
+// fail at once, as unsent. The rest of the batch never went either: back on
+// the queue, where closing the link fails its calls as unsent.
 func (l *outLink) write(batch []*procv1.Envelope) error {
 	n := l.node
 	for len(batch) > 0 {
-		k, body := frameOf(batch, min(maxFrame, n.cfg.MaxMessageSize))
-		err := l.stream.Send(&procv1.Frame{Envelopes: batch[:k]})
+		f, body, unsent := l.enc.frame(batch, min(maxFrame, n.cfg.MaxMessageSize))
+		err := unsent
+		if err == nil {
+			err = l.stream.Send(f)
+		}
+		k := len(f.GetEnvelopes())
 		// Written or lost, the frame is off the link's hands: room for more
 		// (Config.MaxQueued).
 		l.q.release(int64(k), int64(body))
 		if err != nil {
-			n.lost(l.peer.Name, batch[:k], nil)
+			n.lost(l.peer.Name, batch[:k], unsent)
 			if !l.q.putBack(batch[k:]) {
 				n.lost(l.peer.Name, batch[k:], err) // the link has closed meanwhile
 			}
@@ -338,22 +345,6 @@ func (l *inLink) deliver(n *Node, envs []*procv1.Envelope) bool {
 	l.messages.Add(uint64(len(envs)))
 	l.bytes.Add(uint64(body))
 	return true
-}
-
-// frameOf says how many leading envelopes of batch fit in one frame of at
-// most budget bytes (at least one) and how many message-body bytes they
-// carry.
-func frameOf(batch []*procv1.Envelope, budget int) (n, body int) {
-	size := 0
-	for i, env := range batch {
-		est := proto.Size(env) + frameOverhead
-		if i > 0 && size+est > budget {
-			return i, body
-		}
-		size += est
-		body += bodySize(env)
-	}
-	return len(batch), body
 }
 
 func bodySize(env *procv1.Envelope) int { return len(env.GetBody()) }

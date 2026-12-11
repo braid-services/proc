@@ -195,47 +195,78 @@ var errHello = errors.New("proc: a dialer sends no Hello")
 
 // size fills e's table for f and returns how large f is encoded.
 func (e *frameEncoder) size(f *procv1.Frame) (int, error) {
-	if cap(e.envs) > poolEnvelopes { // a burst's, not kept for the link's life
+	_, size, _, err := e.fit(f.GetEnvelopes(), math.MaxInt)
+	return size, err
+}
+
+// frame returns the frame of the leading envelopes of batch that fit in
+// budget bytes, at least one and at most as many as the pools keep, and
+// the message-body bytes they carry. With an envelope that cannot be
+// written, it returns the frame up to that one, and why. Marshal sizes the
+// frame again, as an interceptor may have changed it.
+func (e *frameEncoder) frame(batch []*procv1.Envelope, budget int) (*procv1.Frame, int, error) {
+	k, _, body, err := e.fit(batch[:min(len(batch), poolEnvelopes)], budget)
+	return &procv1.Frame{Envelopes: batch[:k]}, body, err
+}
+
+// fit fills e's table for the leading envelopes of envs that fit in a frame
+// of at most budget bytes, at least one, and returns how many, the frame's
+// size encoded and the message-body bytes they carry. With an envelope that
+// cannot be written, it counts the envelopes up to that one.
+func (e *frameEncoder) fit(envs []*procv1.Envelope, budget int) (k, size, body int, err error) {
+	if len(e.envs) > poolEnvelopes { // a burst's, not kept for the link's life
 		e.envs, e.types, e.index = nil, nil, nil
 	}
 	e.types, e.envs = e.types[:0], e.envs[:0]
 	clear(e.index)
-	n, last, lastIndex := 0, "", uint32(0)
-	for _, env := range f.GetEnvelopes() {
+	last, lastIndex := "", uint32(0)
+	for _, env := range envs {
+		t := env.GetBodyType()
 		var typ uint32
-		if t := env.GetBodyType(); t != "" {
-			if t != last {
-				last, lastIndex = t, e.typeIndex(t)
-			}
+		var table int // what t adds to the frame's types
+		var err error
+		switch t {
+		case "":
+		case last:
 			typ = lastIndex
+		default:
+			typ, table, err = e.typeOf(t)
 		}
-		s, err := e.envSize(env, typ)
+		s := 0
+		if err == nil {
+			s, err = e.envSize(env, typ)
+		}
 		if err != nil {
-			return 0, err
+			return k + 1, 0, body + bodySize(env), err
 		}
+		grow := 1 + protowire.SizeBytes(s) + table
+		if k > 0 && size+grow > budget {
+			break
+		}
+		if table > 0 {
+			if e.index == nil {
+				e.index = make(map[string]uint32)
+			}
+			e.types = append(e.types, t)
+			e.index[t] = typ
+		}
+		last, lastIndex = t, typ
 		e.envs = append(e.envs, encodedEnv{s, typ})
-		n += 1 + protowire.SizeBytes(s)
+		k, size, body = k+1, size+grow, body+bodySize(env)
 	}
-	for _, t := range e.types {
-		if !utf8.ValidString(t) {
-			return 0, errNotUTF8
-		}
-		n += bytesField(len(t))
-	}
-	return n, nil
+	return k, size, body, nil
 }
 
-func (e *frameEncoder) typeIndex(t string) uint32 {
+// typeOf returns t's index in the frame's types, and what t adds to them
+// if it is not there yet.
+func (e *frameEncoder) typeOf(t string) (typ uint32, table int, err error) {
 	if i, ok := e.index[t]; ok {
-		return i
+		return i, 0, nil
 	}
-	if e.index == nil {
-		e.index = make(map[string]uint32)
+	if !utf8.ValidString(t) {
+		return 0, 0, errNotUTF8
 	}
-	e.types = append(e.types, t)
-	i := uint32(len(e.types))
-	e.index[t] = i
-	return i
+	return uint32(len(e.types) + 1), bytesField(len(t)), nil
 }
 
 func (e *frameEncoder) envSize(env *procv1.Envelope, typ uint32) (int, error) {

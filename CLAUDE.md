@@ -219,8 +219,8 @@ process to carry it.
 **Lock order.** An inbound link's `mu` is outermost: it is held while a frame
 is dispatched and while the link closes, and dispatch takes `n.mu`, process
 locks and `n.pendingMu` under it, so nothing holding those may take it.
-`n.mu` (an `RWMutex`: sends over a live link take it shared; deliveries
-find their process in `procs` and `names`, which are read without it) comes
+`n.mu` (an `RWMutex`: sends over a live link find it in `outs`, and
+deliveries their process in `procs` and `names`, all read without it) comes
 before a process's `mu`, never inside it, and no two processes' locks
 are held at once. `n.pendingMu` is a leaf:
 nothing is locked while it is held. `n.mu` is let go before links are closed

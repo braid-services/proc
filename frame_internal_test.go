@@ -445,10 +445,15 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 		{0, poolEnvelopes + 1, 0, false},
 		{0, 0, poolEnvelopes + 1, false},
 	} {
-		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, 0, c.envelopes), types: make([]string, 0, c.types)}
+		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, c.envelopes), types: make([]string, c.types)}
 		if b.release() != c.pooled {
 			t.Errorf("%d bytes, %d envelopes and %d body types: pooled %t", c.bytes, c.envelopes, c.types, !c.pooled)
 		}
+	}
+	// What append grew past them for a frame within them, the pool keeps.
+	grown := frameBufs{envs: make([]procv1.Envelope, poolEnvelopes, 2*poolEnvelopes), types: make([]string, 1, 2*poolEnvelopes)}
+	if !grown.release() {
+		t.Error("a frame of as many envelopes as the pool keeps was not kept")
 	}
 
 	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}, types: []string{"a.T"}}

@@ -44,8 +44,9 @@ type frameBufs struct {
 // collector may take: an idle link holds none.
 var framePool sync.Pool
 
-// frameBufs grown past this, in bytes or in envelopes or body types, go to
-// the collector, not the pool.
+// frameBufs grown past poolBytes, or that held more than poolEnvelopes
+// envelopes or body types, go to the collector, not the pool. The writer
+// puts no more envelopes in a frame.
 const (
 	poolBytes     = 4 << 20
 	poolEnvelopes = 1 << 14
@@ -84,7 +85,7 @@ func (b *frameBufs) release() bool {
 	clear(b.envs) // the strings, maps and bodies they hold
 	clear(b.ptrs)
 	clear(b.types)
-	if cap(b.buf) > poolBytes || cap(b.envs) > poolEnvelopes || cap(b.types) > poolEnvelopes {
+	if cap(b.buf) > poolBytes || len(b.envs) > poolEnvelopes || len(b.types) > poolEnvelopes {
 		return false
 	}
 	b.buf, b.envs, b.ptrs, b.types = b.buf[:0], b.envs[:0], b.ptrs[:0], b.types[:0]

@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -401,21 +402,56 @@ func TestFrameSplitting(t *testing.T) {
 			}
 			return e
 		}
-		size := func(e *procv1.Envelope) int { return proto.Size(e) + frameOverhead }
+		var enc frameEncoder
+		fit := func(budget int, envs ...*procv1.Envelope) (n, body int) {
+			f, body, err := enc.frame(envs, budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(f.GetEnvelopes()), body
+		}
+		size := func(envs ...*procv1.Envelope) int {
+			size, err := enc.size(&procv1.Frame{Envelopes: envs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return size
+		}
 		// Small envelopes all fit; their bodies are counted.
-		if n, body := frameOf([]*procv1.Envelope{env(10, 0), env(20, 5), {Kind: procv1.Kind_KIND_MONITOR}}, maxFrame); n != 3 || body != 30 {
+		if n, body := fit(maxFrame, env(10, 0), env(20, 5), &procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR}); n != 3 || body != 30 {
 			t.Fatalf("%d %d", n, body)
 		}
 		// A frame stops before it would pass its budget, metadata included.
 		e := env(1000, 0)
-		if n, _ := frameOf([]*procv1.Envelope{e, e, e}, 2*size(e)); n != 2 {
+		if n, _ := fit(size(e, e), e, e, e); n != 2 {
 			t.Fatalf("split at %d", n)
 		}
-		if n, _ := frameOf([]*procv1.Envelope{e, env(10, 1000)}, size(e)+500); n != 1 {
-			t.Fatalf("metadata ignored: %d", n)
+		if n, _ := fit(size(e)+500, e, env(10, 1000), env(10, 0)); n != 1 {
+			t.Fatalf("metadata ignored, or an envelope taken past one that did not fit: %d", n)
+		}
+		// A body type is in a frame's table once, and only with an envelope
+		// that fits.
+		a, b := &procv1.Envelope{BodyType: "a.T"}, &procv1.Envelope{BodyType: "b.Type"}
+		if n, _ := fit(size(a, b, a), a, b, a, a); n != 3 {
+			t.Fatalf("a type counted again: %d", n)
+		}
+		f, _, err := enc.frame([]*procv1.Envelope{a, b}, size(a, b)-1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w procv1.Frame
+		if err := proto.Unmarshal(enc.append(nil, f), &w); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(w.GetBodyTypes(), []string{"a.T"}) || len(w.GetEnvelopes()) != 1 {
+			t.Fatalf("a frame of a alone is written as %v", &w)
+		}
+		// A frame holds no more envelopes than the pools keep.
+		if n, _ := fit(maxFrame, slices.Repeat([]*procv1.Envelope{{}}, poolEnvelopes+1)...); n != poolEnvelopes {
+			t.Fatalf("a frame of %d envelopes", n)
 		}
 		// An envelope larger than a frame still goes, alone.
-		if n, body := frameOf([]*procv1.Envelope{env(2*maxFrame, 0), env(1, 0)}, maxFrame); n != 1 || body != 2*maxFrame {
+		if n, body := fit(maxFrame, env(2*maxFrame, 0), env(1, 0)); n != 1 || body != 2*maxFrame {
 			t.Fatalf("%d %d", n, body)
 		}
 		if bodySize(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Body: []byte("ab")}) != 2 {
@@ -587,8 +623,8 @@ func TestFailedDialBackoff(t *testing.T) {
 	})
 }
 
-// errHook is a ctx whose Err runs f first: getOut asks it between its shared
-// look for a link and its exclusive one.
+// errHook is a ctx whose Err runs f first: getOut asks it between its look
+// for a link with no lock and its look under n.mu.
 type errHook struct {
 	context.Context
 	f func()
@@ -596,8 +632,8 @@ type errHook struct {
 
 func (c errHook) Err() error { c.f(); return nil }
 
-// getOut looks again under the exclusive lock: a link may have come up, or
-// the node stopped, since its shared look. A dial then would be a second link.
+// getOut looks again under n.mu: a link may have come up, or the node
+// stopped, since its look with no lock. A dial then would be a second link.
 // Guards I28.
 func TestGetOutLooksAgainBeforeDialing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

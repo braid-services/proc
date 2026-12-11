@@ -425,11 +425,16 @@ What an envelope carries, and why:
 
 - **A frame per write.** A link's writer sends everything queued since its
   last write as one gRPC message, split at 1 MiB or `Config.MaxMessageSize`,
-  whichever is less; an envelope larger than that goes alone. Under load
-  many envelopes share gRPC's per-message cost; at low load a frame holds
-  one envelope and nothing waits. The writer sizes each envelope to split
-  the batch, with `frameOverhead` (48 bytes) of room beyond its protobuf
-  size, which bounds what the wire adds to it (below).
+  whichever is less, or at 16,384 envelopes, as many as the pools keep
+  (below); an envelope larger than that goes alone. Under load many
+  envelopes share gRPC's per-message cost; at low load a frame holds one
+  envelope and nothing waits. The writer's encoder sizes each envelope as it
+  will write it, its body type counted the first time a frame carries it, to
+  split the batch; the codec sizes the frame again as it writes it, so a
+  frame an interceptor changed is written as it is then. A message is
+  checked as it is sent, against `Config.MaxMessageSize` less
+  `frameOverhead` (48 bytes), which bounds what the wire adds to its
+  protobuf size (below).
 - **What repeats goes once, or not at all.** The dialer's codec
   (`frameCodec`) writes a frame itself (`frameEncoder`), not through
   protobuf. It names each body type once a frame, in `body_types`, and an
@@ -463,7 +468,8 @@ What an envelope carries, and why:
   a frame that does not decode is not dispatched at all (I45). Once the frame is dispatched, the buffer
   and the structs go back to a pool (`framePool`) that the collector
   empties, so a busy link reuses them and an idle one holds none; ones a
-  frame grew past 4 MiB or 16,384 envelopes are not kept. A stats handler
+  frame grew past 4 MiB, or that held more than 16,384 envelopes, more
+  than a frame of the writer's, are not kept. A stats handler
   or an interceptor that reads or changes the frame through reflection
   gets it decoded, once, into a `Frame` as the wire has it, body types by
   index and incarnations XORed, which the reader then reads back as sent

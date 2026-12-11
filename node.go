@@ -202,8 +202,8 @@ type Node struct {
 	// a queue's mu are leaves: nothing is locked while one is held. No hook
 	// or user code runs under mu or a process's mu (I23), so mu is let go
 	// before a link closes or a peer is declared down. Sends over a live
-	// link only read, so they take mu shared; deliveries find their process
-	// in procs or names, which take no lock to read.
+	// link find it in outs, and deliveries their process in procs or names,
+	// which take no lock to read.
 	mu      sync.RWMutex
 	procs   procTable             // this node's processes, by ID
 	names   registry              // this node's processes, by name (WithName)
@@ -219,6 +219,11 @@ type Node struct {
 	closing int
 	settled *sync.Cond     // on mu: broadcast as settling, announcing or closing falls, and by Stop
 	wg      sync.WaitGroup // processes
+
+	// outs is each peer's out link, a copy that setOut replaces under mu
+	// whenever one changes, and nil once the node stopped: a send reads it
+	// with no lock.
+	outs atomic.Pointer[map[string]*outLink]
 
 	spawned, exited, deadLetters atomic.Uint64
 }
@@ -283,6 +288,7 @@ func NewNode(cfg Config) (*Node, error) {
 	n.settled = sync.NewCond(&n.mu)
 	n.procs.mu, n.names.mu = &n.mu, &n.mu
 	n.procs.resize() // its first table, empty
+	n.outs.Store(&map[string]*outLink{})
 	n.linkBound = bound{items: int64(cfg.MaxQueued), bytes: int64(cfg.MaxQueuedBytes)}
 	n.log = cfg.Logger.With("node", cfg.Name)
 	return n, nil
@@ -507,6 +513,7 @@ func (n *Node) closeLinks(gaveUp context.Context) (shut []<-chan struct{}) {
 		}
 		p.out, p.in = nil, nil
 	}
+	n.outs.Store(nil)
 	n.mu.Unlock()
 	close(n.stop.taken)
 	n.settled.Broadcast() // a dial or a link waiting for a peer's links to settle gives up

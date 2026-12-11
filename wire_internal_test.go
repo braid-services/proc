@@ -174,9 +174,10 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 		t.Fatalf("the next frame is written as %v", &w)
 	}
 
-	// What a burst's frame grew the encoder to, it lets go of.
+	// What a burst's frame grew the encoder to, it lets go of: one of more
+	// envelopes than a frame of the writer's holds.
 	for envelopes, kept := range map[int]bool{poolEnvelopes: true, poolEnvelopes + 1: false} {
-		e := frameEncoder{envs: make([]encodedEnv, 0, envelopes)}
+		e := frameEncoder{envs: make([]encodedEnv, envelopes)}
 		if _, err := e.size(next); err != nil {
 			t.Fatal(err)
 		}

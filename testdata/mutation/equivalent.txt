@@ -55,6 +55,7 @@ e03972c299e5ad41  wire.go frameCodec.Marshal writing a frame below gRPC's poolin
 c5a9eb70189ceaf1  wire.go fits returning early when sizeBound is within the limit emptied: proto.Size, which sizeBound is never under, then passes the envelope too
 d4e0a69f7a3544e0  node.go registry.load return of a hit dropped: every load reads again under n.mu, the same answer, only slower
 d9ee8d8072a0e324  call.go await's return for a ctx that never ends emptied: the select after it, its done nil, waits on ch alone, the same answer
+2e883e8a47111321  wire.go fit's cache of the last body type dropped: typeOf finds the same index in the frame's table, by a lookup
 
 # Only timing tells it apart, judged by hand.
 bb2e6268711fbf0c  link.go writeLoop wrote() dropped after a failed write: the deferred wrote() closes written as the writer returns, right after outLost, which never waits for it (closed waits on a goroutine of its own); only how soon Stop's wait ends differs
