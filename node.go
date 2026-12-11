@@ -295,7 +295,11 @@ func NewNode(cfg Config) (*Node, error) {
 }
 
 // Register mounts the braid.proc.v1.Node service on s. Call it before the server
-// starts serving.
+// starts serving. Fix the server's flow-control windows, as procserver does
+// (grpc.InitialWindowSize and grpc.InitialConnWindowSize, 1 MiB each): with
+// gRPC's own, which grow from an estimate of the bandwidth, the server pings
+// the dialer for nearly every message on a quiet link, and a call takes up
+// to three times as long (docs/DESIGN.md).
 func (n *Node) Register(s grpc.ServiceRegistrar) {
 	procv1.RegisterNodeServer(s, linkServer{n: n})
 }

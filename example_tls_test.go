@@ -66,12 +66,13 @@ func admitByCertificate(ctx context.Context, id proc.NodeID) (proc.Policy, error
 // authority it trusts for its peers'. stop stops both.
 func startTLSNode(name string, cert tls.Certificate, ca *x509.CertPool, listeners map[string]*bufconn.Listener) (node *proc.Node, stop func()) {
 	// The server asks every client for a certificate and verifies it, so
-	// Admit finds a verified chain for each peer let in.
+	// Admit finds a verified chain for each peer let in. Its flow-control
+	// windows are fixed, as Register asks.
 	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
 		Certificates: []tls.Certificate{cert},
 		ClientCAs:    ca,
 		ClientAuth:   tls.RequireAndVerifyClientCert,
-	})))
+	})), grpc.InitialWindowSize(1<<20), grpc.InitialConnWindowSize(1<<20))
 	node, err := proc.NewNode(proc.Config{
 		Name: name,
 		Resolver: proc.ResolverFunc(func(_ context.Context, node string) (string, error) {

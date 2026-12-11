@@ -44,7 +44,12 @@ type options struct {
 }
 
 // WithServerOptions gives the server these options: its credentials,
-// keepalive and message size, say.
+// keepalive and message size, say. They come after Start's own, which
+// they override: a message size as Config.MaxMessageSize asks, and
+// flow-control windows fixed at 1 MiB. A link carries at most its window a
+// round trip, 10 MiB/s to a peer 100 ms away: a program whose peers are
+// that far gives larger windows (grpc.InitialWindowSize and
+// grpc.InitialConnWindowSize).
 func WithServerOptions(opts ...grpc.ServerOption) Option {
 	return func(o *options) { o.server = append(o.server, opts...) }
 }
@@ -82,8 +87,12 @@ func Start(ctx context.Context, cfg proc.Config, lis net.Listener, opts ...Optio
 		return nil, nil, errors.Join(err, lis.Close())
 	}
 	// The server takes what the node's peers send it, as Config.MaxMessageSize
-	// asks; an option of the program's, after it, overrides it.
-	srv := grpc.NewServer(append([]grpc.ServerOption{grpc.MaxRecvMsgSize(max(cfg.MaxMessageSize, 4<<20))}, o.server...)...)
+	// asks, under fixed flow-control windows (Node.Register says why); an
+	// option of the program's, after them, overrides them.
+	srv := grpc.NewServer(append([]grpc.ServerOption{
+		grpc.MaxRecvMsgSize(max(cfg.MaxMessageSize, 4<<20)),
+		grpc.InitialWindowSize(1 << 20), grpc.InitialConnWindowSize(1 << 20),
+	}, o.server...)...)
 	node.Register(srv)
 	for _, fn := range o.services {
 		fn(node, srv)

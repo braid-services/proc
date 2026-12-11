@@ -1,13 +1,15 @@
 package proc_test
 
 import (
+	"context"
 	"fmt"
-	"runtime"
-	"sync/atomic"
+	"log/slog"
+	"net"
 	"testing"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
+	"braid.services/proc/procserver"
 	"braid.services/proc/proctest"
 )
 
@@ -48,6 +50,39 @@ func BenchmarkRemoteCallParallel(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkRemoteCallTCP is BenchmarkRemoteCall over loopback TCP, between
+// nodes procserver serves, as a program's are.
+func BenchmarkRemoteCallTCP(b *testing.B) {
+	lis := map[string]net.Listener{}
+	addrs := proc.StaticResolver{}
+	for _, name := range []string{"a", "b"} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Cleanup(func() { _ = l.Close() }) // for a Start that never ran
+		lis[name], addrs[name] = l, l.Addr().String()
+	}
+	start := func(name string) *proc.Node {
+		cfg := proc.Config{Name: name, Admit: proc.AdmitAll, Resolver: addrs, DialOptions: procserver.Plaintext,
+			Logger: slog.New(slog.DiscardHandler)}
+		n, stop, err := procserver.Start(b.Context(), cfg, lis[name])
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Cleanup(func() { _ = stop(context.Background()) })
+		return n
+	}
+	a := start("a")
+	e, _ := start("b").Spawn(echo)
+	_, _ = e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}) // establish the link
+	for b.Loop() {
+		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 // benchSend measures sends until every one is received, so the number is
@@ -93,10 +128,11 @@ func BenchmarkRemoteSend(b *testing.B) {
 
 // benchWindow measures a stream whose sender stays at most w messages ahead
 // of its receiver: the handoff when neither side runs away, which a flood,
-// whose queue grows as long as its sender is ahead, does not show. It
-// uses b.N for the reason benchSend does.
-func benchWindow(b *testing.B, from, to *proc.Node, w int64) {
-	var got atomic.Int64
+// whose queue grows as long as its sender is ahead, does not show. The
+// sender waits on a channel, as a program would. It uses b.N for the
+// reason benchSend does.
+func benchWindow(b *testing.B, from, to *proc.Node, w int) {
+	window := make(chan struct{}, w)
 	done := make(chan struct{})
 	total := b.N
 	addr, err := to.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
@@ -104,7 +140,7 @@ func benchWindow(b *testing.B, from, to *proc.Node, w int64) {
 			if _, err := p.Receive(); err != nil {
 				return err
 			}
-			got.Add(1)
+			<-window
 		}
 		close(done)
 		return nil
@@ -113,16 +149,12 @@ func benchWindow(b *testing.B, from, to *proc.Node, w int64) {
 		b.Fatal(err)
 	}
 	msg := &testpb.Ping{}
+	window <- struct{}{}
 	_ = addr.Send(b.Context(), from, msg) // establish the link before timing
-	for got.Load() < 1 {
-		runtime.Gosched()
-	}
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := range int64(b.N) {
-		for i+1-got.Load() >= w {
-			runtime.Gosched()
-		}
+	for range b.N {
+		window <- struct{}{}
 		if err := addr.Send(b.Context(), from, msg); err != nil {
 			b.Fatal(err)
 		}
@@ -131,7 +163,7 @@ func benchWindow(b *testing.B, from, to *proc.Node, w int64) {
 }
 
 func BenchmarkLocalSendWindow(b *testing.B) {
-	for _, w := range []int64{1, 16, 256} {
+	for _, w := range []int{1, 16, 256} {
 		b.Run(fmt.Sprintf("w=%d", w), func(b *testing.B) {
 			a := lone(b, proc.Config{})
 			benchWindow(b, a, a, w)
@@ -140,7 +172,7 @@ func BenchmarkLocalSendWindow(b *testing.B) {
 }
 
 func BenchmarkRemoteSendWindow(b *testing.B) {
-	for _, w := range []int64{1, 16, 256} {
+	for _, w := range []int{1, 16, 256} {
 		b.Run(fmt.Sprintf("w=%d", w), func(b *testing.B) {
 			c := proctest.New(b, "a", "b")
 			benchWindow(b, c.Node("a"), c.Node("b"), w)

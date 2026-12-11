@@ -93,7 +93,8 @@ func ExampleNewNode() {
 		fmt.Println(err)
 		return
 	}
-	srv := grpc.NewServer()
+	// Its flow-control windows are fixed, as Register asks.
+	srv := grpc.NewServer(grpc.InitialWindowSize(1<<20), grpc.InitialConnWindowSize(1<<20))
 	node.Register(srv)
 	var serving sync.WaitGroup
 	serving.Go(func() { _ = srv.Serve(lis) })

@@ -1061,12 +1061,21 @@ window from an estimate of the connection's bandwidth, and the estimate
 pings the dialer whenever data arrives with no such ping outstanding, until
 the window reaches 16 MiB. On a busy link that is a ping and its answer for
 nearly every round trip: over in-memory connections, a remote call made
-one at a time took a quarter longer with it, on one core or fourteen. A
+one at a time took a quarter longer with it, on one core or fourteen;
+over loopback TCP, on 14 cores of an M3 Max, 42 µs rather than 35 under
+macOS and 29 rather than 10.5 under Linux in a container on it, where a
+message sent while 16 were on their way took 2.3 µs rather than 1.3. A
 server given `grpc.InitialWindowSize` and `grpc.InitialConnWindowSize`
 keeps both windows fixed and sends none. Either alone fixes both, the
 other at gRPC's least, 64 KiB, so a server sets the two together, each to
 cover a link's bandwidth times its round trip, or a distant peer sends
-slower than it could. `proctest` fixes both at 1 MiB.
+slower than it could: with both at 64 KiB, a flood over loopback took 29%
+longer under Linux than with gRPC's own.
+`proctest` and `procserver` fix both at 1 MiB, as large as a link's frame
+of many envelopes, and `Register` asks a program with a server of its own
+to. A link then carries at most 1 MiB a round trip, 10 MiB/s to a peer
+100 ms away, where gRPC's own windows would grow to 16 MiB: a program
+whose peers are that far gives `procserver` larger windows.
 
 ## Admission
 
@@ -1282,8 +1291,8 @@ A local caller waits on its answer alone if its ctx never ends, and its
 answer's channel is reused once answered, as only its one holder sends on
 it (`answer`): a local call allocates nothing of its own. Together, on the M3 Max: a local call to an echo took 726 ns
 rather than 872, 599 rather than 829 with a ctx that never ends, and a
-stream whose sender waits for each message 305 to 565 ns rather than 425
-to 894, on 1 and 14 CPUs.
+stream whose sender waits for each message to be received 334 to 418 ns
+rather than 446 to 574, on 1 and 14 CPUs.
 
 **A delivery finds its process in a table of slots, with no lock.** `procs`
 is a power of two long, each process in the first slot free, when it was
@@ -1468,7 +1477,9 @@ program mounts it on one of its own: make the server, register the node,
 serve the listener, start the node, and stop the node before the server, or
 the server cuts the links the node is closing in order. `procserver` is
 that, once, in a package of its own: the core still opens no listener, and
-`Start` takes the one the program opened. `WithServerOptions` and
+`Start` takes the one the program opened. Its server takes messages as
+large as `Config.MaxMessageSize`, under flow-control windows fixed at 1 MiB
+(see "So is flow control"). `WithServerOptions` and
 `WithServices` put the program's credentials, keepalive and own services on
 the server, as `proctest`'s `WithServices` does. A program with a server of
 its own calls `Register` as before. `Plaintext` is the `DialOptions` of a
