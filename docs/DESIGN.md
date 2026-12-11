@@ -41,6 +41,7 @@ release.
 - [Observability](#observability)
 - [proctest](#proctest)
 - [How correctness is checked](#how-correctness-is-checked)
+- [How speed is judged](#how-speed-is-judged)
 - [What was rejected, and why](#what-was-rejected-and-why)
 - [Open work](#open-work)
 
@@ -1598,6 +1599,34 @@ in the wrong order would deadlock. Run by hand over `proctest` before
 v0.1.0, it found a race in `Node.Stop` (I28). Coverage of the package and of
 `proctest` is 100% of statements, every one, not a rounded total: a new
 branch with no test is a branch nobody has read.
+
+## How speed is judged
+
+`bench_test.go` measures, on one node and between two:
+
+- calls, one at a time and in parallel, in memory and over loopback TCP;
+- streams whose sender stays at most 1, 16 or 256 messages ahead of its
+  receiver (`LocalSendWindow`, `RemoteSendWindow`);
+- a traced program's traffic, events of 256 bytes carrying a trace
+  context between nodes whose send and receive hooks run (`Traced`);
+- eight senders to one process (`FanIn`), and 8 or 64 senders to a
+  process each, which between two nodes share one link (`Pairs`);
+- how long a message takes from `Send` to `Receive` at a set pace, a burst
+  of 1, 16 or 256 every 100µs: its median, 99th and 99.9th percentiles
+  (`Latency`);
+- floods (`LocalSend`, `RemoteSend`), and a backlog received (`Receive`).
+
+**A flood is a guard, not a judge.** Its sender outruns its receiver, whose
+queue grows as long as it runs: overload, which a program in production
+treats as an incident. Which side keeps pace decides how fast it goes (see
+[Snapshots](#snapshots)), so a few nanoseconds anywhere flip it, and one
+build took from 52 to 67 ns a local message in a day's runs on one
+machine. Code that is harder to read is kept for what it gains on calls,
+windows, `Traced`, `FanIn`, `Pairs` or `Latency` under Linux, where
+programs run; a flood may not grow more than a tenth slower, nor allocate
+more. `scripts/bench.sh OLD NEW` runs the two builds in turn, under the
+host's OS and under Linux in a container on it, and prints benchstat's
+comparison of each.
 
 ## What was rejected, and why
 

@@ -98,6 +98,7 @@ go test -race -count=25 -cpu=1,2,4,8 -timeout=80m ./...  # the nightly stress, f
 (c=$(mktemp -d) && trap 'rm -rf "$c"' EXIT && GOCACHE=$c go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash --exclude-files '/' --timeout-min 60s --threshold-efficacy 100 .)  # mutation: operators flipped, in a throwaway GOCACHE
 ALLOW=testdata/mutation/equivalent.txt scripts/mutate.sh . /tmp/mutation  # mutation: statements and branches removed (go-mutesting, see the script)
 scripts/invariants.sh                                # every invariant of docs/INVARIANTS.md has a guard
+scripts/bench.sh OLD NEW [REGEXP]                    # benchmarks of two revisions, in turn, on the host and in Linux
 ```
 
 `buf generate` needs `protoc-gen-go` v1.36.12 and `protoc-gen-go-grpc` v1.6.2,
@@ -338,6 +339,9 @@ that fails without it. The rules most easily broken:
   `$PROC_HANGS/hang-<pid>.txt` (the temp directory if unset), as the fuzzer
   has no timeout and goroutines waiting on a mutex are no deadlock to
   synctest.
+- **Speed is judged on calls, windows, fan-in, pairs and latency under
+  Linux, not on floods** (DESIGN, "How speed is judged"): a flood is a
+  guard, which may not grow more than a tenth slower, nor allocate more.
 - **Flakes are measured, not guessed.** The nightly job runs the suite 25
   times on 1, 2, 4 and 8 CPUs under `-race`: flakes have shown up in about 2%
   of race runs. Run that locally for any change to links, sessions or

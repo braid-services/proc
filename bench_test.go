@@ -5,7 +5,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
@@ -55,6 +61,19 @@ func BenchmarkRemoteCallParallel(b *testing.B) {
 // BenchmarkRemoteCallTCP is BenchmarkRemoteCall over loopback TCP, between
 // nodes procserver serves, as a program's are.
 func BenchmarkRemoteCallTCP(b *testing.B) {
+	a, peer := overTCP(b, proc.Config{})
+	e, _ := peer.Spawn(echo)
+	_, _ = e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}) // establish the link
+	for b.Loop() {
+		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// overTCP is nodes a and b, configured by cfg, which procserver serves over
+// loopback TCP, as a program's are.
+func overTCP(b *testing.B, cfg proc.Config) (*proc.Node, *proc.Node) {
 	lis := map[string]net.Listener{}
 	addrs := proc.StaticResolver{}
 	for _, name := range []string{"a", "b"} {
@@ -66,22 +85,40 @@ func BenchmarkRemoteCallTCP(b *testing.B) {
 		lis[name], addrs[name] = l, l.Addr().String()
 	}
 	start := func(name string) *proc.Node {
-		cfg := proc.Config{Name: name, Admit: proc.AdmitAll, Resolver: addrs, DialOptions: procserver.Plaintext,
-			Logger: slog.New(slog.DiscardHandler)}
-		n, stop, err := procserver.Start(b.Context(), cfg, lis[name])
+		c := cfg
+		c.Name, c.Admit, c.Resolver, c.DialOptions = name, proc.AdmitAll, addrs, procserver.Plaintext
+		c.Logger = slog.New(slog.DiscardHandler)
+		n, stop, err := procserver.Start(b.Context(), c, lis[name])
 		if err != nil {
 			b.Fatal(err)
 		}
 		b.Cleanup(func() { _ = stop(context.Background()) })
 		return n
 	}
-	a := start("a")
-	e, _ := start("b").Spawn(echo)
-	_, _ = e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}) // establish the link
-	for b.Loop() {
-		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
-			b.Fatal(err)
-		}
+	return start("a"), start("b")
+}
+
+// nodes is where a benchmark sends from and to: one node, for "local", or
+// two over loopback TCP, for "tcp".
+func nodes(b *testing.B, where string, cfg proc.Config) (from, to *proc.Node) {
+	if where == "tcp" {
+		return overTCP(b, cfg)
+	}
+	n := lone(b, cfg)
+	return n, n
+}
+
+// places are the two nodes sets a benchmark runs on.
+var places = []string{"local", "tcp"}
+
+// warm makes the link from from to to before a benchmark times anything.
+func warm(b *testing.B, from, to *proc.Node) {
+	e, err := to.Spawn(echo)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := e.Call[*testpb.Pong](b.Context(), from, &testpb.Ping{N: 1}); err != nil {
+		b.Fatal(err)
 	}
 }
 
@@ -126,16 +163,16 @@ func BenchmarkRemoteSend(b *testing.B) {
 	benchSend(b, c.Node("a"), c.Node("b"))
 }
 
-// benchWindow measures a stream whose sender stays at most w messages ahead
-// of its receiver: the handoff when neither side runs away, which a flood,
-// whose queue grows as long as its sender is ahead, does not show. The
-// sender waits on a channel, as a program would. It uses b.N for the
-// reason benchSend does.
-func benchWindow(b *testing.B, from, to *proc.Node, w int) {
+// benchWindow measures a stream of msg, carrying md, whose sender stays at
+// most w messages ahead of its receiver: the handoff when neither side runs
+// away, which a flood, whose queue grows as long as its sender is ahead,
+// does not show. The sender waits on a channel, as a program would. It
+// uses b.N for the reason benchSend does.
+func benchWindow[M proto.Message](b *testing.B, from, to *proc.Node, w int, msg M, md proc.Metadata) {
 	window := make(chan struct{}, w)
 	done := make(chan struct{})
 	total := b.N
-	addr, err := to.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+	addr, err := to.Spawn(func(p *proc.Process[M]) error {
 		for range total + 1 {
 			if _, err := p.Receive(); err != nil {
 				return err
@@ -148,14 +185,17 @@ func benchWindow(b *testing.B, from, to *proc.Node, w int) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	msg := &testpb.Ping{}
+	ctx := b.Context()
+	if md != nil {
+		ctx = proc.WithMetadata(ctx, md)
+	}
 	window <- struct{}{}
-	_ = addr.Send(b.Context(), from, msg) // establish the link before timing
+	_ = addr.Send(ctx, from, msg) // establish the link before timing
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		window <- struct{}{}
-		if err := addr.Send(b.Context(), from, msg); err != nil {
+		if err := addr.Send(ctx, from, msg); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -166,7 +206,7 @@ func BenchmarkLocalSendWindow(b *testing.B) {
 	for _, w := range []int{1, 16, 256} {
 		b.Run(fmt.Sprintf("w=%d", w), func(b *testing.B) {
 			a := lone(b, proc.Config{})
-			benchWindow(b, a, a, w)
+			benchWindow(b, a, a, w, &testpb.Ping{}, nil)
 		})
 	}
 }
@@ -175,7 +215,7 @@ func BenchmarkRemoteSendWindow(b *testing.B) {
 	for _, w := range []int{1, 16, 256} {
 		b.Run(fmt.Sprintf("w=%d", w), func(b *testing.B) {
 			c := proctest.New(b, "a", "b")
-			benchWindow(b, c.Node("a"), c.Node("b"), w)
+			benchWindow(b, c.Node("a"), c.Node("b"), w, &testpb.Ping{}, nil)
 		})
 	}
 }
@@ -230,5 +270,215 @@ func BenchmarkReceive(b *testing.B) {
 		b.StartTimer()
 		start <- k
 		<-done
+	}
+}
+
+// payload is a message the size of a typical event, and traceMD the trace
+// context it carries: what a traced program sends.
+var (
+	payload = &testpb.Reserve{Id: strings.Repeat("x", 256)}
+	traceMD = proc.Metadata{"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}
+)
+
+// tracing is what a tracer's hooks cost proc, doing none of the tracer's
+// own work: each message builds what OnSend and OnReceive are given, and a
+// Done to run once it is handled.
+var tracing = proc.Hooks{
+	OnSend:    func(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) { return md, noDone },
+	OnReceive: func(_ proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) { return md, noDone },
+}
+
+func noDone(error) {}
+
+// mirror answers each call with its request.
+func mirror[M proto.Message](p *proc.Process[M]) error {
+	for {
+		m, err := p.Receive()
+		if err != nil {
+			return err
+		}
+		if m.IsCall() {
+			_ = m.Reply(m.Body, nil)
+		}
+	}
+}
+
+// BenchmarkTraced is a traced program's traffic: events of 256 bytes, each
+// carrying a trace context, between nodes whose hooks run for each message.
+func BenchmarkTraced(b *testing.B) {
+	cfg := proc.Config{Hooks: []proc.Hooks{tracing}}
+	for _, where := range places {
+		b.Run(where+"/call", func(b *testing.B) {
+			from, to := nodes(b, where, cfg)
+			addr, err := to.Spawn(mirror[*testpb.Reserve])
+			if err != nil {
+				b.Fatal(err)
+			}
+			ctx := proc.WithMetadata(b.Context(), traceMD)
+			_, _ = addr.Call[*testpb.Reserve](ctx, from, payload) // establish the link
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := addr.Call[*testpb.Reserve](ctx, from, payload); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		for _, w := range []int{16, 256} {
+			b.Run(fmt.Sprintf("%s/send/w=%d", where, w), func(b *testing.B) {
+				from, to := nodes(b, where, cfg)
+				benchWindow(b, from, to, w, payload, traceMD)
+			})
+		}
+	}
+}
+
+// BenchmarkFanIn has eight senders, each at most 16 messages ahead, send to
+// one process: a server's load.
+func BenchmarkFanIn(b *testing.B) {
+	for _, where := range places {
+		b.Run(where+"/k=8", func(b *testing.B) {
+			from, to := nodes(b, where, proc.Config{})
+			benchStreams(b, from, to, 8, 1, 16)
+		})
+	}
+}
+
+// BenchmarkPairs has k senders, each at most 16 messages ahead, send to a
+// process each: on one node, many processes at once; between two, many
+// streams sharing one link.
+func BenchmarkPairs(b *testing.B) {
+	for _, where := range places {
+		for _, k := range []int{8, 64} {
+			b.Run(fmt.Sprintf("%s/k=%d", where, k), func(b *testing.B) {
+				from, to := nodes(b, where, proc.Config{})
+				benchStreams(b, from, to, k, k, 16)
+			})
+		}
+	}
+}
+
+// benchStreams measures b.N messages sent by k goroutines from from, sender
+// i to receiver i%r of r on to, each sender at most w messages ahead of its
+// receiver: ns/op is the time a message takes to the cluster, not to one
+// sender. It uses b.N for the reason benchSend does.
+func benchStreams(b *testing.B, from, to *proc.Node, k, r, w int) {
+	warm(b, from, to)
+	counts := make([]int, k) // what sender i sends
+	for i := range k {
+		counts[i] = b.N / k
+		if i < b.N%k {
+			counts[i]++
+		}
+	}
+	windows := make([]chan struct{}, k)
+	for i := range windows {
+		windows[i] = make(chan struct{}, w)
+	}
+	var received sync.WaitGroup
+	addrs := make([]proc.Addr[*testpb.Ping], r)
+	for j := range r {
+		total := 0 // what receiver j receives
+		for i := j; i < k; i += r {
+			total += counts[i]
+		}
+		received.Add(1)
+		a, err := to.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			defer received.Done()
+			for range total {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				<-windows[m.Body.N]
+			}
+			return nil
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		addrs[j] = a
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var senders sync.WaitGroup
+	for i := range k {
+		senders.Go(func() {
+			msg, to := &testpb.Ping{N: int64(i)}, addrs[i%r]
+			for range counts[i] {
+				windows[i] <- struct{}{}
+				if err := to.Send(b.Context(), from, msg); err != nil {
+					b.Error(err)
+					return
+				}
+			}
+		})
+	}
+	senders.Wait()
+	if b.Failed() {
+		return // a receiver short of a failed sender's messages ends as its node stops
+	}
+	received.Wait()
+}
+
+// BenchmarkLatency sends a burst of messages every 100µs, below what either
+// place can carry, and reports how long a message takes from its Send to
+// its Receive: the median, and the 99th and 99.9th percentiles. ns/op is
+// the pace, not a cost.
+func BenchmarkLatency(b *testing.B) {
+	for _, where := range places {
+		for _, burst := range []int{1, 16, 256} {
+			b.Run(fmt.Sprintf("%s/burst=%d", where, burst), func(b *testing.B) {
+				from, to := nodes(b, where, proc.Config{})
+				benchLatency(b, from, to, burst)
+			})
+		}
+	}
+}
+
+// benchLatency is BenchmarkLatency's run of b.N messages in bursts of
+// burst. Each message carries when it was sent, on the monotonic clock both
+// nodes share. It uses b.N for the reason benchSend does.
+func benchLatency(b *testing.B, from, to *proc.Node, burst int) {
+	const every = 100 * time.Microsecond
+	warm(b, from, to)
+	base := time.Now()
+	took := make([]int64, b.N)
+	done := make(chan struct{})
+	addr, err := to.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		defer close(done)
+		for i := range took {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			took[i] = int64(time.Since(base)) - m.Body.N
+		}
+		return nil
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	next := time.Now()
+	for sent := 0; sent < b.N; {
+		for range min(burst, b.N-sent) {
+			if err := addr.Send(b.Context(), from, &testpb.Ping{N: int64(time.Since(base))}); err != nil {
+				b.Fatal(err)
+			}
+			sent++
+		}
+		next = next.Add(every)
+		if d := time.Until(next); d > 0 {
+			time.Sleep(d)
+		}
+	}
+	<-done
+	b.StopTimer()
+	slices.Sort(took)
+	for _, q := range []struct {
+		unit    string
+		per1000 int
+	}{{"p50-ns", 500}, {"p99-ns", 990}, {"p99.9-ns", 999}} {
+		b.ReportMetric(float64(took[min(len(took)-1, len(took)*q.per1000/1000)]), q.unit)
 	}
 }
