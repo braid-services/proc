@@ -1234,6 +1234,13 @@ starts and ends, and once per batch of queued messages rather than per
 message. `BusyFor` counts from the later of the last wait's end and the last
 batch: at least as long as the current message has taken.
 
+**`State` is idle only while `Receive` waits.** A process that finds a
+message queued stays running, so taking it writes no state, and clears what
+sends inherit only if the last message set it. On amd64 each atomic store
+is a full fence, and what sends inherit shares a cache line with what
+senders read of the process: with both stores made on every message, a
+local stream took 1.6 times as long.
+
 **`LinkInfo` per peer and direction:** state (`LinkUp`, or `LinkDown` for a
 peer whose dials are backed off), established at, reconnects, sessions
 ended, envelopes and body bytes carried, envelopes and bytes waiting to be

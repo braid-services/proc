@@ -179,7 +179,10 @@ func (p *proc) outgoing(md Metadata) Metadata {
 // endHandling closes what OnReceive started for the previous message and
 // drops what sends inherited from it.
 func (p *proc) endHandling(err error) {
-	p.current.Store(nil)
+	// Stored only when set: a store per receive takes the cache line senders read.
+	if p.current.Load() != nil {
+		p.current.Store(nil)
+	}
 	if p.handling != nil {
 		d := p.handling
 		p.handling = nil
@@ -188,11 +191,9 @@ func (p *proc) endHandling(err error) {
 }
 
 // receive serves inspect requests between messages, then blocks for the
-// next item. A wait is the only time not busy.
+// next item. A wait is the only time not busy, and the only time idle.
 func (p *proc) receive(ctx context.Context) (item, error) {
 	p.endHandling(nil)
-	p.setState(StateIdle)
-	defer p.setState(StateRunning)
 	select {
 	case r := <-p.sys:
 		p.serveInspect(r)
@@ -212,6 +213,8 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		}
 		return p.took(it), nil
 	}
+	p.setState(StateIdle)
+	defer p.setState(StateRunning)
 	p.pause()
 	for {
 		select {
