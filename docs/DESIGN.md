@@ -1332,7 +1332,8 @@ between two messages, ahead of what is queued. A process busy in a handler
 answers when it next calls `Receive`, and `Inspect`'s ctx bounds the wait;
 if the ctx ends before the process takes the request, `Inspect` takes it
 back, and the error says how long the process has been busy, which is
-itself the diagnosis. A request is taken back too if the process ends
+itself the diagnosis; an answer that came as the ctx ended is returned
+rather than dropped. A request is taken back too if the process ends
 first (`ErrNoProc`); once taken, its answer comes. `Receive` serves the
 requests waiting as it starts, so one asked while another is served waits
 for the next message: a stream of them never keeps a process from its

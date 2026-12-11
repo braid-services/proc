@@ -408,6 +408,9 @@ func TestFrameSplitting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if got := f.GetEnvelopes(); cap(got) != len(got) {
+				t.Fatalf("the frame's %d envelopes have room for %d: an append would write over the batch", len(got), cap(got))
+			}
 			return len(f.GetEnvelopes()), body
 		}
 		size := func(envs ...*procv1.Envelope) int {

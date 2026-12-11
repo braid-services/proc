@@ -245,6 +245,21 @@ func TestAsksAreCounted(t *testing.T) {
 	})
 }
 
+// An Inspect whose ctx ends as its answer comes returns the answer: the
+// process took the request, which can no longer be taken back.
+func TestInspectKeepsAnAnswerThatCameAsItsCtxEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	p := &proc{ctx: t.Context()}
+	for range 64 { // select picks the answer or the ctx's end at random
+		r := &inspectReq{ch: make(chan map[string]string, 1)}
+		r.ch <- map[string]string{"k": "v"}
+		if m, err := p.awaitInspect(ctx, r); err != nil || m["k"] != "v" {
+			t.Fatalf("got %v, %v", m, err)
+		}
+	}
+}
+
 // The count of Inspects waiting may promise one that was taken back before
 // the process took the lock: it then serves none.
 func TestServeAsksAfterAnInspectTakenBack(t *testing.T) {

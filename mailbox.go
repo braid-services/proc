@@ -18,7 +18,7 @@ type item struct {
 	exited *Exited
 	md     Metadata
 	ref    uint64 // call ref; 0 for a plain message
-	at     int64  // unix nanos, when it was queued; only when hooks want the wait
+	at     int64  // when it was queued (mailbox.now); only when hooks want the wait
 	// deadline is when a call's caller stops waiting for the reply, in unix
 	// nanos; 0 for a caller with no deadline, and for a plain message.
 	deadline int64
@@ -269,7 +269,7 @@ func (p *proc) took(it item) item {
 	if len(p.n.hooks.receive) != 0 {
 		r := ReceiveInfo{PID: p.pid, Label: p.label, From: it.from, Body: it.body, Down: it.down, Exited: it.exited, Call: it.ref != 0}
 		if it.at != 0 {
-			r.Waited = time.Since(time.Unix(0, it.at))
+			r.Waited = time.Duration(p.mbox.now() - it.at)
 		}
 		it.md, p.handling = thread(p.n.hooks.receive, r, it.md)
 	}
@@ -305,20 +305,30 @@ func (p *proc) serveWaiting(r *inspectReq) {
 
 // inspectNow asks the process to run its inspect function between two items,
 // and waits for the answer. A request is taken back if ctx ends, or the
-// process does, before the process takes it; once taken, its answer comes.
+// process does, before the process takes it; once taken, its answer comes,
+// unless ctx ends first.
 func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
 	r := &inspectReq{ch: make(chan map[string]string, 1)}
 	p.ask(r)
+	return p.awaitInspect(ctx, r)
+}
+
+// awaitInspect waits for the answer to r, which p was asked, as inspectNow
+// says.
+func (p *proc) awaitInspect(ctx context.Context, r *inspectReq) (map[string]string, error) {
 	ended := p.ctx.Done()
 	for {
 		select {
 		case m, ok := <-r.ch:
-			if !ok {
-				return nil, fmt.Errorf("proc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
-			}
-			return m, nil
+			return p.inspected(m, ok)
 		case <-ctx.Done():
-			p.unask(r)
+			if !p.unask(r) {
+				select {
+				case m, ok := <-r.ch: // answered as ctx ended
+					return p.inspected(m, ok)
+				default:
+				}
+			}
 			if _, busyFor, waiting := p.busyTimes(); !waiting {
 				return nil, fmt.Errorf("proc: inspect %s: busy for %s: %w", p.pid, busyFor.Round(time.Millisecond), ctx.Err())
 			}
@@ -330,6 +340,15 @@ func (p *proc) inspectNow(ctx context.Context) (map[string]string, error) {
 			ended = nil // taken: its answer comes, or ctx ends the wait
 		}
 	}
+}
+
+// inspected is an Inspect's answer: m, or none if the inspect function
+// panicked, which closed its channel.
+func (p *proc) inspected(m map[string]string, ok bool) (map[string]string, error) {
+	if !ok {
+		return nil, fmt.Errorf("proc: inspect %s: inspect function panicked: %w", p.pid, ErrNoProc)
+	}
+	return m, nil
 }
 
 // ask queues r for the process to serve, and wakes it. One that has exited

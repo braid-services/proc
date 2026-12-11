@@ -22,7 +22,7 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult) {
 		return
 	}
 	if len(n.hooks.receive) != 0 {
-		it.at = time.Now().UnixNano() // for OnReceive's exact wait
+		it.at = p.mbox.now() // for OnReceive's exact wait
 	}
 	var queued, full bool
 	if it.ref == 0 {

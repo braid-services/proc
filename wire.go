@@ -206,7 +206,7 @@ func (e *frameEncoder) size(f *procv1.Frame) (int, error) {
 // frame again, as an interceptor may have changed it.
 func (e *frameEncoder) frame(batch []*procv1.Envelope, budget int) (*procv1.Frame, int, error) {
 	k, _, body, err := e.fit(batch[:min(len(batch), poolEnvelopes)], budget)
-	return &procv1.Frame{Envelopes: batch[:k]}, body, err
+	return &procv1.Frame{Envelopes: batch[:k:k]}, body, err // an interceptor's append copies
 }
 
 // fit fills e's table for the leading envelopes of envs that fit in a frame
