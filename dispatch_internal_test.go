@@ -23,8 +23,8 @@ func TestDispatchMalformed(t *testing.T) {
 			return &procv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: ref,
 				BodyType: "no.such.Type", Body: []byte{1}}
 		}
-		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_SEND, 0))
-		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_CALL, 1))
+		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_SEND, 0), nil)
+		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_CALL, 1), nil)
 		if n.deadLetters.Load() != 2 { // each a dead letter for its type
 			t.Fatalf("dead letters %d", n.deadLetters.Load())
 		}
@@ -32,7 +32,7 @@ func TestDispatchMalformed(t *testing.T) {
 		// one nobody waits for is dropped.
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pending[7] = pc
-		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_REPLY, 7))
+		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_REPLY, 7), nil)
 		if r := <-pc.ch; !errors.Is(r.err, ErrType) {
 			t.Fatalf("%v", r.err)
 		}
@@ -40,25 +40,25 @@ func TestDispatchMalformed(t *testing.T) {
 		garbled := unknown(procv1.Kind_KIND_REPLY, 7)
 		garbled.BodyType, garbled.Body = string(proto.MessageName(&testpb.Ping{})), []byte{0xff}
 		n.pending[7] = pc
-		n.dispatch(nil, "b", nil, garbled)
+		n.dispatch(nil, "b", nil, garbled, nil)
 		if r := <-pc.ch; !errors.Is(r.err, ErrType) {
 			t.Fatalf("a garbled reply: %v", r.err)
 		}
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 8, Status: procv1.Status_STATUS_OK})
+		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 8, Status: procv1.Status_STATUS_OK}, nil)
 		// A reply to an earlier incarnation of this node leaves a call of this
 		// one with the same ref alone.
 		stale := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pending[8] = stale
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 0, Ref: 8, Status: procv1.Status_STATUS_OK})
+		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 0, Ref: 8, Status: procv1.Status_STATUS_OK}, nil)
 		if len(stale.ch) != 0 || n.pending[8] != stale {
 			t.Fatal("a reply to an earlier incarnation answered a call")
 		}
 		delete(n.pending, 8)
 		// Down for a process that does not exist, and for a ref it never held.
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: 1})
+		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: 1}, nil)
 		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 		n.procs.store(p)
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: p.pid.Incarnation, ToId: p.pid.ID, Ref: 1})
+		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: p.pid.Incarnation, ToId: p.pid.ID, Ref: 1}, nil)
 		if p.mbox.len() != 0 {
 			t.Fatal("unknown ref must not deliver")
 		}
@@ -66,10 +66,16 @@ func TestDispatchMalformed(t *testing.T) {
 		// and a call gets noproc.
 		p.accept = func(proto.Message) bool { return true }
 		p.mbox.close()
-		n.deliver(p.pid, "", item{from: me, body: &testpb.Ping{}}, nil)
-		n.deliver(p.pid, "", item{from: me, body: &testpb.Ping{}, ref: 9}, pc.ch)
+		n.deliver(p.pid, "", item{from: me, body: &testpb.Ping{}}, nil, nil)
+		n.deliver(p.pid, "", item{from: me, body: &testpb.Ping{}, ref: 9}, pc.ch, nil)
 		if r := <-pc.ch; !errors.Is(r.err, ErrNoProc) {
 			t.Fatalf("%v", r.err)
+		}
+		// So is one a frame brings, which then owes the process no signal.
+		var w wakes
+		n.deliver(p.pid, "", item{from: me, body: &testpb.Ping{}, ref: 10}, pc.ch, &w)
+		if r := <-pc.ch; !errors.Is(r.err, ErrNoProc) || len(w.boxes) != 0 {
+			t.Fatalf("%v, %d signals owed", r.err, len(w.boxes))
 		}
 		// A watcher cannot be added to an exited process.
 		p.exited = true
@@ -94,7 +100,7 @@ func TestACallToAProcessOnItsWayOut(t *testing.T) {
 		p.exited = true // as terminate sets it, before it unlists the process
 		p.mu.Unlock()
 		reply := make(chan callResult, 1)
-		n.deliver(a.PID(), "", item{from: n.PID(), body: &testpb.Ping{}, ref: 1}, reply)
+		n.deliver(a.PID(), "", item{from: n.PID(), body: &testpb.Ping{}, ref: 1}, reply, nil)
 		select {
 		case r := <-reply:
 			if !errors.Is(r.err, ErrNoProc) {
@@ -115,7 +121,7 @@ func TestAnUndecodableMessageToNoProcessIsATypeDeadLetter(t *testing.T) {
 	h := &hookLog{}
 	n := newTestNode(t, "a", h.hooks())
 	n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 99,
-		BodyType: "no.such.Type", Body: []byte{1}})
+		BodyType: "no.such.Type", Body: []byte{1}}, nil)
 	dead := h.log()
 	if len(dead) != 1 {
 		t.Fatalf("dead letters %q", dead)
@@ -190,14 +196,14 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		n.pendingMu.Lock()
 		n.pending[call.ID] = pc
 		n.pendingMu.Unlock()
-		n.dispatch(nil, "c", nil, reply(call.ID))
+		n.dispatch(nil, "c", nil, reply(call.ID), nil)
 		n.pendingMu.Lock()
 		pending := n.pending[call.ID] == pc
 		n.pendingMu.Unlock()
 		if !pending || len(pc.ch) != 0 {
 			t.Fatalf("c's reply took b's call: pending %v, %d answers", pending, len(pc.ch))
 		}
-		n.dispatch(nil, "b", nil, reply(call.ID))
+		n.dispatch(nil, "b", nil, reply(call.ID), nil)
 		if len(pc.ch) != 1 {
 			t.Fatalf("b's reply: %d answers", len(pc.ch))
 		}
@@ -206,13 +212,13 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		monitor, link := Ref{Node: "a", ID: 12}, Ref{Node: "a", ID: 13}
 		p.monitors = map[Ref]monitorTarget{monitor: {pid: watched}}
 		p.links = map[Ref]monitorTarget{link: {pid: watched}}
-		n.dispatch(nil, "c", nil, down(monitor.ID))
-		n.dispatch(nil, "c", nil, down(link.ID))
+		n.dispatch(nil, "c", nil, down(monitor.ID), nil)
+		n.dispatch(nil, "c", nil, down(link.ID), nil)
 		if p.mbox.len() != 0 || len(p.monitors) != 1 || len(p.links) != 1 {
 			t.Fatalf("c's Downs fired b's watches: %d delivered", p.mbox.len())
 		}
-		n.dispatch(nil, "b", nil, down(monitor.ID))
-		n.dispatch(nil, "b", nil, down(link.ID))
+		n.dispatch(nil, "b", nil, down(monitor.ID), nil)
+		n.dispatch(nil, "b", nil, down(link.ID), nil)
 		if p.mbox.len() != 2 || len(p.monitors) != 0 || len(p.links) != 0 {
 			t.Fatalf("b's Downs: %d delivered", p.mbox.len())
 		}
@@ -230,6 +236,41 @@ func TestADownForAWatchTakenBackEndsNothing(t *testing.T) {
 			if _, _, ok := p.dropWatch(Ref{Node: "a", ID: 1}, node); ok {
 				t.Fatalf("a Down from %q ended a watch p does not hold", node)
 			}
+		}
+	})
+}
+
+// A frame owes an unbounded mailbox its signal, and signals a bounded one at
+// once, so that it drains while the frame is dispatched.
+func TestABoundedMailboxIsSignalledAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		idle := func(p *Process[*testpb.Ping]) error { <-p.Context().Done(); return nil }
+		free, err := n.Spawn[*testpb.Ping](idle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bounded, err := n.Spawn[*testpb.Ping](idle, WithMailboxLimit(4))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w wakes
+		for _, to := range []PID{free.PID(), bounded.PID()} {
+			n.deliver(to, "", item{from: PID{Node: "b", Incarnation: 1, ID: 1}, body: &testpb.Ping{}}, nil, &w)
+		}
+		signalled := func(pid PID) bool {
+			select {
+			case <-n.local(pid).mbox.notify:
+				return true
+			default:
+				return false
+			}
+		}
+		if len(w.boxes) != 1 || w.boxes[0] != n.local(free.PID()).mbox {
+			t.Fatalf("%d signals owed, want the unbounded mailbox's", len(w.boxes))
+		}
+		if signalled(free.PID()) || !signalled(bounded.PID()) {
+			t.Fatal("the unbounded mailbox was signalled, or the bounded one was not")
 		}
 	})
 }

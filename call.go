@@ -158,7 +158,7 @@ func (n *Node) callLocal(ctx context.Context, from, to PID, name string, req pro
 	if d, ok := ctx.Deadline(); ok {
 		it.deadline = unixNanos(d)
 	}
-	n.deliver(to, name, it, ch)
+	n.deliver(to, name, it, ch, nil)
 	r, answered := await(ctx, ch)
 	if answered {
 		n.replies.Put(ch) // its one holder has answered (see answer): nothing sends on it again
@@ -287,14 +287,15 @@ func (n *Node) failCall(ref uint64, err error) {
 // in open, the process's to answer: by Reply, which takes it from there, by
 // its exit, or by Stop, if the process outlives it. reply is what a caller
 // of this node waits on. It reports ok unset, and the caller answers, if the
-// process has exited or, with full set, its mailbox is full.
-func (p *proc) queueCall(it item, reply chan<- callResult) (ok, full bool) {
+// process has exited or, with full set, its mailbox is full. Quiet, the
+// caller owes the process a signal (wakes).
+func (p *proc) queueCall(it item, reply chan<- callResult, quiet bool) (ok, full bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// The exit sets exited, under p.mu, before it closes the mailbox: a call
 	// queued here is in the open calls the exit answers.
 	if !p.exited {
-		ok, full = p.offer(it)
+		ok, full = p.offer(it, quiet)
 	}
 	if !ok {
 		return false, full

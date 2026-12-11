@@ -63,7 +63,7 @@ func TestALastMessageGoesOutBeforeItsDown(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.dispatch(nil, "a", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR,
-			FromIncarnation: 1, FromId: watcher.ID, ToIncarnation: 1, ToId: p.PID().ID, Ref: 7})
+			FromIncarnation: 1, FromId: watcher.ID, ToIncarnation: 1, ToId: p.PID().ID, Ref: 7}, nil)
 		close(start)
 		synctest.Wait() // it has exited, and all it sent waits on the link, unwritten
 

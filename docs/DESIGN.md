@@ -122,7 +122,7 @@ The package's files, each one concern:
 | `mailbox.go` | `Msg`, `Receive`, and the busy clock |
 | `addr.go` | `Addr[M]`, typed `Send` and `Call`, `Caller`, metadata |
 | `pid.go` | `PID`, `NodeID`, `Name`, `Target`, `Ref`, `Down`, `Exited`, `Metadata`, reasons, the errors |
-| `queue.go` | a process's queue (`mailbox`) and an outbound link's (`linkQueue`) |
+| `queue.go` | a process's queue (`mailbox`), the signals an inbound frame owes (`wakes`), and an outbound link's queue (`linkQueue`) |
 | `admit.go` | `AdmitAll`, `Op`, `Policy` |
 | `names.go` | `Global` and `Names` |
 | `hooks.go` | `Hooks` and what they are given, and the node's lists of them by kind |
@@ -791,6 +791,27 @@ order, once its link is up; a dial that fails cuts the links they answer.
 Were dispatch to wait for the dial, closing the link it reads, as `Stop` and
 `Disconnect` do, would wait for the dial too.
 
+### A frame wakes each process once
+
+The reader queues a frame's messages and calls without signalling their
+processes, and signals each it queued to once the whole frame is
+dispatched (`wakes`). A process that keeps up with its link has parked
+again by the next message, and waking it for each one cost the reader more
+than dispatching did under macOS: on an M3 Max a remote flood took 176 ns
+a message rather than 247 over in-memory connections, and 166 rather than
+260 over loopback TCP. Under Linux, in a container on the same machine,
+where a wake costs less, a flood took as long either way, and over TCP a
+message sent while 16 or 256 were on their way took 5 and 11% less. The
+price is that a frame's first message waits for the rest of it: about
+half a millisecond for a frame of 16,384 envelopes, the most a writer puts
+in one. Under macOS, with 16 messages in flight over in-memory
+connections, a message took 765 ns rather than 680; over TCP, and under
+Linux, as long. A frame of one envelope, as a call or a message at low
+load travels, waits for nothing. Local sends, the `Down`s and exits a link
+carries, and a process whose mailbox is bounded are signalled at once: a
+bounded process drains while the frame is dispatched, rather than refuse
+what the frame brings past its limit.
+
 ### What cannot go cuts the peer's link
 
 A peer waits for replies and `Down`s over its own link to this node, which
@@ -1352,8 +1373,9 @@ back, and the error says how long the process has been busy, which is
 itself the diagnosis; an answer that came as the ctx ended is returned
 rather than dropped. A request is taken back too if the process ends
 first (`ErrNoProc`); once taken, its answer comes. `Receive` serves the
-requests waiting as it starts, so one asked while another is served waits
-for the next message: a stream of them never keeps a process from its
+requests waiting as it starts, so one asked while another is served is
+served at the next wake, which its own signal makes, after the next
+message if one is queued: a stream of them never keeps a process from its
 mailbox. This is how ergo's urgent queue behaves, without a second queue
 in the API. It stays in the core because nothing outside can run code on a
 process's goroutine between its messages.

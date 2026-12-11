@@ -48,7 +48,7 @@ func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body p
 		sender.sent.Add(1)
 	}
 	if pid.Node == n.id.Name {
-		n.deliver(pid, name, item{from: from, body: body, md: md}, nil)
+		n.deliver(pid, name, item{from: from, body: body, md: md}, nil, nil)
 		return nil
 	}
 	env := wire(procv1.Kind_KIND_SEND, from, pid, name)

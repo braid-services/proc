@@ -302,7 +302,8 @@ type inLink struct {
 	mu      sync.Mutex
 	stopped bool
 	linkStats
-	in frameIn // only the reader touches it
+	in    frameIn // only the reader touches it
+	wakes wakes   // the processes a frame queued to; only the reader touches them
 }
 
 func (l *inLink) info() LinkInfo {
@@ -339,9 +340,10 @@ func (l *inLink) deliver(n *Node, envs []*procv1.Envelope) bool {
 	}
 	body := 0
 	for _, env := range envs {
-		n.dispatch(l, l.peer.Name, l.policy, env)
+		n.dispatch(l, l.peer.Name, l.policy, env, &l.wakes)
 		body += bodySize(env)
 	}
+	l.wakes.signal()
 	l.messages.Add(uint64(len(envs)))
 	l.bytes.Add(uint64(body))
 	return true

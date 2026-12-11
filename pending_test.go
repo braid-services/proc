@@ -42,7 +42,7 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 		if err := encodeBody(reply, &ping{}); err != nil {
 			t.Fatal(err)
 		}
-		n.dispatch(nil, "b", nil, reply)
+		n.dispatch(nil, "b", nil, reply, nil)
 		if err := <-answered; err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestFailLocalCalls(t *testing.T) {
 			ref  uint64
 			ch   chan<- callResult
 		}{{n.PID(), 1, local}, {peer.from, peer.ref, nil}} {
-			if ok, _ := p.queueCall(item{from: c.from, ref: c.ref}, c.ch); !ok {
+			if ok, _ := p.queueCall(item{from: c.from, ref: c.ref}, c.ch, false); !ok {
 				t.Fatal("not queued")
 			}
 		}

@@ -71,10 +71,15 @@ func (n *Node) known(name string) peerState {
 }
 
 // setOut makes l, or nil, the link to peer, whose peerState is p. Called
-// with n.mu held, not shared, before closeLinks, which leaves no copy.
+// with n.mu held, not shared. Once closeLinks has left no copy, there is
+// none to change.
 func (n *Node) setOut(p *peerState, peer string, l *outLink) {
 	p.out = l
-	outs := maps.Clone(*n.outs.Load())
+	cur := n.outs.Load()
+	if cur == nil {
+		return
+	}
+	outs := maps.Clone(*cur)
 	if l == nil {
 		delete(outs, peer)
 	} else {

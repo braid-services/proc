@@ -53,13 +53,14 @@ func newMailbox() *mailbox {
 func (q *mailbox) now() int64 { return int64(time.Since(q.born)) + 1 }
 
 func (q *mailbox) push(v item) bool {
-	ok, _ := q.offer(v, 0)
+	ok, _ := q.offer(v, 0, false)
 	return ok
 }
 
 // offer queues v as push does, unless limit is set and the mailbox holds
-// that many items already: then full is set.
-func (q *mailbox) offer(v item, limit int64) (ok, full bool) {
+// that many items already: then full is set. Quiet, it leaves the consumer
+// unsignalled, which the caller owes it (wakes).
+func (q *mailbox) offer(v item, limit int64, quiet bool) (ok, full bool) {
 	q.mu.Lock()
 	switch {
 	case q.closed:
@@ -75,8 +76,35 @@ func (q *mailbox) offer(v item, limit int64) (ok, full bool) {
 	q.in = append(q.in, v)
 	q.pushed++
 	q.mu.Unlock()
-	q.signal()
+	if !quiet {
+		q.signal()
+	}
 	return true, false
+}
+
+// wakes are the mailboxes an inbound link's frame queued to, quietly: each
+// is signalled once the frame is dispatched, not as each message is queued
+// (docs/DESIGN.md). Only the link's reader touches them.
+type wakes struct{ boxes []*mailbox }
+
+// add owes q a signal. A run of messages to one mailbox owes it one.
+func (w *wakes) add(q *mailbox) {
+	if n := len(w.boxes); n == 0 || w.boxes[n-1] != q {
+		w.boxes = append(w.boxes, q)
+	}
+}
+
+// signal pays what is owed. A list a frame grew past poolEnvelopes, more
+// than the writer puts in one, is not kept.
+func (w *wakes) signal() {
+	for _, q := range w.boxes {
+		q.signal()
+	}
+	clear(w.boxes)
+	w.boxes = w.boxes[:0]
+	if cap(w.boxes) > poolEnvelopes {
+		w.boxes = nil
+	}
 }
 
 // signal wakes the consumer if it waits, or its next wait if not: what it

@@ -37,8 +37,8 @@ parser of its envelopes, which reads them back as sent: `asSent`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
 (`Addr[M]`, typed `Send` and `Call`, `Caller`, metadata), `pid.go` (`PID`, `NodeID`,
 `Name`, `Ref`, `Down`, the error types), `doc.go` (the package doc),
-`queue.go` (`mailbox`, a process's queue, and `linkQueue`, an outbound
-link's), `admit.go` (`Policy`, `AdmitAll`),
+`queue.go` (`mailbox`, a process's queue, `wakes`, the signals an
+inbound frame owes, and `linkQueue`, an outbound link's), `admit.go` (`Policy`, `AdmitAll`),
 `names.go` (global names), `hooks.go`, `info.go` (the inspection types and
 the snapshots that fill them, the pprof label keys). Tests are grouped by
 behaviour, in files named for it (`invariants_test.go` by invariant), with

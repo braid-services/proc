@@ -113,6 +113,48 @@ func TestRecvGoroutineStopsWhenClosed(t *testing.T) {
 	})
 }
 
+// A frame's messages wake each process they went to once the frame is
+// dispatched, processes that waited before it came included.
+func TestAFrameWakesEachProcessItQueuedTo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		got := make(chan int64, 3)
+		var to []PID
+		for range 2 {
+			addr, err := n.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
+				for {
+					m, err := p.Receive()
+					if err != nil {
+						return err
+					}
+					got <- m.Body.GetN()
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			to = append(to, addr.PID())
+		}
+		synctest.Wait() // both wait in Receive
+		var envs []*procv1.Envelope
+		for i, pid := range []PID{to[0], to[0], to[1]} {
+			env := wire(procv1.Kind_KIND_SEND, PID{Node: "b", Incarnation: 1, ID: 1}, pid, "")
+			if err := encodeBody(env, &testpb.Ping{N: int64(i)}); err != nil {
+				t.Fatal(err)
+			}
+			envs = append(envs, env)
+		}
+		l := &inLink{peer: NodeID{Name: "b", Incarnation: 1}, done: make(chan struct{})}
+		if !l.deliver(n, envs) {
+			t.Fatal("not dispatched")
+		}
+		synctest.Wait()
+		if len(got) != 3 {
+			t.Fatalf("%d of 3 messages received", len(got))
+		}
+	})
+}
+
 // A frame arriving after the link closed is not dispatched.
 // Guards I03.
 func TestNoDispatchAfterClose(t *testing.T) {

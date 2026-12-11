@@ -59,6 +59,53 @@ func TestMailboxKeepsItsSidesApart(t *testing.T) {
 	}
 }
 
+// A quiet offer queues without a signal, which a link's wakes owe its
+// mailbox: a run of messages to one mailbox owes one, and signalling pays
+// each owed, once.
+func TestAFramesMailboxesAreSignalledOnce(t *testing.T) {
+	signalled := func(q *mailbox) bool {
+		select {
+		case <-q.notify:
+			return true
+		default:
+			return false
+		}
+	}
+	a, b := newMailbox(), newMailbox()
+	var w wakes
+	for _, q := range []*mailbox{a, a, b, a} {
+		if ok, _ := q.offer(item{}, 0, true); !ok {
+			t.Fatal("not queued")
+		}
+		w.add(q)
+	}
+	if signalled(a) || signalled(b) {
+		t.Fatal("a quiet offer signalled")
+	}
+	if len(w.boxes) != 3 {
+		t.Fatalf("%d signals owed, want 3", len(w.boxes))
+	}
+	w.signal()
+	if sa, sb := signalled(a), signalled(b); !sa || !sb || len(w.boxes) != 0 {
+		t.Fatalf("signalled %v %v, %d still owed", sa, sb, len(w.boxes))
+	}
+	if a.len() != 3 || b.len() != 1 {
+		t.Fatalf("queued %d and %d", a.len(), b.len())
+	}
+	// A list a frame grew past a writer's frame is not kept.
+	for _, c := range []struct {
+		cap  int
+		kept bool
+	}{{poolEnvelopes, true}, {poolEnvelopes + 1, false}} {
+		w.boxes = make([]*mailbox, 1, c.cap)
+		w.boxes[0] = a
+		w.signal()
+		if kept := w.boxes != nil; kept != c.kept {
+			t.Errorf("a list of %d kept: %v", c.cap, kept)
+		}
+	}
+}
+
 func TestMailbox(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q := newMailbox()
@@ -94,7 +141,7 @@ func TestMailbox(t *testing.T) {
 		if q.len() != 0 || q.received() != 4 {
 			t.Fatalf("Down taken: len %d, %d received", q.len(), q.received())
 		}
-		if ok, full := q.offer(it(5), 1); !ok || full { // a mailbox of one has room while a Down is held
+		if ok, full := q.offer(it(5), 1, false); !ok || full { // a mailbox of one has room while a Down is held
 			t.Fatalf("offer while a Down is held: %v %v", ok, full)
 		}
 		q.tryPop()

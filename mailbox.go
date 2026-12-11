@@ -161,8 +161,9 @@ func (p *proc) push(it item) { p.mbox.push(it) }
 
 // offer queues a message within the mailbox's limit: full is set when the
 // limit refused it, ok is unset when either the limit or the exit did.
-func (p *proc) offer(it item) (ok, full bool) {
-	return p.mbox.offer(it, p.limit)
+// Quiet, the caller owes the process a signal (wakes).
+func (p *proc) offer(it item, quiet bool) (ok, full bool) {
+	return p.mbox.offer(it, p.limit, quiet)
 }
 
 // outgoing is the metadata a send from this process carries: md over what
@@ -376,8 +377,8 @@ func (p *proc) unask(r *inspectReq) bool {
 
 // serveAsks serves the Inspects waiting as it starts, inside a wait if
 // waiting is set. One asked meanwhile is served at the next wake, which its
-// signal makes, after a message: a stream of them never keeps the process
-// from its mailbox.
+// signal makes, after the next message if one is queued: a stream of them
+// never keeps the process from its mailbox.
 func (p *proc) serveAsks(waiting bool) {
 	for range p.asked.Load() {
 		r := p.nextAsk()
