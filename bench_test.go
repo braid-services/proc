@@ -1,6 +1,9 @@
 package proc_test
 
 import (
+	"fmt"
+	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"braid.services/proc"
@@ -86,6 +89,63 @@ func BenchmarkLocalSend(b *testing.B) {
 func BenchmarkRemoteSend(b *testing.B) {
 	c := proctest.New(b, "a", "b")
 	benchSend(b, c.Node("a"), c.Node("b"))
+}
+
+// benchWindow measures a stream whose sender stays at most w messages ahead
+// of its receiver: the handoff when neither side runs away, which a flood,
+// whose queue grows as long as its sender is ahead, does not show. It
+// uses b.N for the reason benchSend does.
+func benchWindow(b *testing.B, from, to *proc.Node, w int64) {
+	var got atomic.Int64
+	done := make(chan struct{})
+	total := b.N
+	addr, err := to.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		for range total + 1 {
+			if _, err := p.Receive(); err != nil {
+				return err
+			}
+			got.Add(1)
+		}
+		close(done)
+		return nil
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	msg := &testpb.Ping{}
+	_ = addr.Send(b.Context(), from, msg) // establish the link before timing
+	for got.Load() < 1 {
+		runtime.Gosched()
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range int64(b.N) {
+		for i+1-got.Load() >= w {
+			runtime.Gosched()
+		}
+		if err := addr.Send(b.Context(), from, msg); err != nil {
+			b.Fatal(err)
+		}
+	}
+	<-done
+}
+
+func BenchmarkLocalSendWindow(b *testing.B) {
+	for _, w := range []int64{1, 16, 256} {
+		b.Run(fmt.Sprintf("w=%d", w), func(b *testing.B) {
+			a := lone(b, proc.Config{})
+			benchWindow(b, a, a, w)
+		})
+	}
+}
+
+func BenchmarkRemoteSendWindow(b *testing.B) {
+	for _, w := range []int64{1, 16, 256} {
+		b.Run(fmt.Sprintf("w=%d", w), func(b *testing.B) {
+			c := proctest.New(b, "a", "b")
+			benchWindow(b, c.Node("a"), c.Node("b"), w)
+		})
+	}
 }
 
 func BenchmarkSpawn(b *testing.B) {
