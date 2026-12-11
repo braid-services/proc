@@ -4,6 +4,70 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## v0.4.3 (2026-12-11)
+
+The wire and the API are unchanged: nodes of v0.4.2 and v0.4.3 share a
+cluster. Local calls and calls over TCP are faster, and so are streams
+with messages in flight. A stream of local sends is slower. In proc's own
+benchmarks (`bench_test.go`), on an Apple M3 Max under macOS and under
+Linux in a container on it, against v0.4.2:
+
+| | macOS | Linux |
+|---|---|---|
+| A local call | 894 → 749 ns | 1,199 → 752 ns |
+| A remote call over loopback TCP | 42.9 → 35.1 µs | 24.4 → 8.8 µs |
+| A stream of remote sends | 257 → 174 ns | as long |
+| A local stream, one message in flight | 605 → 447 ns | 432 → 314 ns |
+| A remote stream, 256 messages in flight | 407 → 337 ns | 599 → 492 ns |
+| A stream of local sends | 44.8 → 62.7 ns | 46.9 → 66.7 ns |
+
+```sh
+go get braid.services/proc@v0.4.3
+```
+
+### Changed
+
+- procserver fixes its server's flow-control windows at 1 MiB. With
+  gRPC's own, which grow from an estimate of the bandwidth, the server
+  pinged the dialer for nearly every message on a quiet link. A link now
+  carries at most 1 MiB a round trip: about 10 MiB/s to a peer 100 ms
+  away. A program whose peers are that far gives larger windows with
+  `WithServerOptions` (`grpc.InitialWindowSize` and
+  `grpc.InitialConnWindowSize`), which override procserver's. A program
+  that serves the node on a server of its own, with `Node.Register`,
+  fixes the same windows, as the examples now do.
+- An inbound frame wakes each process it brought messages to once, after
+  the whole frame is dispatched, rather than once a message. A frame's
+  first message waits for the rest of the frame: up to about half a
+  millisecond for the largest a link writes, 16,384 messages. A frame of
+  one message, as a call or a send at low load travels, waits for
+  nothing. A process whose mailbox is bounded (`WithMailboxLimit`) is
+  woken at once, so that it drains while the frame is dispatched
+  ([docs/DESIGN.md](docs/DESIGN.md), "A frame wakes each process once").
+- A waiting process waits on its mailbox alone, not in a select over its
+  mailbox, its inspect requests and its context. A local call makes 2
+  allocations rather than 4.
+- A stream of local sends is slower because its receiver is now faster.
+  It keeps pace with its sender, and the two swap batches of a few
+  messages over the mailbox's lock. In v0.4.2 the sender ran ahead, and
+  each side worked through large batches on its own. The mailbox barely
+  grows with such a stream: under macOS, half a byte a message rather
+  than 58 ([docs/DESIGN.md](docs/DESIGN.md), "A stream's speed depends on which
+  side is ahead").
+- A remote send finds its link with no lock. A link's writer sizes each
+  frame exactly, and puts at most 16,384 envelopes in one.
+
+### Fixed
+
+- `Node.Inspect` could return its context's error when the process had
+  already answered: a select picked at random between the two. It now
+  returns the answer.
+- A stream interceptor that appended envelopes to a frame wrote over the
+  next ones queued on the link, which were never sent.
+- `ReceiveInfo.Waited` was measured on the wall clock, so a step of the
+  clock showed in it. It is now measured on the monotonic clock, as
+  `MailboxInfo.OldestAge` is.
+
 ## v0.4.2 (2026-12-11)
 
 The wire and the API are unchanged: nodes of v0.4.1 and v0.4.2 share a
