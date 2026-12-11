@@ -203,11 +203,12 @@ func TestMailboxInfo(t *testing.T) {
 
 // A Down that Demonitor took back counts in the mailbox until Receive passes
 // over it, and then neither there nor as received. One Receive here passes
-// over two: one as it starts, one as it looks for the next item.
+// over two: one as it starts, one as it looks for the next item. A Down
+// received counts as received.
 func TestADownTakenBackLeavesTheMailboxUnreceived(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := proctest.New(t, "a").Node("a")
-		monitored, sent, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		monitored, sent, checked, done := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 		defer close(done) // a failure lets the process end
 		took := make(chan error, 1)
 		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
@@ -223,6 +224,12 @@ func TestADownTakenBackLeavesTheMailboxUnreceived(t *testing.T) {
 			m, err := p.Receive()
 			if err == nil && m.Down != nil {
 				err = fmt.Errorf("received the Down of %v, taken back", m.Down.Ref)
+			}
+			took <- err
+			<-checked
+			p.Monitor(proc.Name{Node: "a", Name: "nobody at all"})
+			if m, err = p.Receive(); err == nil && m.Down == nil {
+				err = fmt.Errorf("received %v, not the Down", m.Body)
 			}
 			took <- err
 			<-done
@@ -245,6 +252,13 @@ func TestADownTakenBackLeavesTheMailboxUnreceived(t *testing.T) {
 		}
 		if info, _ := a.Process(addr.PID()); info.Mailbox.Depth != 0 || info.Received != 1 {
 			t.Fatalf("depth %d, %d received; want 0 and the Ping", info.Mailbox.Depth, info.Received)
+		}
+		close(checked)
+		if err := <-took; err != nil {
+			t.Fatal(err)
+		}
+		if info, _ := a.Process(addr.PID()); info.Mailbox.Depth != 0 || info.Received != 2 {
+			t.Fatalf("depth %d, %d received; want 0, and the Ping and the Down", info.Mailbox.Depth, info.Received)
 		}
 	})
 }

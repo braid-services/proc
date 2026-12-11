@@ -203,7 +203,6 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 	it, ok := p.mbox.tryPop()
 	batch := p.mbox.tookBatch() // false after a failed pop
 	if it.down != nil && !p.takeDue(it.down.Ref) {
-		p.mbox.pass()
 		var more bool
 		it, ok, more = p.next()
 		batch = batch || more
@@ -242,12 +241,13 @@ func (p *proc) next() (it item, ok, batch bool) {
 		if it.down == nil || p.takeDue(it.down.Ref) { // a failed pop's item has none
 			return it, ok, batch
 		}
-		p.mbox.pass()
 	}
 }
 
 func (p *proc) took(it item) item {
-	p.mbox.keep()
+	if it.down != nil {
+		p.mbox.keepHeld()
+	}
 	if it.body != nil {
 		// Only a change of type allocates; a stream of one type does not.
 		if name := typeName(it.body); p.lastMsg.Load() == nil || *p.lastMsg.Load() != name {

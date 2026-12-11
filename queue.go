@@ -84,8 +84,9 @@ func (q *mailbox) len() int {
 	return int(q.pushed - q.kept.Load())
 }
 
-// tryPop takes the next item, which counts as queued until the consumer
-// keeps it or passes over it. Consumer only.
+// tryPop takes the next item, which is queued no more: any but a Down is
+// kept as it is taken, and a Down, which the consumer may pass over, is held
+// until the consumer keeps it. Consumer only.
 func (q *mailbox) tryPop() (item, bool) {
 	if q.head == len(q.out) && !q.refill() {
 		return item{}, false
@@ -93,20 +94,34 @@ func (q *mailbox) tryPop() (item, bool) {
 	v := q.out[q.head]
 	q.out[q.head] = item{}
 	q.head++
+	if v.down == nil {
+		q.keep()
+	} else {
+		q.hold()
+	}
 	if q.head == len(q.out) {
 		q.outSince.Store(0)
 	}
 	return v, true
 }
 
-// keep counts the item tryPop took as received. Consumer only.
+// keep counts an item tryPop took as received. Consumer only.
 func (q *mailbox) keep() { q.kept.Store(q.kept.Load() + 1) }
 
-// pass forgets the item tryPop took, which the consumer passes over
-// unreceived. Consumer only.
-func (q *mailbox) pass() {
+// hold takes a Down tryPop took off the count of what was pushed: neither
+// queued nor received unless the consumer keeps it. Consumer only.
+func (q *mailbox) hold() {
 	q.mu.Lock()
 	q.pushed--
+	q.mu.Unlock()
+}
+
+// keepHeld counts the Down held as pushed and received at once, under mu,
+// where the depth is read. Consumer only.
+func (q *mailbox) keepHeld() {
+	q.mu.Lock()
+	q.pushed++
+	q.keep()
 	q.mu.Unlock()
 }
 

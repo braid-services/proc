@@ -1235,14 +1235,27 @@ message. `BusyFor` counts from the later of the last wait's end and the last
 batch: at least as long as the current message has taken.
 
 **Taking a queued message makes one atomic write**, to the mailbox's count
-of what its process kept, which `Received` reads. `State` is idle only while
-`Receive` waits, so a process that finds a message queued stays running and
-writes no state; what sends inherit is cleared only if the last message set
-it; a `Down` passed over, and what is left at exit, come off the count of
-what was pushed, under the mailbox's lock. On amd64 each atomic write is a
-full fence, and what sends inherit shares a cache line with what senders
-read of the process: with four more atomic writes on every message, a local
-stream took 1.7 times as long.
+of what its process kept, which `Received` reads, as `tryPop` takes it.
+`State` is idle only while `Receive` waits, so a process that finds a
+message queued stays running and writes no state; what sends inherit is
+cleared only if the last message set it. A `Down`, the one item `Receive`
+may pass over, comes off the count of what was pushed as it is taken, and
+goes back on, with the count of what was kept, if it is kept, both under
+the mailbox's lock, where the depth and a limit are read; what is left at
+exit comes off it too. On amd64 each atomic write is a full fence, and what
+sends inherit shares a cache line with what senders read of the process:
+with four more atomic writes on every message, a local stream took 1.7
+times as long.
+
+**A stream's speed depends on which side is ahead.** A sender ahead of its
+receiver fills the producers' buffer while the receiver works through the
+last batch, and each side runs on its own. A receiver that keeps pace swaps
+batches of one to five messages, and the mailbox's lock and the slots it
+swaps pass between the two cores on nearly every message. On an M3 Max a
+local stream took about 40 ns a message one way and 95 to 140 the other,
+and a few nanoseconds on either side decide which: the write made as the
+receiver kept a message rather than as it took it, or a lookup 4 ns slower,
+each turned a stream into lock-step.
 
 **`LinkInfo` per peer and direction:** state (`LinkUp`, or `LinkDown` for a
 peer whose dials are backed off), established at, reconnects, sessions

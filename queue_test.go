@@ -74,29 +74,38 @@ func TestMailbox(t *testing.T) {
 		if q.len() != 3 || first < before || first > time.Now().UnixNano() {
 			t.Fatalf("len %d oldest %d", q.len(), first)
 		}
-		if v, _ := q.tryPop(); v.ref != 1 || q.oldestStamp() != first || !q.tookBatch() || q.len() != 3 {
+		// Any item but a Down is kept as it is taken.
+		if v, _ := q.tryPop(); v.ref != 1 || q.oldestStamp() != first || !q.tookBatch() || q.len() != 2 || q.received() != 1 {
 			t.Fatalf("pop %d oldest %d len %d", v.ref, q.oldestStamp(), q.len())
 		}
-		q.keep()
 		q.push(it(4)) // lands in the producers' buffer while the consumer holds 2, 3
 		for want := uint64(2); want <= 4; want++ {
 			if v, ok := q.tryPop(); !ok || v.ref != want {
 				t.Fatalf("pop %d: %d %v", want, v.ref, ok)
 			}
-			q.keep()
 		}
 		if q.len() != 0 || q.oldestStamp() != 0 || q.received() != 4 {
 			t.Fatalf("drained mailbox: len %d, %d received", q.len(), q.received())
 		}
-		// An item passed over leaves the mailbox, not received.
-		q.push(it(9))
+		// A Down taken is queued no more, and received only once it is kept:
+		// passed over, it never is.
+		q.push(item{down: &Down{}})
 		q.tryPop()
-		q.pass()
 		if q.len() != 0 || q.received() != 4 {
-			t.Fatalf("passed over: len %d, %d received", q.len(), q.received())
+			t.Fatalf("Down taken: len %d, %d received", q.len(), q.received())
+		}
+		if ok, full := q.offer(it(5), 1); !ok || full { // a mailbox of one has room while a Down is held
+			t.Fatalf("offer while a Down is held: %v %v", ok, full)
+		}
+		q.tryPop()
+		q.push(item{down: &Down{}})
+		q.tryPop()
+		q.keepHeld()
+		if q.len() != 0 || q.received() != 6 {
+			t.Fatalf("Down kept: len %d, %d received", q.len(), q.received())
 		}
 		// Buffers are reused: a mailbox that is kept up with stops allocating.
-		if n := testing.AllocsPerRun(100, func() { q.push(it(1)); q.tryPop(); q.keep() }); n != 0 {
+		if n := testing.AllocsPerRun(100, func() { q.push(it(1)); q.tryPop() }); n != 0 {
 			t.Fatalf("%v allocs per push and pop", n)
 		}
 		// What the consumer swapped in but did not pop, and what producers
@@ -104,7 +113,6 @@ func TestMailbox(t *testing.T) {
 		q.push(it(5))
 		q.push(it(6))
 		q.tryPop()
-		q.keep()
 		q.push(it(7))
 		rest := append(q.taken(), q.close()...)
 		if !slices.Equal(refs(rest), []uint64{6, 7}) || q.len() != 0 {
