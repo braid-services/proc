@@ -225,7 +225,7 @@ func TestADispatchedAnswerCutsOnlyTheLinkItCameBy(t *testing.T) {
 		old, replaced := cutLinks(n)
 		env := wire(procv1.Kind_KIND_CALL, PID{Node: "b", Incarnation: 1, ID: 1}, PID{Node: "a", Incarnation: 1, ID: 99}, "")
 		env.Ref = 1
-		n.dispatch(old, "b", nil, env, nil) // no such process: the answer goes on a dial
+		n.dispatch(old, "b", nil, env, nil, nil) // no such process: the answer goes on a dial
 		synctest.Wait()
 		select {
 		case <-old.done:
@@ -258,7 +258,7 @@ func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 		old, replaced := cutLinks(n)
 		env := wire(procv1.Kind_KIND_MONITOR, PID{Node: "b", Incarnation: 1, ID: 1}, addr.PID(), "")
 		env.Ref = 1
-		n.dispatch(old, "b", nil, env, nil)
+		n.dispatch(old, "b", nil, env, nil, nil)
 		n.mu.Lock()
 		n.record("b").backoff = &redial{at: time.Now().Add(time.Hour), err: errors.New("unreachable")}
 		n.mu.Unlock()
@@ -362,7 +362,7 @@ func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 		if err := encodeBody(env, &testpb.Ping{}); err != nil {
 			t.Fatal(err)
 		}
-		n.dispatch(old, "b", nil, env, nil)
+		n.dispatch(old, "b", nil, env, nil, nil)
 		m := <-msgs
 
 		// The session ends, and a new one comes in, while the call waits;

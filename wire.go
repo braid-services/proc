@@ -96,25 +96,41 @@ func wireText(s string) string {
 }
 
 // encode puts m in env, a message or a call to a peer, or a reply, and
-// checks that the peer can be sent it (see fits).
+// checks that the peer can be sent it: its metadata UTF-8, and its size
+// (see fits).
 func (n *Node) encode(env *procv1.Envelope, m proto.Message) error {
 	if err := encodeBody(env, m); err != nil {
 		return err
 	}
-	for k, v := range env.GetMetadata() {
-		if !utf8.ValidString(k) || !utf8.ValidString(v) {
-			return fmt.Errorf("proc: encode: metadata %q is not valid UTF-8", k)
-		}
+	md, err := metadataSize(env.GetMetadata())
+	if err != nil {
+		return err
 	}
-	return n.fits(env)
+	return n.fits(env, md)
+}
+
+// metadataSize is what md takes in an envelope, or an error if a key or
+// value is not UTF-8, which the peer would not read.
+func metadataSize(md map[string]string) (int, error) {
+	if len(md) == 0 {
+		return 0, nil
+	}
+	size := 0
+	for k, v := range md {
+		if !utf8.ValidString(k) || !utf8.ValidString(v) {
+			return 0, fmt.Errorf("proc: encode: metadata %q is not valid UTF-8", k)
+		}
+		size += 1 + protowire.SizeBytes(2+protowire.SizeBytes(len(k))+protowire.SizeBytes(len(v)))
+	}
+	return size, nil
 }
 
 // fits fails an envelope larger than a peer's server takes, which would end
-// the link it went on. sizeBound settles all but an envelope near the
-// limit, which proto.Size does.
-func (n *Node) fits(env *procv1.Envelope) error {
+// the link it went on; md is its metadata's size. sizeBound settles all but
+// an envelope near the limit, which proto.Size does.
+func (n *Node) fits(env *procv1.Envelope, md int) error {
 	limit := n.cfg.MaxMessageSize - frameOverhead
-	if sizeBound(env) <= limit { //nomutant:conditionals-boundary at the bound, proto.Size settles it the same
+	if sizeBound(env, md) <= limit { //nomutant:conditionals-boundary at the bound, proto.Size settles it the same
 		return nil
 	}
 	if size := proto.Size(env); size > limit {
@@ -127,20 +143,18 @@ func (n *Node) fits(env *procv1.Envelope) error {
 // byte of tag and ten of varint each.
 const scalarSlack = 9 * (1 + binary.MaxVarintLen64)
 
-// sizeBound is at least proto.Size(env): its text, bytes, Hello, metadata
-// and unknown fields as protobuf encodes them, empty or not, each tag one
-// byte as its field number is under 16, and scalarSlack for the rest.
-func sizeBound(env *procv1.Envelope) int {
-	size := scalarSlack + len(env.ProtoReflect().GetUnknown())
+// sizeBound is at least proto.Size(env) for an envelope with no unknown
+// fields, as every one wire builds is, given md, its metadata's size: its
+// text, bytes and Hello as protobuf encodes them, empty or not, each tag
+// one byte as its field number is under 16, and scalarSlack for the rest.
+func sizeBound(env *procv1.Envelope, md int) int {
+	size := scalarSlack + md
 	for _, s := range []string{env.GetToName(), env.GetReason(), env.GetBodyType()} {
 		size += 1 + protowire.SizeBytes(len(s))
 	}
 	size += 1 + protowire.SizeBytes(len(env.GetBody()))
 	if h := env.GetHello(); h != nil {
 		size += 1 + protowire.SizeBytes(proto.Size(h))
-	}
-	for k, v := range env.GetMetadata() {
-		size += 1 + protowire.SizeBytes(2+protowire.SizeBytes(len(k))+protowire.SizeBytes(len(v)))
 	}
 	return size
 }
@@ -401,13 +415,17 @@ func encodeBody(env *procv1.Envelope, m proto.Message) error {
 	return nil
 }
 
-func decodeBody(env *procv1.Envelope) (proto.Message, error) {
+// decodeBody is env's body, of type mt, or, if mt is nil, of the type its
+// body type names.
+func decodeBody(env *procv1.Envelope, mt protoreflect.MessageType) (proto.Message, error) {
 	if env.GetBodyType() == "" {
 		return nil, errors.New("proc: empty body")
 	}
-	mt, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(env.GetBodyType()))
-	if err != nil {
-		return nil, err
+	if mt == nil {
+		var err error
+		if mt, err = protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(env.GetBodyType())); err != nil {
+			return nil, err
+		}
 	}
 	m := mt.New().Interface()
 	if err := proto.Unmarshal(env.GetBody(), m); err != nil {

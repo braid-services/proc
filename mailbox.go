@@ -18,7 +18,6 @@ type item struct {
 	exited *Exited
 	md     Metadata
 	ref    uint64 // call ref; 0 for a plain message
-	at     int64  // when it was queued (mailbox.now); only when hooks want the wait
 	// deadline is when a call's caller stops waiting for the reply, in unix
 	// nanos; 0 for a caller with no deadline, and for a plain message.
 	deadline int64
@@ -213,7 +212,9 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 	}
 	if ok {
 		if batch {
-			p.busySince.Store(p.sinceStart())
+			now := p.sinceStart()
+			p.busySince.Store(now)
+			p.batchTaken(now)
 		}
 		return p.took(it), nil
 	}
@@ -239,7 +240,7 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		}
 		p.serveAsks(true)
 		if it, ok, _ := p.next(); ok {
-			p.woke()
+			p.batchTaken(p.woke()) // what a wait ends on begins a batch
 			return p.took(it), nil
 		}
 	}
@@ -269,8 +270,8 @@ func (p *proc) took(it item) item {
 	}
 	if len(p.n.hooks.receive) != 0 {
 		r := ReceiveInfo{PID: p.pid, Label: p.label, From: it.from, Body: it.body, Down: it.down, Exited: it.exited, Call: it.ref != 0}
-		if it.at != 0 {
-			r.Waited = time.Duration(p.mbox.now() - it.at)
+		if it.body != nil {
+			r.Waited = p.waited
 		}
 		it.md, p.handling = thread(p.n.hooks.receive, r, it.md)
 	}
@@ -431,14 +432,21 @@ func (p *proc) pause() {
 	}
 }
 
-// woke begins one, as the outermost wait ends, however it ends.
-func (p *proc) woke() {
+// woke begins one, as the outermost wait ends, however it ends, and
+// returns the time it ended by sinceStart.
+func (p *proc) woke() int64 {
+	now := p.sinceStart()
 	if p.waits--; p.waits == 0 {
-		now := p.sinceStart()
 		p.busySince.Store(now)
 		p.busy.Store(now - (-1 - p.busy.Load()))
 	}
+	return now
 }
+
+// batchTaken notes that the process took the first item of a batch at now,
+// by sinceStart: each message of the batch waited as long as its first
+// item had (OnReceive's Waited).
+func (p *proc) batchTaken(now int64) { p.waited = p.mbox.batchWait(now) }
 
 // busyTimes is the time the process has not spent waiting in Receive, the
 // time since its last wait ended or it took a batch, and whether it is

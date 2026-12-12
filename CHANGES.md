@@ -11,6 +11,14 @@ cluster.
 
 ### Breaking
 
+- `ReceiveInfo.Waited` is the wait of the batch a message was taken in,
+  from when the batch's first item was queued until the process took that
+  item, and the same for each message of the batch, rather than the
+  message's own: the mailbox no longer reads the clock twice per message
+  for a node with an `OnReceive` hook. It is exact for a batch of one, as a
+  process that keeps up takes; a later message of a batch is overstated by
+  up to how long the batch took to fill, and understated by up to how long
+  the process spent on the messages before it.
 - A link's frames are read-only to stream interceptors and stats handlers,
   which may read them but not change them:
   - On the dialer, a frame is refused rather than written, which ends the

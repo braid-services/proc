@@ -42,7 +42,7 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 		if err := encodeBody(reply, &ping{}); err != nil {
 			t.Fatal(err)
 		}
-		n.dispatch(nil, "b", nil, reply, nil)
+		n.dispatch(nil, "b", nil, reply, nil, nil)
 		if err := <-answered; err != nil {
 			t.Fatal(err)
 		}

@@ -517,6 +517,47 @@ func TestReceiveInfoSaysHowLongAMessageWaited(t *testing.T) {
 	})
 }
 
+// The messages of a batch have its wait, from when its first was queued
+// until the process took that one: the second here waited a second less.
+// One the process waits for has waited for nothing.
+func TestReceiveInfoGivesABatchItsFirstMessagesWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newTapHooks()
+		n := lone(t, proc.Config{Hooks: []proc.Hooks{h.hooks()}})
+		gate := make(chan struct{})
+		late, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-gate
+			for range 3 {
+				if _, err := p.Receive(); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		send := func() {
+			if err := late.Send(t.Context(), n, &testpb.Ping{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send()
+		time.Sleep(time.Second)
+		send()
+		time.Sleep(time.Second)
+		close(gate)
+		synctest.Wait() // it took both, and waits
+		time.Sleep(time.Second)
+		send()
+		synctest.Wait()
+		r := h.receivesOf(late.PID())
+		if len(r) != 3 || r[0].Waited != 2*time.Second || r[1].Waited != 2*time.Second || r[2].Waited != 0 {
+			t.Fatalf("received %+v", r)
+		}
+	})
+}
+
 // OnReceive sees whether what the process takes is a call, and how long it
 // waited in the mailbox: a Down, which nobody queued, waited for nothing.
 func TestOnReceiveSeesTheCallAndTheWait(t *testing.T) {

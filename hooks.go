@@ -27,8 +27,12 @@ type ReceiveInfo struct {
 	Body   proto.Message // nil for a Down or an Exited
 	Down   *Down
 	Exited *Exited
-	Call   bool          // the sender waits for a Reply
-	Waited time.Duration // how long it waited in the mailbox; 0 for a Down or an Exited
+	Call   bool // the sender waits for a Reply
+	// Waited is how long its batch waited in the mailbox: from when the
+	// batch's first item was queued until the process took it, the same for
+	// each message of the batch, and exact for a batch of one. 0 for a Down
+	// or an Exited.
+	Waited time.Duration
 }
 
 // Done ends what a hook started. For a send it runs once the message is

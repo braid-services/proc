@@ -11,7 +11,6 @@ import (
 
 	"google.golang.org/grpc/encoding"
 	grpcproto "google.golang.org/grpc/encoding/proto"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -23,23 +22,26 @@ import (
 func TestFitsUpToTheDefaultLimit(t *testing.T) {
 	n := newTestNode(t, "a")
 	limit := 4<<20 - frameOverhead
-	if err := n.fits(sized(t, limit)); err != nil {
+	if err := n.fits(sized(t, limit), 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := n.fits(sized(t, limit+1)); !errors.Is(err, ErrTooLarge) {
+	if err := n.fits(sized(t, limit+1), 0); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("a byte over: %v", err)
 	}
 }
 
-// sizeBound is never under the size of an envelope with every field set,
-// and one unknown, nor over it by more than scalarSlack, at lengths either
-// side of where a varint takes another byte.
+// sizeBound, given metadataSize, is never under the size of an envelope
+// with every field set, nor over it by more than scalarSlack, at lengths
+// either side of where a varint takes another byte.
 func TestSizeBoundIsTheSizeOrJustOver(t *testing.T) {
 	for _, n := range []int{0, 1, 127, 128, 16383, 16384, 1 << 21} {
 		env := &procv1.Envelope{}
 		fill(t, env.ProtoReflect(), n)
-		env.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 99, protowire.BytesType), make([]byte, n)))
-		if size, bound := proto.Size(env), sizeBound(env); bound < size || bound > size+scalarSlack {
+		md, err := metadataSize(env.GetMetadata())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size, bound := proto.Size(env), sizeBound(env, md); bound < size || bound > size+scalarSlack {
 			t.Fatalf("text %d long: bound %d, size %d", n, bound, size)
 		}
 	}
@@ -155,7 +157,7 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 		if err := proto.Unmarshal(b, &in); err != nil {
 			t.Fatal(err)
 		}
-		if envs, err := in.envelopes(); err != nil || !equalEnvelopes(envs, f.GetEnvelopes()) {
+		if envs, _, err := in.envelopes(); err != nil || !equalEnvelopes(envs, f.GetEnvelopes()) {
 			t.Fatalf("body of %d bytes: read back %v, %v", body, envs, err)
 		}
 	}

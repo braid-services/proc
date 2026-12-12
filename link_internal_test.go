@@ -66,10 +66,10 @@ func TestFramesFitTheirBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = n.Stop(context.Background()) })
-	if err := n.fits(sized(t, minMessageSize-48)); err != nil {
+	if err := n.fits(sized(t, minMessageSize-48), 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := n.fits(sized(t, minMessageSize-47)); !errors.Is(err, ErrTooLarge) {
+	if err := n.fits(sized(t, minMessageSize-47), 0); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("one byte more: %v", err)
 	}
 }

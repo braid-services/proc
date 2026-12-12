@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -260,7 +261,7 @@ func (n *Node) lost(peer string, envs []*procv1.Envelope, unsent error) {
 		if kind != procv1.Kind_KIND_SEND && kind != procv1.Kind_KIND_CALL {
 			continue
 		}
-		body, _ := decodeBody(env)
+		body, _ := decodeBody(env, nil)
 		from := PID{Node: n.id.Name, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
 		to := PID{Node: peer, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
 		n.deadLetter(from, to, body, ReasonNoConnection)
@@ -329,15 +330,15 @@ func (l *inLink) close() {
 
 // deliver dispatches a frame's envelopes in order, unless the link has
 // closed; it reports whether it did.
-func (l *inLink) deliver(n *Node, envs []*procv1.Envelope) bool {
+func (l *inLink) deliver(n *Node, envs []*procv1.Envelope, mts []protoreflect.MessageType) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stopped {
 		return false
 	}
 	body := 0
-	for _, env := range envs {
-		n.dispatch(l, l.peer.Name, l.policy, env, &l.wakes)
+	for i, env := range envs {
+		n.dispatch(l, l.peer.Name, l.policy, env, mts[i], &l.wakes)
 		body += bodySize(env)
 	}
 	l.wakes.signal()
@@ -540,11 +541,11 @@ func (n *Node) readFrame(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 	if err := stream.RecvMsg(&l.in); err != nil {
 		return false, err
 	}
-	envs, err := l.in.envelopes()
+	envs, mts, err := l.in.envelopes()
 	if err != nil {
 		return false, status.Errorf(codes.Internal, "proc: a frame from %s does not decode: %v", l.peer.Name, err)
 	}
-	return l.deliver(n, envs), nil
+	return l.deliver(n, envs, mts), nil
 }
 
 // refuse turns away a link from an old incarnation of a node.

@@ -53,6 +53,10 @@ type proc struct {
 	busy      atomic.Int64
 	busySince atomic.Int64 // by sinceStart: the last wait's end or batch taken
 	waits     int          // receives waiting, one inside another's inspect; the process's goroutine only
+	// waited is how long the batch the process takes from had waited when
+	// it took its first item (OnReceive's Waited). The process's goroutine
+	// only.
+	waited time.Duration
 
 	// mu guards what follows. Taken inside Node.mu, never around it, and
 	// never while another process's is held.
@@ -238,6 +242,7 @@ func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 	// The labels ride on the process's ctx, so that pprof.Do over its
 	// Context adds to them rather than replacing them.
 	ctx, cancel := context.WithCancelCause(pprof.WithLabels(n.ctx, profileLabels(pidText, o.name, o.label)))
+	mbox := newMailbox()
 	p := &proc{
 		n:       n,
 		pid:     pid,
@@ -245,13 +250,13 @@ func newProc[M proto.Message](n *Node, o spawnOpts, parent *proc) *proc {
 		label:   o.label,
 		typ:     typ,
 		parent:  parentPID(parent),
-		mbox:    newMailbox(),
+		mbox:    mbox,
 		limit:   int64(o.mailboxLimit),
 		inspect: o.inspect,
 		accept:  func(m proto.Message) bool { _, ok := m.(M); return ok },
 		ctx:     ctx,
 		cancel:  cancel,
-		started: time.Now(),
+		started: mbox.born, // one clock for the busy time and the mailbox's stamps
 	}
 	p.log = n.log.With("pid", pidText, "label", o.label)
 	p.ctx = context.WithValue(ctx, selfKey{}, &Process[proto.Message]{p})

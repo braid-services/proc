@@ -168,7 +168,7 @@ func FuzzFrame(f *testing.F) {
 			if reflected {
 				in.ProtoReflect().Has(fd) // read through reflection first
 			}
-			got, err := in.envelopes()
+			got, _, err := in.envelopes()
 			if (err == nil) != wantOK {
 				t.Fatalf("read through reflection first: %t; parsed with error %v; protobuf decodes it with %v", reflected, err, wantErr)
 			}
@@ -236,7 +236,7 @@ func roundTrip(t *testing.T, fr *procv1.Frame, from, self uint64) {
 	if err := proto.Unmarshal(b, &in); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := in.envelopes(); err != nil || !equalEnvelopes(got, f.GetEnvelopes()) {
+	if got, _, err := in.envelopes(); err != nil || !equalEnvelopes(got, f.GetEnvelopes()) {
 		t.Fatalf("wrote %v\nread back %v, %v", f.GetEnvelopes(), got, err)
 	}
 }
@@ -293,7 +293,7 @@ func TestAFrameReadThroughReflectionIsTheFrameThatArrived(t *testing.T) {
 				m.Has(fd)
 			}
 			write(m)
-			if got, err := in.envelopes(); err != nil || len(got) != 1 || got[0].GetToName() != "x" {
+			if got, _, err := in.envelopes(); err != nil || len(got) != 1 || got[0].GetToName() != "x" {
 				t.Errorf("%s, read first %t: dispatched %v, %v", name, readFirst, got, err)
 			}
 			if b, err := proto.Marshal(in); err != nil || proto.Size(in) != len(data) || !slices.Equal(b, data) {
@@ -330,13 +330,13 @@ func TestAFrameReadThroughReflectionIsTheFrameThatArrived(t *testing.T) {
 	if got := m.Get(fd).List().Len(); got != 2 {
 		t.Errorf("a frame merged into one read before reads with %d envelopes, not 2", got)
 	}
-	if got, err := in.envelopes(); err != nil || len(got) != 2 {
+	if got, _, err := in.envelopes(); err != nil || len(got) != 2 {
 		t.Errorf("a frame merged into one read before dispatches %d envelopes, %v; not 2", len(got), err)
 	}
 	if err := (proto.UnmarshalOptions{Merge: true}).Unmarshal([]byte{0x80}, in); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := in.envelopes(); err == nil || got != nil {
+	if got, _, err := in.envelopes(); err == nil || got != nil {
 		t.Errorf("a frame that does not decode, merged into one read before, dispatches %v, %v", got, err)
 	}
 
@@ -347,7 +347,7 @@ func TestAFrameReadThroughReflectionIsTheFrameThatArrived(t *testing.T) {
 	if !m.Has(fd) {
 		t.Error("a frame that does not decode read as none of it")
 	}
-	if got, err := in.envelopes(); err == nil || got != nil {
+	if got, _, err := in.envelopes(); err == nil || got != nil {
 		t.Errorf("a frame read through reflection that does not decode dispatches %v, %v", got, err)
 	}
 
@@ -360,7 +360,7 @@ func TestAFrameReadThroughReflectionIsTheFrameThatArrived(t *testing.T) {
 	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, &known); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := known.envelopes(); err != nil || len(got) != 1 || len(known.ProtoReflect().GetUnknown()) != 0 {
+	if got, _, err := known.envelopes(); err != nil || len(got) != 1 || len(known.ProtoReflect().GetUnknown()) != 0 {
 		t.Errorf("a frame unmarshalled with its unknown fields dropped: %v, %v, unknown %x", got, err, known.ProtoReflect().GetUnknown())
 	}
 	if known.Reset(); known.discard {
@@ -374,7 +374,7 @@ func TestAFrameReadThroughReflectionIsTheFrameThatArrived(t *testing.T) {
 	if b, err := proto.Marshal(&merged); err != nil || proto.Size(&merged) != len(b) || !slices.Equal(b, marshal(t, fr)) {
 		t.Errorf("proto.Marshal of a frame unmarshalled through reflection: %x, %v", b, err)
 	}
-	if got, err := merged.envelopes(); !errors.Is(err, errNotRaw) || got != nil {
+	if got, _, err := merged.envelopes(); !errors.Is(err, errNotRaw) || got != nil {
 		t.Errorf("a frame unmarshalled through reflection dispatches %v, %v", got, err)
 	}
 }
@@ -388,7 +388,7 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if got, err := f.envelopes(); err != nil || len(got) != 1 {
+		if got, _, err := f.envelopes(); err != nil || len(got) != 1 {
 			t.Fatalf("parsing a frame again: %d envelopes, %v", len(got), err)
 		}
 	}
@@ -401,7 +401,7 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 	}
 	decoded.ProtoReflect().Range(func(protoreflect.FieldDescriptor, protoreflect.Value) bool { return true })
 	for range 2 {
-		if got, err := decoded.envelopes(); err != nil || !equalEnvelopes(got, []*procv1.Envelope{sent}) {
+		if got, _, err := decoded.envelopes(); err != nil || !equalEnvelopes(got, []*procv1.Envelope{sent}) {
 			t.Fatalf("reading a decoded frame again: %v, %v", got, err)
 		}
 	}
@@ -413,7 +413,7 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 		t.Error("Reset kept what the frame was read with")
 	}
 	proto.Merge(&f, &procv1.Frame{Envelopes: []*procv1.Envelope{{ToName: "y"}}})
-	if got, err := f.envelopes(); !errors.Is(err, errNotRaw) || got != nil {
+	if got, _, err := f.envelopes(); !errors.Is(err, errNotRaw) || got != nil {
 		t.Errorf("a frame merged through reflection after Reset dispatches %v, %v", got, err)
 	}
 
@@ -426,43 +426,44 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 		{0, poolEnvelopes + 1, 0, false},
 		{0, 0, poolEnvelopes + 1, false},
 	} {
-		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, c.envelopes), types: make([]string, c.types)}
+		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, c.envelopes), types: make([]bodyType, c.types)}
 		if b.release() != c.pooled {
 			t.Errorf("%d bytes, %d envelopes and %d body types: pooled %t", c.bytes, c.envelopes, c.types, !c.pooled)
 		}
 	}
 	// What append grew past them for a frame within them, the pool keeps.
-	grown := frameBufs{envs: make([]procv1.Envelope, poolEnvelopes, 2*poolEnvelopes), types: make([]string, 1, 2*poolEnvelopes)}
+	grown := frameBufs{envs: make([]procv1.Envelope, poolEnvelopes, 2*poolEnvelopes), types: make([]bodyType, 1, 2*poolEnvelopes)}
 	if !grown.release() {
 		t.Error("a frame of as many envelopes as the pool keeps was not kept")
 	}
 
-	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}, types: []string{"a.T"}}
+	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}, types: []bodyType{{name: "a.T"}}}
 	large.ptrs = []*procv1.Envelope{&large.envs[0]}
 	large.release()
-	if large.envs[0].GetToName() != "" || large.ptrs[0] != nil || large.types[0] != "" {
+	if large.envs[0].GetToName() != "" || large.ptrs[0] != nil || large.types[0] != (bodyType{}) {
 		t.Error("what a frame was read with holds its envelopes once let go")
 	}
 }
 
-// A body type registered in this binary costs a link one string, however
-// many envelopes name it; one that is not is not kept.
+// A body type registered in this binary costs a link one string and one
+// lookup of its type, however many envelopes name it; one that is not is
+// not kept, and has no type.
 func TestABodyTypeRegisteredHereIsOneString(t *testing.T) {
 	var f frameIn
 	registered := []byte("braid.proc.v1.Hello")
-	if _, err := f.typeName(registered); err != nil {
-		t.Fatal(err)
+	if bt, err := f.bodyType(registered); err != nil || bt.name != "braid.proc.v1.Hello" || bt.mt != (&procv1.Hello{}).ProtoReflect().Type() {
+		t.Fatalf("%+v, %v", bt, err)
 	}
-	if allocs := testing.AllocsPerRun(10, func() { _, _ = f.typeName(registered) }); allocs != 0 {
+	if allocs := testing.AllocsPerRun(10, func() { _, _ = f.bodyType(registered) }); allocs != 0 {
 		t.Errorf("a registered type's name allocated %v times", allocs)
 	}
-	if _, err := f.typeName([]byte("no.such.Type")); err != nil {
-		t.Fatal(err)
+	if bt, err := f.bodyType([]byte("no.such.Type")); err != nil || bt.mt != nil {
+		t.Fatalf("%+v, %v", bt, err)
 	}
 	if len(f.types) != 1 {
 		t.Errorf("kept %d names, not the one registered type's", len(f.types))
 	}
-	if _, err := f.typeName([]byte("\xff")); !errors.Is(err, errNotUTF8) {
+	if _, err := f.bodyType([]byte("\xff")); !errors.Is(err, errNotUTF8) {
 		t.Errorf("a name not UTF-8: %v", err)
 	}
 }

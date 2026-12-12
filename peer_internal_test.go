@@ -24,6 +24,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc/internal/testpb"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
@@ -145,7 +147,7 @@ func TestAFrameWakesEachProcessItQueuedTo(t *testing.T) {
 			envs = append(envs, env)
 		}
 		l := &inLink{peer: NodeID{Name: "b", Incarnation: 1}, done: make(chan struct{})}
-		if !l.deliver(n, envs) {
+		if !l.deliver(n, envs, make([]protoreflect.MessageType, len(envs))) {
 			t.Fatal("not dispatched")
 		}
 		synctest.Wait()
@@ -162,7 +164,7 @@ func TestNoDispatchAfterClose(t *testing.T) {
 		n := newTestNode(t, "a")
 		l := &inLink{peer: NodeID{Name: "b"}, done: make(chan struct{})}
 		l.close()
-		if l.deliver(n, []*procv1.Envelope{{}}) {
+		if l.deliver(n, []*procv1.Envelope{{}}, nil) {
 			t.Fatal("dispatched after close")
 		}
 	})

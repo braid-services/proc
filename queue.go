@@ -21,7 +21,8 @@ import (
 // It also knows how long its oldest item has waited, reading the clock once
 // per batch rather than per item: when in goes from empty to holding
 // something, which stamps the oldest item of that batch exactly. Its stamps
-// count from born, on the monotonic clock.
+// count from born, which is also the process's start, on the monotonic
+// clock.
 type mailbox struct {
 	// The producers' fields, written under mu, then the consumer's own, each
 	// within 64 bytes: between two batch swaps, a push and a pop write apart
@@ -39,8 +40,10 @@ type mailbox struct {
 	// with a plain store, the one it makes per item. No atomic is written by
 	// both sides, so the send path has no contended atomic: what the
 	// consumer passes over, or leaves at exit, it takes from pushed, under mu.
-	kept     atomic.Int64 // items received (Info.Received); written by the consumer only
-	outSince atomic.Int64 // when the consumer's batch started queueing (now); 0 when used up
+	kept atomic.Int64 // items received (Info.Received); written by the consumer only
+	// outSince is when the consumer's batch started queueing (now), negated
+	// once it is used up, which keeps the stamp for batchWait.
+	outSince atomic.Int64
 	peak     atomic.Int64 // the most queued at a batch swap
 	born     time.Time
 }
@@ -139,7 +142,7 @@ func (q *mailbox) tryPop() (item, bool) {
 		q.hold()
 	}
 	if q.head == len(q.out) {
-		q.outSince.Store(0)
+		q.outSince.Store(-q.outSince.Load())
 	}
 	return v, true
 }
@@ -187,13 +190,21 @@ func (q *mailbox) refill() bool {
 	return len(q.out) > 0
 }
 
+// batchWait is how long the batch the consumer takes from had waited at
+// since, a time since born: from when its first item was queued. Consumer
+// only.
+func (q *mailbox) batchWait(since int64) time.Duration {
+	o := q.outSince.Load()
+	return time.Duration(since + 1 - max(o, -o))
+}
+
 // oldestStamp is when the oldest queued item was queued (now), 0 if none:
 // exactly for the first item of a batch, and at most that long ago for the
 // rest.
 func (q *mailbox) oldestStamp() int64 {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if o := q.outSince.Load(); o != 0 {
+	if o := q.outSince.Load(); o > 0 {
 		return o
 	}
 	if len(q.in) > 0 {

@@ -184,7 +184,7 @@ func FuzzDispatch(f *testing.F) {
 		synctest.Test(t, func(t *testing.T) {
 			n, pending := fuzzNode(t)
 			for _, env := range fr.GetEnvelopes() {
-				n.dispatch(nil, "b", nil, env, nil)
+				n.dispatch(nil, "b", nil, env, nil, nil)
 			}
 			synctest.Wait()
 			// A pending call is answered once at most, and with a result a

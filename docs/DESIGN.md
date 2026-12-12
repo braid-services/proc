@@ -500,8 +500,11 @@ What an envelope carries, and why:
   incarnation and ID, and the reader fills the node names in.
 - **Bodies are `proto.Message`**, sent as the type's full name and its
   encoding, and decoded through protobuf's global registry: generated types
-  register themselves, so there is no registration step. A message whose
-  body's type the receiver does not know, or that does not decode, is a dead
+  register themselves, so there is no registration step. An inbound link
+  looks a type up once, the first time a frame names it in `body_types`
+  (`frameIn.bodyType`), and hands the type with each envelope to dispatch,
+  which looks up only a name no table resolved. A message whose body's
+  type the receiver does not know, or that does not decode, is a dead
   letter with reason `type`; a call of one is answered `STATUS_TYPE`, which
   its caller gets as `ErrType`.
 - **Calls ride the same link**, matched by `ref`, never as separate unary
@@ -1324,18 +1327,22 @@ moved to a cache line of its own: which mode a build falls into depends on
 more than the code a change touches, so a change to either side is
 measured with streams that keep pace as well as with floods.
 
-**The receiver's bookkeeping stays.** Without the clock read per batch
-that `BusyFor` needs, the receiver kept pace, and on the M3 Max a local
-stream on 14 CPUs took 149 ns rather than 53, and one with 16 messages in
-flight 201 rather than 166. Without the sender's clock read per batch,
-for `OldestAge`, a call or a one-at-a-time stream took at most 7% less on
-the M3 and 6% under Linux, where nothing contends for the lock: moving the
-read out of the lock would gain nothing there, and stamping lazily would
-leave a stuck process's queue unstamped. Looking `LastMessage`'s name up
-only when the body's Go type changes saved 3 ns of the receiver's work and
-moved the benchmarks by 1 to 4%, some up and some down: not worth the
-special case it needs for dynamicpb's messages, whose one Go type serves
-every proto type.
+**The receiver's bookkeeping stays, and `Waited` rides on it.**
+`OnReceive`'s `Waited` reads no clock of its own: it is the clock read
+when the process takes a batch's first item, which `BusyFor` makes, less
+the batch's stamp, which `OldestAge` makes (`batchTaken`, `batchWait`), so
+each message of a batch has the batch's wait. Without the clock read per
+batch that `BusyFor` needs, the receiver kept pace, and on the M3 Max a
+local stream on 14 CPUs took 149 ns rather than 53, and one with 16
+messages in flight 201 rather than 166. Without the sender's clock read
+per batch, for `OldestAge`, a call or a one-at-a-time stream took at most
+7% less on the M3 and 6% under Linux, where nothing contends for the lock:
+moving the read out of the lock would gain nothing there, and stamping
+lazily would leave a stuck process's queue unstamped. Looking
+`LastMessage`'s name up only when the body's Go type changes saved 3 ns of
+the receiver's work and moved the benchmarks by 1 to 4%, some up and some
+down: not worth the special case it needs for dynamicpb's messages, whose
+one Go type serves every proto type.
 
 **A waiting process waits on one channel**, its mailbox's signal. A
 `select` over three, the signal, inspect requests and the process's ctx,

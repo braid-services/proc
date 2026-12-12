@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -22,9 +23,6 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult, w 
 	if !p.accept(it.body) {
 		n.undelivered(p.pid, it, reply, ReasonType, procv1.Status_STATUS_TYPE)
 		return
-	}
-	if len(n.hooks.receive) != 0 {
-		it.at = p.mbox.now() // for OnReceive's exact wait
 	}
 	quiet := w != nil && p.limit == 0
 	var queued, full bool
@@ -74,7 +72,7 @@ func (n *Node) deadLetter(from, to PID, body proto.Message, reason string) {
 // as for a process that does not exist. An answer that cannot go back cuts
 // via (see routeOrCut). With w set, a process queued to is owed its signal
 // in w (see deliver).
-func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelope, w *wakes) {
+func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelope, mt protoreflect.MessageType, w *wakes) {
 	from := PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
 	to := PID{Node: n.id.Name, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
 	name, ref := env.GetToName(), env.GetRef()
@@ -90,11 +88,11 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 	}
 	switch env.GetKind() {
 	case procv1.Kind_KIND_SEND:
-		n.dispatchSend(from, to, name, env, w)
+		n.dispatchSend(from, to, name, env, mt, w)
 	case procv1.Kind_KIND_CALL:
-		n.dispatchCall(via, from, to, name, env, w)
+		n.dispatchCall(via, from, to, name, env, mt, w)
 	case procv1.Kind_KIND_REPLY:
-		n.dispatchReply(peer, to, env)
+		n.dispatchReply(peer, to, env, mt)
 	case procv1.Kind_KIND_MONITOR:
 		n.deliverMonitor(from, to, name, ref, via)
 	case procv1.Kind_KIND_DEMONITOR:
@@ -108,8 +106,8 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 
 // dispatchSend delivers a peer's message, or, if its body does not decode,
 // counts it a dead letter (ReasonType).
-func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope, w *wakes) {
-	body, err := decodeBody(env)
+func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope, mt protoreflect.MessageType, w *wakes) {
+	body, err := decodeBody(env, mt)
 	if err != nil {
 		n.log.Warn("undecodable message", "err", err)
 		n.deadLetter(from, to, nil, ReasonType)
@@ -121,9 +119,9 @@ func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope, w *
 // dispatchCall delivers a peer's call, with the deadline its timeout gives,
 // or, if its body does not decode, counts it a dead letter (ReasonType) and
 // answers it as a callee that does not take its type would (ErrType).
-func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.Envelope, w *wakes) {
+func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.Envelope, mt protoreflect.MessageType, w *wakes) {
 	ref := env.GetRef()
-	body, err := decodeBody(env)
+	body, err := decodeBody(env, mt)
 	if err != nil {
 		n.log.Warn("undecodable call", "err", err)
 		n.deadLetter(from, to, nil, ReasonType)
@@ -141,14 +139,14 @@ func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.
 // A reply to a call of an earlier incarnation of this node, whose refs this
 // one reuses, is dropped: its caller is gone. A body that does not decode
 // fails the call with ErrType.
-func (n *Node) dispatchReply(peer string, to PID, env *procv1.Envelope) {
+func (n *Node) dispatchReply(peer string, to PID, env *procv1.Envelope, mt protoreflect.MessageType) {
 	if to.Incarnation != n.id.Incarnation {
 		return
 	}
 	var body proto.Message
 	if env.GetBodyType() != "" {
 		var err error
-		if body, err = decodeBody(env); err != nil {
+		if body, err = decodeBody(env, mt); err != nil {
 			n.deliverReply(peer, env.GetRef(), nil, procv1.Status_STATUS_TYPE, "")
 			return
 		}
