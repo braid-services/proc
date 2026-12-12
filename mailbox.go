@@ -18,6 +18,7 @@ type item struct {
 	exited *Exited
 	md     Metadata
 	ref    uint64 // call ref; 0 for a plain message
+	_      int64  // pads an item to 104 bytes: at 96, local delivery is slower (DESIGN)
 	// deadline is when a call's caller stops waiting for the reply, in unix
 	// nanos; 0 for a caller with no deadline, and for a plain message.
 	deadline int64

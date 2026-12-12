@@ -1342,7 +1342,11 @@ lazily would leave a stuck process's queue unstamped. Looking
 `LastMessage`'s name up only when the body's Go type changes saved 3 ns of
 the receiver's work and moved the benchmarks by 1 to 4%, some up and some
 down: not worth the special case it needs for dynamicpb's messages, whose
-one Go type serves every proto type.
+one Go type serves every proto type. An item keeps the 104 bytes it took
+with a stamp of its own, padded: at 96, under Linux, `Receive` took 4 to
+10% longer than v0.4.3's in two runs, and a local stream 16 ahead 4 to 5%
+longer. Padded, neither did in the second run, which measured both against
+v0.4.3 in the same rounds.
 
 **A waiting process waits on one channel**, its mailbox's signal. A
 `select` over three, the signal, inspect requests and the process's ctx,
