@@ -353,6 +353,50 @@ func TestNewIncarnationDropsTheOldOnesLinks(t *testing.T) {
 	}
 }
 
+// A node keeps a PID of a process of its own earlier start, as from a store,
+// and the process of this start with its number is another: nothing
+// addressed to the PID reaches it.
+//
+// Guards I22.
+func TestAPIDOfThisNodesEarlierStartReachesNoProcess(t *testing.T) {
+	h := &recorder{}
+	events := h.listen()
+	n := lone(t, proc.Config{Incarnation: 2, Hooks: []proc.Hooks{h.hooks()}})
+	now, got := collector(t, n)
+	old := now.PID()
+	old.Incarnation = 1
+	to := proc.AddrOf[proto.Message](old)
+
+	if err := to.Send(t.Context(), n, &testpb.Ping{N: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := nextEvent(t, events, "dead-letter"); ev.to != old || ev.reason != proc.ReasonNoProc {
+		t.Errorf("a message: %+v", ev)
+	}
+	if _, err := to.Call[*testpb.Pong](t.Context(), n, &testpb.Ping{N: 2}); !errors.Is(err, proc.ErrNoProc) {
+		t.Errorf("a call: %v", err)
+	}
+	if _, err := n.Wait(t.Context(), old); !errors.Is(err, proc.ErrNoProc) {
+		t.Errorf("Wait: %v", err)
+	}
+	w, downs := watcher(t, n)
+	ref := w.Monitor(old)
+	if d := recv(t, downs).Down; d == nil || d.Ref != ref || d.PID != old || d.Reason != proc.ReasonNoProc {
+		t.Errorf("a monitor: %+v", d)
+	}
+	if err := n.Exit(t.Context(), old, "bye"); err != nil {
+		t.Errorf("an exit: %v", err)
+	}
+
+	// The process of this start got none of it, and runs.
+	if err := now.Send(t.Context(), n, &testpb.Ping{N: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if m := recv(t, got); m.Body.(*testpb.Ping).GetN() != 3 {
+		t.Fatalf("the process of this start got %v", m.Body)
+	}
+}
+
 // linksOut has a reach the old b over a link of its own. Nothing answers:
 // the old b needs no link back.
 func (e oldB) linksOut(t *testing.T) {

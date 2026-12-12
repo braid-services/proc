@@ -526,7 +526,8 @@ process of a later one.
   `lookup`, for a PID of this node
 - **Guards:** TestMonitorReasons, TestKillAndRestart,
   TestALinkCarriesNothingForAnotherIncarnation,
-  TestAnAnswerQueuedOnADialGoesToItsIncarnationAlone
+  TestAnAnswerQueuedOnADialGoesToItsIncarnationAlone,
+  TestAPIDOfThisNodesEarlierStartReachesNoProcess
 - **FuzzScenario:** never to a process of a node that restarted since
 - **Broken on purpose:** `reaches` let what is for an earlier incarnation go:
   TestMonitorReasons (stale incarnation), TestKillAndRestart,
@@ -534,6 +535,8 @@ process of a later one.
   TestALinkCarriesNothingForAnotherIncarnation,
   TestAnAnswerQueuedOnADialGoesToItsIncarnationAlone. It took one of a later
   incarnation for gone: TestALinkCarriesNothingForAnotherIncarnation.
+  `lookup` took a PID of any incarnation:
+  TestAPIDOfThisNodesEarlierStartReachesNoProcess.
 
 ## I23 No user code under a lock, and one lock order
 
