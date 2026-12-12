@@ -13,11 +13,11 @@ cluster.
 
 - A link's frames are read-only to stream interceptors and stats handlers,
   which may read them but not change them:
-  - On the dialer, a frame whose envelopes an interceptor replaced, or
-    appended to, is refused rather than written, which ends the link as a
-    failed write does. An envelope changed in place is written as it was
-    sized: if its size changed, the peer cannot read the frame, and ends
-    the link.
+  - On the dialer, a frame is refused rather than written, which ends the
+    link as a failed write does, if an interceptor gave it another list of
+    envelopes or appended to its own, or made one of its envelopes another
+    size or body type, in place or by putting another in its slot. An
+    envelope changed in any other way is written as it is.
   - On the server, what an interceptor changes in a frame through
     reflection is no longer dispatched: the frame's bytes as they arrived
     are.

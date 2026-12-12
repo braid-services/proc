@@ -163,8 +163,12 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	e := frameEncoder{}
 	built(&e, &procv1.Envelope{BodyType: "a.T"}, &procv1.Envelope{BodyType: "b.T"})
 	next, _ := built(&e, &procv1.Envelope{BodyType: "b.T"})
+	b, err := e.append(nil, next)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var w procv1.Frame
-	if err := proto.Unmarshal(e.append(nil, next), &w); err != nil {
+	if err := proto.Unmarshal(b, &w); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(w.GetBodyTypes(), []string{"b.T"}) || w.GetEnvelopes()[0].GetBodyTypeIndex() != 1 {
@@ -214,6 +218,42 @@ func TestTheCodecWritesOnlyTheFrameItsEncoderBuilt(t *testing.T) {
 	for name, fr := range map[string]*procv1.Frame{"a frame written already": f, "none, once one is": {}} {
 		if _, err := c.Marshal(fr); !errors.Is(err, errFrameChanged) {
 			t.Errorf("%s marshalled with %v", name, err)
+		}
+	}
+}
+
+// The codec writes an envelope as it is when the frame is written, and
+// refuses the frame once one is of another size or body type than its
+// encoder gave it, in a frame from gRPC's pool or not.
+func TestTheCodecRefusesAnEnvelopeOfAnotherSizeOrType(t *testing.T) {
+	for _, body := range []int{0, 4096} {
+		for name, c := range map[string]struct {
+			change  func(f *procv1.Frame)
+			written bool
+		}{
+			"grown":  {func(f *procv1.Frame) { f.Envelopes[0].Metadata = map[string]string{"k": "v"} }, false},
+			"shrunk": {func(f *procv1.Frame) { f.Envelopes[0].ToName = "" }, false},
+			"another of another type in its slot": {func(f *procv1.Frame) {
+				f.Envelopes[0] = &procv1.Envelope{ToName: "p", BodyType: "b.T", Body: f.Envelopes[0].Body}
+			}, false},
+			"another of its size and type in its slot": {func(f *procv1.Frame) {
+				f.Envelopes[0] = &procv1.Envelope{ToName: "q", BodyType: "a.T", Body: f.Envelopes[0].Body}
+			}, true},
+		} {
+			e := &frameEncoder{}
+			f, _ := e.frame([]*procv1.Envelope{{ToName: "p", BodyType: "a.T", Body: make([]byte, body)}}, maxFrame)
+			c.change(f)
+			got, err := frameCodec{e}.Marshal(f)
+			if !c.written {
+				if !errors.Is(err, errFrameChanged) {
+					t.Errorf("body of %d bytes, %s: marshalled with %v", body, name, err)
+				}
+				continue
+			}
+			var w procv1.Frame
+			if err != nil || proto.Unmarshal(got.Materialize(), &w) != nil || w.GetEnvelopes()[0].GetToName() != "q" {
+				t.Errorf("body of %d bytes, %s: written as %v, %v", body, name, &w, err)
+			}
 		}
 	}
 }

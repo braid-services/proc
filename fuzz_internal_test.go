@@ -229,7 +229,9 @@ func FuzzServeLink(f *testing.F) {
 		if !slices.ContainsFunc(fr.GetEnvelopes(), hasHello) {
 			e := frameEncoder{self: 1, to: 1}
 			dialed, _ := built(&e, fr.GetEnvelopes()...)
-			b = e.append(nil, dialed)
+			if b, err = e.append(nil, dialed); err != nil {
+				f.Fatal(err)
+			}
 		}
 		f.Add("b", "1", strconv.Itoa(protoVersion), b, false)
 	}

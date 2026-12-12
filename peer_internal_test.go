@@ -478,8 +478,12 @@ func TestFrameSplitting(t *testing.T) {
 			t.Fatalf("a type counted again: %d", n)
 		}
 		f, _ := enc.frame([]*procv1.Envelope{a, b}, size(a, b)-1)
+		raw, err := enc.append(nil, f)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var w procv1.Frame
-		if err := proto.Unmarshal(enc.append(nil, f), &w); err != nil {
+		if err := proto.Unmarshal(raw, &w); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(w.GetBodyTypes(), []string{"a.T"}) || len(w.GetEnvelopes()) != 1 {

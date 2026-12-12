@@ -218,7 +218,10 @@ func roundTrip(t *testing.T, fr *procv1.Frame, from, self uint64) {
 	}
 	e := frameEncoder{self: from, to: self}
 	f, size := built(&e, fr.GetEnvelopes()...)
-	b := e.append(nil, f)
+	b, err := e.append(nil, f)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(b) != size {
 		t.Fatalf("wrote %d bytes, sized %d", len(b), size)
 	}

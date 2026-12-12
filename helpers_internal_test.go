@@ -149,7 +149,8 @@ func dialed(fr *procv1.Frame, m proto.Message) []byte {
 	in := m.(*frameIn)
 	e := frameEncoder{self: in.from, to: in.self}
 	f, _ := built(&e, fr.GetEnvelopes()...)
-	return e.append(nil, f)
+	b, _ := e.append(nil, f) // fails only for a frame changed since built
+	return b
 }
 
 // built is envs as e builds them into one frame, which its codec then

@@ -478,11 +478,14 @@ What an envelope carries, and why:
 - **A frame is read-only to interceptors.** A stream interceptor or a stats
   handler may read a link's frames, not change them: changing what is on
   the wire is not the package's to offer. On the dialer, the codec writes
-  only the envelopes its encoder built a frame of last, and refuses others
-  in their place or appended to them, which ends the link as a write that
-  failed; an envelope changed in place is written as the encoder sized it,
-  which the peer cannot read if its size changed. On the server, a frame
-  read through reflection is its
+  only the list of envelopes its encoder built a frame of last, and
+  refuses another list or one appended to, which ends the link as a write
+  that failed. It writes each envelope under the length and body-type
+  index the encoder gave it, and refuses the frame as well once an
+  envelope turns out another size or body type (`append`), so a frame
+  goes out readable as the encoder sized it; an envelope changed in any
+  other way, or another of its size and type in its slot, is written as
+  it is. On the server, a frame read through reflection is its
   bytes decoded once into a `Frame` as the wire has it, body types by
   index and incarnations XORed; `proto.Size` and `proto.Marshal` read the
   bytes as they arrived, and the bytes are what is dispatched, whatever

@@ -147,9 +147,10 @@ func sizeBound(env *procv1.Envelope) int {
 
 // frameCodec is the dialer's codec of a link's stream. A Frame of the
 // envelopes its encoder built a frame of last it writes as enc sized them,
-// as the wire has it (see proc.proto); one whose envelopes a stream
-// interceptor replaced or appended to it refuses. Anything else, such as
-// what the stream reads, the Hello, goes through gRPC's codec.
+// as the wire has it (see proc.proto). It refuses one given another list of
+// envelopes, or more, by a stream interceptor, or an envelope of another
+// size or body type than enc gave it. Anything else, such as what the
+// stream reads, the Hello, goes through gRPC's codec.
 type frameCodec struct{ enc *frameEncoder }
 
 func (frameCodec) Name() string { return grpcproto.Name }
@@ -168,11 +169,19 @@ func (c frameCodec) Marshal(v any) (mem.BufferSlice, error) {
 	}
 	size := c.enc.size
 	if mem.IsBelowBufferPoolingThreshold(size) {
-		return mem.BufferSlice{mem.SliceBuffer(c.enc.append(make([]byte, 0, size), f))}, nil
+		b, err := c.enc.append(make([]byte, 0, size), f)
+		if err != nil {
+			return nil, err
+		}
+		return mem.BufferSlice{mem.SliceBuffer(b)}, nil
 	}
 	pool := mem.DefaultBufferPool()
 	buf := pool.Get(size)
-	*buf = c.enc.append((*buf)[:0], f)
+	b, err := c.enc.append((*buf)[:0], f)
+	if err != nil { // the link ends, and the collector takes buf
+		return nil, err
+	}
+	*buf = b
 	return mem.BufferSlice{mem.NewBuffer(buf, pool)}, nil
 }
 
@@ -272,16 +281,29 @@ func (e *frameEncoder) envSize(env *procv1.Envelope, typ uint32) int {
 	return n
 }
 
-// append appends f, which frame built, to b as frame sized it.
-func (e *frameEncoder) append(b []byte, f *procv1.Frame) []byte {
+// append appends f, which frame built, to b as frame sized it, and fails
+// once an envelope is of another size or body type than frame gave it.
+func (e *frameEncoder) append(b []byte, f *procv1.Frame) ([]byte, error) {
 	for _, t := range e.types {
 		b = appendString(b, 2, t)
 	}
 	for i, env := range f.GetEnvelopes() {
-		b = protowire.AppendVarint(protowire.AppendTag(b, 1, protowire.BytesType), uint64(e.envs[i].size))
-		b = e.appendEnv(b, env, e.envs[i].typ)
+		enc := e.envs[i]
+		b = protowire.AppendVarint(protowire.AppendTag(b, 1, protowire.BytesType), uint64(enc.size))
+		n := len(b)
+		if b = e.appendEnv(b, env, enc.typ); len(b)-n != enc.size || env.GetBodyType() != e.typeName(enc.typ) {
+			return nil, errFrameChanged
+		}
 	}
-	return b
+	return b, nil
+}
+
+// typeName is the body type of index typ in the frame's types, "" for 0.
+func (e *frameEncoder) typeName(typ uint32) string {
+	if typ == 0 {
+		return ""
+	}
+	return e.types[typ-1]
 }
 
 func (e *frameEncoder) appendEnv(b []byte, env *procv1.Envelope, typ uint32) []byte {
