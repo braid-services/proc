@@ -124,7 +124,7 @@ func (l *outLink) reaches(env *outEnv) error {
 	switch {
 	case env.GetToName() != "" || env.incarnation == l.peer.Incarnation:
 		return nil
-	case env.incarnation < l.peer.Incarnation:
+	case env.incarnation < l.peer.Incarnation: //nomutant:conditionals-boundary an equal one is sent above
 		return ErrNoProc
 	}
 	err := fmt.Errorf("%w with incarnation %d: the link reaches %v", ErrNoConnection, env.incarnation, l.peer)

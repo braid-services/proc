@@ -13,8 +13,9 @@ import (
 // the inbound link the watch came by, which its Down cuts if it cannot go
 // back (see routeOrCut).
 type watcher struct {
-	pid PID
-	via *inLink
+	pid   PID
+	via   *inLink
+	named bool // a peer's, of a name: it learns from its Down whose that was
 }
 
 type monitorTarget struct {
@@ -107,7 +108,7 @@ func (p *proc) Unlink(target Target) {
 	}
 	p.mu.Unlock()
 	for ref, l := range unlinked {
-		_ = p.n.demonitor(p.pid, l, ref.ID)
+		_ = p.n.demonitor(l, ref.ID)
 	}
 }
 
@@ -192,7 +193,7 @@ func (p *proc) placeWatch(target monitorTarget, ref Ref, record func() bool) {
 		return
 	}
 	if !p.holds(ref) {
-		n.unmonitor(p.pid, target, ref.ID, l)
+		n.unmonitor(target, ref.ID, l)
 	}
 }
 
@@ -217,7 +218,7 @@ func (p *proc) Demonitor(ref Ref) {
 	delete(p.downs, ref)
 	p.mu.Unlock()
 	if ok {
-		_ = p.n.demonitor(p.pid, t, ref.ID)
+		_ = p.n.demonitor(t, ref.ID)
 	}
 }
 
@@ -335,76 +336,82 @@ func (p *proc) peerDown(peer string) (downs []Down, exits []Exited) {
 func (n *Node) monitor(from PID, to Target, ref uint64, l *outLink) error {
 	pid, name := to.target()
 	if l == nil {
-		n.deliverMonitor(from, pid, name, ref, nil)
+		n.deliverMonitor(watcher{pid: from}, pid, name, ref)
 		return nil
 	}
 	return l.send(watchEnv(procv1.Kind_KIND_MONITOR, from, pid, name, ref))
 }
 
 // watchEnv is the envelope of from's watch of pid or name under ref (kind
-// KIND_MONITOR), or of its end (KIND_DEMONITOR).
+// KIND_MONITOR), or of its end (KIND_DEMONITOR), which ref tells and names
+// no from.
 func watchEnv(kind procv1.Kind, from, pid PID, name string, ref uint64) *outEnv {
 	env := wire(kind, from, pid, name)
 	env.Ref = ref
 	return env
 }
 
-// unmonitor takes back from's watch of to under ref as monitor placed it:
-// at once on a process of this node, with l nil, and over l on one of a
-// peer. A closed l takes nothing back, and need not: the peer drops the
-// watches that came over a link once it has ended.
-func (n *Node) unmonitor(from PID, to Target, ref uint64, l *outLink) {
+// unmonitor takes back the watch of to under ref, a process of this node's,
+// as monitor placed it: at once on a process of this node, with l nil, and
+// over l on one of a peer. A closed l takes nothing back, and need not: the
+// peer drops the watches that came over a link once it has ended.
+func (n *Node) unmonitor(to Target, ref uint64, l *outLink) {
 	pid, name := to.target()
 	if l == nil {
-		n.deliverDemonitor(from, pid, name, ref)
+		n.deliverDemonitor(n.id.Name, pid, name, ref)
 		return
 	}
-	_ = l.send(watchEnv(procv1.Kind_KIND_DEMONITOR, from, pid, name, ref))
+	_ = l.send(watchEnv(procv1.Kind_KIND_DEMONITOR, PID{}, pid, name, ref))
 }
 
-// demonitor takes back from's watch of to under ref when the link it went on
-// is not at hand, as for an Unlink or an exit: at once on a process of this
-// node, and over the peer's link otherwise, dialing it if need be.
-func (n *Node) demonitor(from PID, to Target, ref uint64) error {
+// demonitor takes back the watch of to under ref, a process of this node's,
+// when the link it went on is not at hand, as for an Unlink or an exit: at
+// once on a process of this node, and over the peer's link otherwise,
+// dialing it if need be.
+func (n *Node) demonitor(to Target, ref uint64) error {
 	pid, name := to.target()
 	if pid.Node == n.id.Name {
-		n.deliverDemonitor(from, pid, name, ref)
+		n.deliverDemonitor(n.id.Name, pid, name, ref)
 		return nil
 	}
-	return n.route(context.Background(), pid.Node, watchEnv(procv1.Kind_KIND_DEMONITOR, from, pid, name, ref))
+	return n.route(context.Background(), pid.Node, watchEnv(procv1.Kind_KIND_DEMONITOR, PID{}, pid, name, ref))
 }
 
-// down tells a watcher that what it monitors is gone. via is the inbound
-// link its watch came by, and dispatching is as for reply.
-func (n *Node) down(from, to PID, ref uint64, reason string, via *inLink, dispatching bool) error {
-	if to.Node == n.id.Name {
-		n.deliverDown(from, to, ref, reason)
+// down tells w, whose watch has ref, that the process it watches, from, is
+// gone. dispatching is as for reply.
+func (n *Node) down(from PID, w watcher, ref uint64, reason string, dispatching bool) error {
+	if w.pid.Node == n.id.Name {
+		n.deliverDown(from, w.pid, ref, reason)
 		return nil
 	}
-	env := wire(procv1.Kind_KIND_DOWN, from, to, "")
+	if !w.named {
+		from = PID{} // it knows whom it watches
+	}
+	env := wire(procv1.Kind_KIND_DOWN, from, w.pid, "")
 	env.Ref, env.Reason = ref, wireText(reason)
-	return n.routeOrCut(to.Node, env, via, dispatching)
+	return n.routeOrCut(w.pid.Node, env, w.via, dispatching)
 }
 
-// downNoProc answers a watch of watched by watcher that found no process to
-// place it on, as dispatch does: it never waits for a dial (see routeOrCut).
-func (n *Node) downNoProc(watched, watcher PID, ref uint64, via *inLink) {
-	_ = n.down(watched, watcher, ref, ReasonNoProc, via, true)
+// downNoProc answers w's watch of watched that found no process to place it
+// on, as dispatch does: it never waits for a dial (see routeOrCut).
+func (n *Node) downNoProc(watched PID, w watcher, ref uint64) {
+	_ = n.down(watched, w, ref, ReasonNoProc, true)
 }
 
-// deliverMonitor places a monitor, or a link, of from on a process of this
-// node; via is the inbound link it came by, nil for one of this node.
-func (n *Node) deliverMonitor(from, to PID, name string, ref uint64, via *inLink) {
-	r := Ref{Node: from.Node, ID: ref}
+// deliverMonitor places w's monitor, or its link, under ref on a process of
+// this node.
+func (n *Node) deliverMonitor(w watcher, to PID, name string, ref uint64) {
 	p := n.lookup(to, name)
-	if p == nil || !p.addWatcher(r, watcher{pid: from, via: via}) {
-		n.downNoProc(to, from, ref, via)
+	if p == nil || !p.addWatcher(Ref{Node: w.pid.Node, ID: ref}, w) {
+		n.downNoProc(to, w, ref)
 	}
 }
 
-func (n *Node) deliverDemonitor(from, to PID, name string, ref uint64) {
+// deliverDemonitor takes back the watch of to that a process of node placed
+// under ref.
+func (n *Node) deliverDemonitor(node string, to PID, name string, ref uint64) {
 	if p := n.lookup(to, name); p != nil {
-		p.removeWatcher(Ref{Node: from.Node, ID: ref})
+		p.removeWatcher(Ref{Node: node, ID: ref})
 	}
 }
 

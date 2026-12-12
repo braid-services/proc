@@ -25,18 +25,21 @@ type frameIn struct {
 	decoded bool // frame holds bufs.buf decoded, for reflection
 	discard bool // what reflection reads drops unknown fields, as the unmarshal asked
 	frame   procv1.Frame
-	bufs    *frameBufs          // while a frame is read
-	types   map[string]bodyType // the body types registered here, by name
+	bufs    *frameBufs // while a frame is read
+
+	// types are the body types the link's frames have named so far, which
+	// envelopes number from 1, and typeBytes what they hold (maxTypeBytes).
+	types     []bodyType
+	typeBytes int
 }
 
 // frameBufs are what a link reads a frame with: its bytes, and the envelopes
-// parsed from them, each body aliasing the bytes, with its body types, and
-// the one of each envelope's body.
+// parsed from them, each body aliasing the bytes, with the type of each
+// one's body.
 type frameBufs struct {
 	buf    []byte
 	envs   []procv1.Envelope
 	ptrs   []*procv1.Envelope
-	types  []bodyType
 	bodies []bodyType
 }
 
@@ -45,17 +48,26 @@ type frameBufs struct {
 var framePool sync.Pool
 
 // frameBufs grown past poolBytes, or that held more than poolEnvelopes
-// envelopes or body types, go to the collector, not the pool. The writer
-// puts no more envelopes in a frame.
+// envelopes, go to the collector, not the pool. The writer puts no more
+// envelopes in a frame.
 const (
 	poolBytes     = 4 << 20
 	poolEnvelopes = 1 << 14
 )
 
+// maxTypeBytes bounds what a link keeps of the body types its peer names,
+// each its name and typeOverhead bytes: tens of thousands of types, where a
+// program sends as many as it has.
+const (
+	maxTypeBytes = 4 << 20
+	typeOverhead = 32
+)
+
 var (
 	errNotUTF8     = errors.New("proc: a frame's text is not UTF-8")
 	errFieldNumber = errors.New("proc: a frame's field number is past the largest")
-	errTypeIndex   = errors.New("proc: a frame's body type index is past its body types")
+	errTypeIndex   = errors.New("proc: a frame's body type is of a number the link has not given")
+	errTypeBytes   = errors.New("proc: a link's frames name more body types than it may carry")
 	errNotRaw      = errors.New("proc: a frame was not unmarshalled through its protobuf methods, as gRPC's codec does")
 )
 
@@ -85,12 +97,11 @@ func takeBufs() *frameBufs {
 func (b *frameBufs) release() bool {
 	clear(b.envs) // the strings, maps and bodies they hold
 	clear(b.ptrs)
-	clear(b.types)
 	clear(b.bodies)
-	if cap(b.buf) > poolBytes || len(b.envs) > poolEnvelopes || len(b.types) > poolEnvelopes {
+	if cap(b.buf) > poolBytes || len(b.envs) > poolEnvelopes {
 		return false
 	}
-	b.buf, b.envs, b.ptrs, b.types, b.bodies = b.buf[:0], b.envs[:0], b.ptrs[:0], b.types[:0], b.bodies[:0]
+	b.buf, b.envs, b.ptrs, b.bodies = b.buf[:0], b.envs[:0], b.ptrs[:0], b.bodies[:0]
 	framePool.Put(b)
 	return true
 }
@@ -181,16 +192,17 @@ func (f *frameIn) decode() {
 }
 
 // envelopes are the frame's, parsed from its bytes, in order, with the type
-// of each one's body; or an error and none of them if it does
-// not decode as a Frame, names a body type it lacks, or did not arrive as
-// bytes: a frame is dispatched whole or not at all. They and their bodies
-// are good until Reset, and f takes no other frame till then.
+// of each one's body; or an error and none of them if it does not decode as
+// a Frame, gives a body a type of no number so far, or did not arrive as
+// bytes: a frame is dispatched whole or not at all, and the link ends with
+// one that is not. They and their bodies are good until Reset, and f takes
+// no other frame till then.
 func (f *frameIn) envelopes() ([]*procv1.Envelope, []bodyType, error) {
 	if !f.raw {
 		return nil, nil, errNotRaw
 	}
 	fb := f.bufs
-	fb.envs, fb.ptrs, fb.types, fb.bodies = fb.envs[:0], fb.ptrs[:0], fb.types[:0], fb.bodies[:0]
+	fb.envs, fb.ptrs, fb.bodies = fb.envs[:0], fb.ptrs[:0], fb.bodies[:0]
 	for b := fb.buf; len(b) > 0; {
 		num, typ, n, err := consumeTag(b)
 		if err != nil {
@@ -211,11 +223,9 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, []bodyType, error) {
 		}
 		b = b[n:]
 		if num == 2 {
-			t, err := f.bodyType(v)
-			if err != nil {
+			if err := f.addType(v); err != nil {
 				return nil, nil, err
 			}
-			fb.types = append(fb.types, t)
 			continue
 		}
 		fb.envs = append(fb.envs, procv1.Envelope{})
@@ -224,27 +234,32 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, []bodyType, error) {
 		}
 	}
 	for i := range fb.envs {
-		fb.ptrs = append(fb.ptrs, &fb.envs[i])
-	}
-	if err := fb.typeBodies(); err != nil {
-		return nil, nil, err
+		env := &fb.envs[i]
+		var t bodyType
+		if typ := env.GetBodyType(); typ != 0 {
+			if uint(typ) > uint(len(f.types)) {
+				return nil, nil, errTypeIndex
+			}
+			if t = f.types[typ-1]; t.mt == nil { // new, or not registered here so far
+				t = bodyTypeOf(t.name)
+				f.types[typ-1] = t
+			}
+		}
+		fb.ptrs, fb.bodies = append(fb.ptrs, env), append(fb.bodies, t)
 	}
 	return fb.ptrs, fb.bodies, nil
 }
 
-// typeBodies notes in b.bodies the type of each envelope's body, which the
-// envelope names by its place in b.types.
-func (b *frameBufs) typeBodies() error {
-	for _, env := range b.ptrs {
-		var t bodyType
-		if i := env.GetBodyType(); i != 0 {
-			if uint(i) > uint(len(b.types)) {
-				return errTypeIndex
-			}
-			t = b.types[i-1]
-		}
-		b.bodies = append(b.bodies, t)
+// addType gives the body type name names the link's next number.
+func (f *frameIn) addType(name []byte) error {
+	if f.typeBytes += len(name) + typeOverhead; f.typeBytes > maxTypeBytes {
+		return errTypeBytes
 	}
+	s, err := text(name)
+	if err != nil {
+		return err
+	}
+	f.types = append(f.types, bodyType{name: s})
 	return nil
 }
 
@@ -379,25 +394,4 @@ func text(b []byte) (string, error) {
 		return "", errNotUTF8
 	}
 	return string(b), nil
-}
-
-// bodyType is the body type b names: for a type registered in this binary,
-// the same name each time rather than a new one, and the type, looked up
-// once per link.
-func (f *frameIn) bodyType(b []byte) (bodyType, error) {
-	if t, ok := f.types[string(b)]; ok {
-		return t, nil
-	}
-	s, err := text(b)
-	if err != nil {
-		return bodyType{}, err
-	}
-	t := bodyTypeOf(s)
-	if t.mt != nil {
-		if f.types == nil {
-			f.types = map[string]bodyType{}
-		}
-		f.types[s] = t
-	}
-	return t, nil
 }

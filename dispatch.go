@@ -85,7 +85,7 @@ func (n *Node) dispatch(via *inLink, peer NodeID, pol Policy, env *procv1.Envelo
 		case OpCall:
 			n.refuseCall(from, ref, answerTo{via: via}, procv1.Status_STATUS_NOPROC)
 		case OpMonitor:
-			n.downNoProc(to, from, ref, via)
+			n.downNoProc(to, watcher{pid: from, via: via}, ref)
 		}
 		return
 	}
@@ -97,9 +97,9 @@ func (n *Node) dispatch(via *inLink, peer NodeID, pol Policy, env *procv1.Envelo
 	case procv1.Kind_KIND_REPLY:
 		n.dispatchReply(peer.Name, env, bt)
 	case procv1.Kind_KIND_MONITOR:
-		n.deliverMonitor(from, to, name, ref, via)
+		n.deliverMonitor(watcher{from, via, name != ""}, to, name, ref)
 	case procv1.Kind_KIND_DEMONITOR:
-		n.deliverDemonitor(from, to, name, ref)
+		n.deliverDemonitor(peer.Name, to, name, ref)
 	case procv1.Kind_KIND_DOWN:
 		if from.ID == 0 { // no process held the name
 			from = PID{Node: peer.Name}

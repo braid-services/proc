@@ -2,16 +2,23 @@ package proc
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -149,8 +156,8 @@ func FuzzFrame(f *testing.F) {
 		wire := proto.Clone(&full)
 		types, named := bodyTypes(&want)
 		wantOK := wantErr == nil && named
-		var in frameIn
 		for _, reflected := range []bool{false, true, false, true} {
+			var in frameIn // its first frame: a link keeps the types its frames name
 			if err := proto.Unmarshal(data, &in); err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +199,7 @@ func roundTrip(t *testing.T, envs []*outEnv) {
 	}
 	var e frameEncoder
 	f, size := built(&e, envs...)
-	b, err := e.append(nil, f)
+	b, err := e.encode(nil, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,53 +406,76 @@ func TestALinkHoldsNothingOfAFrameItDispatched(t *testing.T) {
 	}
 
 	for _, c := range []struct {
-		bytes, envelopes, types int
-		pooled                  bool
+		bytes, envelopes int
+		pooled           bool
 	}{
-		{poolBytes, poolEnvelopes, poolEnvelopes, true},
-		{poolBytes + 1, 0, 0, false},
-		{0, poolEnvelopes + 1, 0, false},
-		{0, 0, poolEnvelopes + 1, false},
+		{poolBytes, poolEnvelopes, true},
+		{poolBytes + 1, 0, false},
+		{0, poolEnvelopes + 1, false},
 	} {
-		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, c.envelopes), types: make([]bodyType, c.types)}
+		b := frameBufs{buf: make([]byte, 0, c.bytes), envs: make([]procv1.Envelope, c.envelopes)}
 		if b.release() != c.pooled {
-			t.Errorf("%d bytes, %d envelopes and %d body types: pooled %t", c.bytes, c.envelopes, c.types, !c.pooled)
+			t.Errorf("%d bytes and %d envelopes: pooled %t", c.bytes, c.envelopes, !c.pooled)
 		}
 	}
 	// What append grew past them for a frame within them, the pool keeps.
-	grown := frameBufs{envs: make([]procv1.Envelope, poolEnvelopes, 2*poolEnvelopes), types: make([]bodyType, 1, 2*poolEnvelopes)}
+	grown := frameBufs{envs: make([]procv1.Envelope, poolEnvelopes, 2*poolEnvelopes)}
 	if !grown.release() {
 		t.Error("a frame of as many envelopes as the pool keeps was not kept")
 	}
 
-	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}, types: []bodyType{{name: "a.T"}}}
+	large := frameBufs{buf: make([]byte, 0, poolBytes+1), envs: []procv1.Envelope{{ToName: "x"}}, bodies: []bodyType{{name: "a.T"}}}
 	large.ptrs = []*procv1.Envelope{&large.envs[0]}
 	large.release()
-	if large.envs[0].GetToName() != "" || large.ptrs[0] != nil || large.types[0] != (bodyType{}) {
+	if large.envs[0].GetToName() != "" || large.ptrs[0] != nil || large.bodies[0] != (bodyType{}) {
 		t.Error("what a frame was read with holds its envelopes once let go")
 	}
 }
 
-// A body type registered in this binary costs a link one string and one
-// lookup of its type, however many envelopes name it; one that is not is
-// not kept, and has no type.
-func TestABodyTypeRegisteredHereIsOneString(t *testing.T) {
+// A link keeps each body type its frames name, with the type this binary
+// registers under that name, if any yet, so that a later frame names it by
+// its number alone. It keeps no more than maxTypeBytes of them: a peer that
+// names more, or a type by a number not given yet, loses the link.
+// Guards I18.
+func TestALinkKeepsTheBodyTypesItsFramesName(t *testing.T) {
 	var f frameIn
-	registered := []byte("braid.proc.v1.Hello")
-	if bt, err := f.bodyType(registered); err != nil || bt.name != "braid.proc.v1.Hello" || bt.mt != (&procv1.Hello{}).ProtoReflect().Type() {
-		t.Fatalf("%+v, %v", bt, err)
+	read := func(frames ...[]byte) ([]bodyType, error) {
+		f.Reset()
+		if err := proto.Unmarshal(slices.Concat(frames...), &f); err != nil {
+			t.Fatal(err)
+		}
+		_, types, err := f.envelopes()
+		return types, err
 	}
-	if allocs := testing.AllocsPerRun(10, func() { _, _ = f.bodyType(registered) }); allocs != 0 {
-		t.Errorf("a registered type's name allocated %v times", allocs)
+	hello := bodyType{"braid.proc.v1.Hello", (&procv1.Hello{}).ProtoReflect().Type()}
+	none := bodyType{name: "no.such.Type"}
+	for _, c := range []struct {
+		frame []byte
+		want  []bodyType
+	}{
+		{slices.Concat(envs(varint(8, 1)), str(2, hello.name)), []bodyType{hello}},
+		{slices.Concat(envs(varint(8, 1)), envs(nil)), []bodyType{hello, {}}},
+		{slices.Concat(str(2, none.name), envs(varint(8, 2)), envs(varint(8, 1))), []bodyType{none, hello}},
+		{envs(varint(8, 2)), []bodyType{none}},
+	} {
+		if got, err := read(c.frame); err != nil || !slices.Equal(got, c.want) {
+			t.Fatalf("%x: bodies of %v, %v; want %v", c.frame, got, err, c.want)
+		}
 	}
-	if bt, err := f.bodyType([]byte("no.such.Type")); err != nil || bt.mt != nil {
-		t.Fatalf("%+v, %v", bt, err)
+	if got, err := read(envs(varint(8, 3))); !errors.Is(err, errTypeIndex) || got != nil {
+		t.Errorf("a body of a type the link has not named: %v, %v", got, err)
 	}
-	if len(f.types) != 1 {
-		t.Errorf("kept %d names, not the one registered type's", len(f.types))
-	}
-	if _, err := f.bodyType([]byte("\xff")); !errors.Is(err, errNotUTF8) {
+	if _, err := read(str(2, "\xff")); !errors.Is(err, errNotUTF8) {
 		t.Errorf("a name not UTF-8: %v", err)
+	}
+
+	name := strings.Repeat("a", maxTypeBytes/4-typeOverhead)
+	f = frameIn{}
+	if _, err := read(slices.Repeat(str(2, name), 4)); err != nil || len(f.types) != 4 {
+		t.Fatalf("%d body types of maxTypeBytes: %v", len(f.types), err)
+	}
+	if _, err := read(str(2, "")); !errors.Is(err, errTypeBytes) {
+		t.Errorf("one more: %v", err)
 	}
 }
 
@@ -577,4 +607,42 @@ func TestAFrameThatDoesNotDecodeIsNotDispatched(t *testing.T) {
 			t.Fatalf("process 5 received %q", got)
 		}
 	})
+}
+
+// A type this binary registers after a link's frames first named it is found
+// from then on.
+func TestABodyTypeRegisteredLateIsFound(t *testing.T) {
+	pkg := fmt.Sprint("late.v", time.Now().UnixNano()) // the registry forgets none: new each run
+	file, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
+		Name: new(pkg + ".proto"), Package: new(pkg), MessageType: []*descriptorpb.DescriptorProto{{Name: new("M")}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := dynamicpb.NewMessageType(file.Messages().Get(0))
+	var f frameIn
+	read := func(b []byte) protoreflect.MessageType {
+		t.Helper()
+		f.Reset()
+		if err := proto.Unmarshal(b, &f); err != nil {
+			t.Fatal(err)
+		}
+		_, types, err := f.envelopes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return types[0].mt
+	}
+	if mt := read(slices.Concat(str(2, pkg+".M"), envs(varint(8, 1)))); mt != nil {
+		t.Fatalf("found %v before it is registered", mt)
+	}
+	if err := protoregistry.GlobalTypes.RegisterMessage(late); err != nil {
+		t.Fatal(err)
+	}
+	if mt := read(envs(varint(8, 1))); mt != late {
+		t.Fatalf("found %v, want %v", mt, late)
+	}
+	if mt := f.types[0].mt; mt != late {
+		t.Fatalf("kept %v: it is looked up for every body", mt)
+	}
 }

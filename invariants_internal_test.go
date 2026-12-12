@@ -219,7 +219,7 @@ func TestStopWaitsForAnInboundLinkAnnouncing(t *testing.T) {
 var wireHashes = map[int][]string{
 	1: {"4a7a489a89d423a2"},
 	2: {"a0a0203626e13444"},
-	3: {"38409147c360c2e3"},
+	3: {"4a70105312c6b5cf"},
 }
 
 // wireHash hashes what peers must agree on: the node protocol's descriptor

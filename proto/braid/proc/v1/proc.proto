@@ -21,9 +21,10 @@ service Node {
 // write, in order. Under load many envelopes share one gRPC message.
 message Frame {
   repeated Envelope envelopes = 1;
-  // The body types the frame's envelopes name by body_type, each once.
-  // They are the frame's own: two frames concatenated, as protobuf
-  // merges them, are one frame, whose second half names the first's types.
+  // The full names of the message types the link carries for the first time
+  // with this frame. A link numbers its types from 1 in the order they
+  // come, and its envelopes name them by number from then on: no type's
+  // name goes twice on a link.
   repeated string body_types = 2;
 }
 
@@ -35,10 +36,12 @@ message Frame {
 // little.
 message Envelope {
   Kind kind = 1;
-  // A reply's status.
+  // How a reply answers its call.
   Status status = 2;
-  // The process on the sending node; 0 is the node itself, and, in a down,
-  // no process: none held the name. A reply leaves it 0.
+  // The process on the sending node; 0 is the node itself. A down names the
+  // process a monitor by to_name was placed on, or 0 if none held the name,
+  // and no other: whoever asked by to_id knows. A demonitor and a reply
+  // leave it 0.
   uint64 from_id = 3;
   // The process on the receiving node, unless to_name addresses it by name.
   // A reply leaves both empty: its call is found by its ref.
@@ -48,10 +51,9 @@ message Envelope {
   uint64 ref = 6;
   // A reply's error, or the reason of a down or an exit.
   string reason = 7;
-  // The body of a send, a call or a reply: its message type, as the place
-  // of the type's full name in the frame's body_types, counted from 1, and
-  // its encoding. A place past the frame's body_types makes the frame
-  // undecodable.
+  // The body of a send, a call or a reply: its message type, by its number
+  // on the link (see Frame.body_types), and its encoding. A number the link
+  // has not given yet, this frame included, makes the frame undecodable.
   uint32 body_type = 8;
   bytes body = 9;
   // A call's time left, in nanoseconds, when it was written: its caller
@@ -64,20 +66,20 @@ message Envelope {
 }
 
 enum Kind {
-  KIND_UNSPECIFIED = 0;
-  // An asynchronous message.
-  KIND_SEND = 1;
+  // An asynchronous message: what most envelopes are, so the kind that
+  // takes no bytes.
+  KIND_SEND = 0;
   // A request that expects a KIND_REPLY with the same ref.
-  KIND_CALL = 2;
-  KIND_REPLY = 3;
+  KIND_CALL = 1;
+  KIND_REPLY = 2;
   // Asks the target's node to send KIND_DOWN when the target exits.
-  KIND_MONITOR = 4;
-  KIND_DEMONITOR = 5;
-  // Tells the target that the sender exited, or, with reason noproc, that
-  // it does not exist or the link's Policy refused the monitor.
-  KIND_DOWN = 6;
+  KIND_MONITOR = 3;
+  KIND_DEMONITOR = 4;
+  // Tells the target that a process it monitors exited, or, with reason
+  // noproc, that it does not exist or the link's Policy refused the monitor.
+  KIND_DOWN = 5;
   // Asks the target to terminate.
-  KIND_EXIT = 7;
+  KIND_EXIT = 6;
 }
 
 // Hello is the server's one message on a Link stream. It names the node the
@@ -93,15 +95,14 @@ message Hello {
 }
 
 enum Status {
-  STATUS_UNSPECIFIED = 0;
-  STATUS_OK = 1;
+  // The call was answered: what most replies say, so it takes no bytes.
+  STATUS_OK = 0;
   // The handler returned an error; reason carries its text.
-  STATUS_ERROR = 2;
+  STATUS_ERROR = 1;
   // No such process, or it exited before answering.
-  STATUS_NOPROC = 3;
+  STATUS_NOPROC = 2;
   // The process exists but does not accept this message type.
-  STATUS_TYPE = 4;
+  STATUS_TYPE = 3;
   // The process's mailbox had no room: the call was never handled.
-  STATUS_MAILBOX_FULL = 5;
+  STATUS_MAILBOX_FULL = 4;
 }
-

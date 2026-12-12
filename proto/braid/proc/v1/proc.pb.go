@@ -28,43 +28,41 @@ const (
 type Kind int32
 
 const (
-	Kind_KIND_UNSPECIFIED Kind = 0
-	// An asynchronous message.
-	Kind_KIND_SEND Kind = 1
+	// An asynchronous message: what most envelopes are, so the kind that
+	// takes no bytes.
+	Kind_KIND_SEND Kind = 0
 	// A request that expects a KIND_REPLY with the same ref.
-	Kind_KIND_CALL  Kind = 2
-	Kind_KIND_REPLY Kind = 3
+	Kind_KIND_CALL  Kind = 1
+	Kind_KIND_REPLY Kind = 2
 	// Asks the target's node to send KIND_DOWN when the target exits.
-	Kind_KIND_MONITOR   Kind = 4
-	Kind_KIND_DEMONITOR Kind = 5
-	// Tells the target that the sender exited, or, with reason noproc, that
-	// it does not exist or the link's Policy refused the monitor.
-	Kind_KIND_DOWN Kind = 6
+	Kind_KIND_MONITOR   Kind = 3
+	Kind_KIND_DEMONITOR Kind = 4
+	// Tells the target that a process it monitors exited, or, with reason
+	// noproc, that it does not exist or the link's Policy refused the monitor.
+	Kind_KIND_DOWN Kind = 5
 	// Asks the target to terminate.
-	Kind_KIND_EXIT Kind = 7
+	Kind_KIND_EXIT Kind = 6
 )
 
 // Enum value maps for Kind.
 var (
 	Kind_name = map[int32]string{
-		0: "KIND_UNSPECIFIED",
-		1: "KIND_SEND",
-		2: "KIND_CALL",
-		3: "KIND_REPLY",
-		4: "KIND_MONITOR",
-		5: "KIND_DEMONITOR",
-		6: "KIND_DOWN",
-		7: "KIND_EXIT",
+		0: "KIND_SEND",
+		1: "KIND_CALL",
+		2: "KIND_REPLY",
+		3: "KIND_MONITOR",
+		4: "KIND_DEMONITOR",
+		5: "KIND_DOWN",
+		6: "KIND_EXIT",
 	}
 	Kind_value = map[string]int32{
-		"KIND_UNSPECIFIED": 0,
-		"KIND_SEND":        1,
-		"KIND_CALL":        2,
-		"KIND_REPLY":       3,
-		"KIND_MONITOR":     4,
-		"KIND_DEMONITOR":   5,
-		"KIND_DOWN":        6,
-		"KIND_EXIT":        7,
+		"KIND_SEND":      0,
+		"KIND_CALL":      1,
+		"KIND_REPLY":     2,
+		"KIND_MONITOR":   3,
+		"KIND_DEMONITOR": 4,
+		"KIND_DOWN":      5,
+		"KIND_EXIT":      6,
 	}
 )
 
@@ -98,35 +96,33 @@ func (Kind) EnumDescriptor() ([]byte, []int) {
 type Status int32
 
 const (
-	Status_STATUS_UNSPECIFIED Status = 0
-	Status_STATUS_OK          Status = 1
+	// The call was answered: what most replies say, so it takes no bytes.
+	Status_STATUS_OK Status = 0
 	// The handler returned an error; reason carries its text.
-	Status_STATUS_ERROR Status = 2
+	Status_STATUS_ERROR Status = 1
 	// No such process, or it exited before answering.
-	Status_STATUS_NOPROC Status = 3
+	Status_STATUS_NOPROC Status = 2
 	// The process exists but does not accept this message type.
-	Status_STATUS_TYPE Status = 4
+	Status_STATUS_TYPE Status = 3
 	// The process's mailbox had no room: the call was never handled.
-	Status_STATUS_MAILBOX_FULL Status = 5
+	Status_STATUS_MAILBOX_FULL Status = 4
 )
 
 // Enum value maps for Status.
 var (
 	Status_name = map[int32]string{
-		0: "STATUS_UNSPECIFIED",
-		1: "STATUS_OK",
-		2: "STATUS_ERROR",
-		3: "STATUS_NOPROC",
-		4: "STATUS_TYPE",
-		5: "STATUS_MAILBOX_FULL",
+		0: "STATUS_OK",
+		1: "STATUS_ERROR",
+		2: "STATUS_NOPROC",
+		3: "STATUS_TYPE",
+		4: "STATUS_MAILBOX_FULL",
 	}
 	Status_value = map[string]int32{
-		"STATUS_UNSPECIFIED":  0,
-		"STATUS_OK":           1,
-		"STATUS_ERROR":        2,
-		"STATUS_NOPROC":       3,
-		"STATUS_TYPE":         4,
-		"STATUS_MAILBOX_FULL": 5,
+		"STATUS_OK":           0,
+		"STATUS_ERROR":        1,
+		"STATUS_NOPROC":       2,
+		"STATUS_TYPE":         3,
+		"STATUS_MAILBOX_FULL": 4,
 	}
 )
 
@@ -162,9 +158,10 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 type Frame struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Envelopes []*Envelope            `protobuf:"bytes,1,rep,name=envelopes,proto3" json:"envelopes,omitempty"`
-	// The body types the frame's envelopes name by body_type, each once.
-	// They are the frame's own: two frames concatenated, as protobuf
-	// merges them, are one frame, whose second half names the first's types.
+	// The full names of the message types the link carries for the first time
+	// with this frame. A link numbers its types from 1 in the order they
+	// come, and its envelopes name them by number from then on: no type's
+	// name goes twice on a link.
 	BodyTypes     []string `protobuf:"bytes,2,rep,name=body_types,json=bodyTypes,proto3" json:"body_types,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -223,10 +220,12 @@ func (x *Frame) GetBodyTypes() []string {
 type Envelope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=braid.proc.v1.Kind" json:"kind,omitempty"`
-	// A reply's status.
+	// How a reply answers its call.
 	Status Status `protobuf:"varint,2,opt,name=status,proto3,enum=braid.proc.v1.Status" json:"status,omitempty"`
-	// The process on the sending node; 0 is the node itself, and, in a down,
-	// no process: none held the name. A reply leaves it 0.
+	// The process on the sending node; 0 is the node itself. A down names the
+	// process a monitor by to_name was placed on, or 0 if none held the name,
+	// and no other: whoever asked by to_id knows. A demonitor and a reply
+	// leave it 0.
 	FromId uint64 `protobuf:"varint,3,opt,name=from_id,json=fromId,proto3" json:"from_id,omitempty"`
 	// The process on the receiving node, unless to_name addresses it by name.
 	// A reply leaves both empty: its call is found by its ref.
@@ -236,10 +235,9 @@ type Envelope struct {
 	Ref uint64 `protobuf:"varint,6,opt,name=ref,proto3" json:"ref,omitempty"`
 	// A reply's error, or the reason of a down or an exit.
 	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
-	// The body of a send, a call or a reply: its message type, as the place
-	// of the type's full name in the frame's body_types, counted from 1, and
-	// its encoding. A place past the frame's body_types makes the frame
-	// undecodable.
+	// The body of a send, a call or a reply: its message type, by its number
+	// on the link (see Frame.body_types), and its encoding. A number the link
+	// has not given yet, this frame included, makes the frame undecodable.
 	BodyType uint32 `protobuf:"varint,8,opt,name=body_type,json=bodyType,proto3" json:"body_type,omitempty"`
 	Body     []byte `protobuf:"bytes,9,opt,name=body,proto3" json:"body,omitempty"`
 	// A call's time left, in nanoseconds, when it was written: its caller
@@ -287,14 +285,14 @@ func (x *Envelope) GetKind() Kind {
 	if x != nil {
 		return x.Kind
 	}
-	return Kind_KIND_UNSPECIFIED
+	return Kind_KIND_SEND
 }
 
 func (x *Envelope) GetStatus() Status {
 	if x != nil {
 		return x.Status
 	}
-	return Status_STATUS_UNSPECIFIED
+	return Status_STATUS_OK
 }
 
 func (x *Envelope) GetFromId() uint64 {
@@ -454,24 +452,22 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\x05Hello\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x18\n" +
-	"\asession\x18\x03 \x01(\x04R\asession*\x8e\x01\n" +
-	"\x04Kind\x12\x14\n" +
-	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
-	"\tKIND_SEND\x10\x01\x12\r\n" +
-	"\tKIND_CALL\x10\x02\x12\x0e\n" +
+	"\asession\x18\x03 \x01(\x04R\asession*x\n" +
+	"\x04Kind\x12\r\n" +
+	"\tKIND_SEND\x10\x00\x12\r\n" +
+	"\tKIND_CALL\x10\x01\x12\x0e\n" +
 	"\n" +
-	"KIND_REPLY\x10\x03\x12\x10\n" +
-	"\fKIND_MONITOR\x10\x04\x12\x12\n" +
-	"\x0eKIND_DEMONITOR\x10\x05\x12\r\n" +
-	"\tKIND_DOWN\x10\x06\x12\r\n" +
-	"\tKIND_EXIT\x10\a*~\n" +
-	"\x06Status\x12\x16\n" +
-	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
-	"\tSTATUS_OK\x10\x01\x12\x10\n" +
-	"\fSTATUS_ERROR\x10\x02\x12\x11\n" +
-	"\rSTATUS_NOPROC\x10\x03\x12\x0f\n" +
-	"\vSTATUS_TYPE\x10\x04\x12\x17\n" +
-	"\x13STATUS_MAILBOX_FULL\x10\x052>\n" +
+	"KIND_REPLY\x10\x02\x12\x10\n" +
+	"\fKIND_MONITOR\x10\x03\x12\x12\n" +
+	"\x0eKIND_DEMONITOR\x10\x04\x12\r\n" +
+	"\tKIND_DOWN\x10\x05\x12\r\n" +
+	"\tKIND_EXIT\x10\x06*f\n" +
+	"\x06Status\x12\r\n" +
+	"\tSTATUS_OK\x10\x00\x12\x10\n" +
+	"\fSTATUS_ERROR\x10\x01\x12\x11\n" +
+	"\rSTATUS_NOPROC\x10\x02\x12\x0f\n" +
+	"\vSTATUS_TYPE\x10\x03\x12\x17\n" +
+	"\x13STATUS_MAILBOX_FULL\x10\x042>\n" +
 	"\x04Node\x126\n" +
 	"\x04Link\x12\x14.braid.proc.v1.Frame\x1a\x14.braid.proc.v1.Hello(\x010\x01B0Z.braid.services/proc/proto/braid/proc/v1;procv1b\x06proto3"
 

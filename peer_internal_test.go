@@ -412,9 +412,9 @@ func TestLinkBound(t *testing.T) {
 
 		for _, err := range []error{
 			n.reply(to, 1, answerTo{}, &ping{}, procv1.Status_STATUS_OK, "", false),
-			n.down(from, to, 2, ReasonNormal, nil, false),
+			n.down(from, watcher{pid: to}, 2, ReasonNormal, false),
 			n.monitor(from, to, 3, l),
-			n.demonitor(from, to, 3),
+			n.demonitor(to, 3),
 			n.exit(t.Context(), from, to, "killed"),
 		} {
 			if err != nil {
@@ -458,7 +458,7 @@ func TestFrameSplitting(t *testing.T) {
 			return len(f.GetEnvelopes()), body
 		}
 		size := func(envs ...*outEnv) int {
-			_, size := built(&enc, envs...)
+			_, size := built(&frameEncoder{}, envs...)
 			return size
 		}
 		// Small envelopes all fit; their bodies are counted.
@@ -473,14 +473,15 @@ func TestFrameSplitting(t *testing.T) {
 		if n, _ := fit(size(e)+500, e, env(10, 1000), env(10, 0)); n != 1 {
 			t.Fatalf("metadata ignored, or an envelope taken past one that did not fit: %d", n)
 		}
-		// A body type is in a frame's table once, and only with an envelope
-		// that fits.
+		// A body type's name is counted once, and is in a frame only with an
+		// envelope that fits.
 		a, b := &outEnv{typeName: "a.T"}, &outEnv{typeName: "b.Type"}
 		if n, _ := fit(size(a, b, a), a, b, a, a); n != 3 {
 			t.Fatalf("a type counted again: %d", n)
 		}
+		enc = frameEncoder{}
 		f, _ := enc.frame([]*outEnv{a, b}, size(a, b)-1)
-		raw, err := enc.append(nil, f)
+		raw, err := enc.encode(nil, f)
 		if err != nil {
 			t.Fatal(err)
 		}

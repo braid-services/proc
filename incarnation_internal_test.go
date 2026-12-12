@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,7 +170,7 @@ func TestALinkCarriesNothingForAnotherIncarnation(t *testing.T) {
 				// answer may still be waited for.
 				via := &inLink{peer: NodeID{Name: "b", Incarnation: tc.incarnation}, done: make(chan struct{})}
 				unsent("a reply", n.reply(pid, 7, answerTo{via: via}, &ping{}, procv1.Status_STATUS_OK, "", false))
-				unsent("a Down", n.down(n.PID(), pid, 8, ReasonNormal, via, true))
+				unsent("a Down", n.down(n.PID(), watcher{pid: pid, via: via}, 8, ReasonNormal, true))
 				select {
 				case <-via.done:
 					if tc.gone {
@@ -269,6 +270,64 @@ func TestDispatchNamesProcessesByTheLink(t *testing.T) {
 			if got := <-downs; got != want {
 				t.Errorf("a Down of %v, want %v", got, want)
 			}
+		}
+	})
+}
+
+// An envelope says only what the peer cannot know: a message its kind not at
+// all, an answered call no status, the Down of a watch placed on a PID not
+// whose it is, and a demonitor not whose it was.
+func TestAnEnvelopeSaysOnlyWhatThePeerCannotKnow(t *testing.T) {
+	type ping = procv1.Hello
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		b := NodeID{Name: "b", Incarnation: 5}
+		l := queuedLink(t, n, b)
+		ask := func(env *procv1.Envelope) {
+			env.FromId = 7
+			n.dispatch(nil, b, nil, env, bodyTypeOf("braid.proc.v1.Hello"), nil)
+		}
+		p, err := n.Spawn(func(p *Process[*ping]) error {
+			b := PID{Node: "b", Incarnation: 5, ID: 9}
+			p.Demonitor(p.Monitor(b))
+			_ = p.SendTo(b, &ping{})
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			return m.Reply(&ping{}, nil)
+		}, WithName("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := p.PID().ID
+		ask(&procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR, ToId: id, Ref: 1})
+		ask(&procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR, ToName: "x", Ref: 2})
+		ask(&procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR, ToId: 99, Ref: 3})
+		ask(&procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR, ToName: "y", Ref: 4})
+		ask(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, ToName: "x", Ref: 5})
+		synctest.Wait()
+
+		want := map[string]int{
+			fmt.Sprintf(`kind:KIND_MONITOR from_id:%d to_id:9 ref:R`, id):              1,
+			`kind:KIND_DEMONITOR to_id:9 ref:R`:                                        1,
+			fmt.Sprintf(`from_id:%d to_id:9`, id):                                      1,
+			`kind:KIND_DOWN to_id:7 ref:3 reason:"noproc"`:                             1,
+			`kind:KIND_DOWN to_id:7 ref:4 reason:"noproc"`:                             1,
+			`kind:KIND_REPLY ref:5`:                                                    1,
+			`kind:KIND_DOWN to_id:7 ref:1 reason:"normal"`:                             1,
+			fmt.Sprintf(`kind:KIND_DOWN from_id:%d to_id:7 ref:2 reason:"normal"`, id): 1,
+		}
+		got := map[string]int{}
+		for _, env := range l.q.drain() {
+			s := strings.Join(strings.Fields(env.String()), " ")
+			if k := env.GetKind(); k == procv1.Kind_KIND_MONITOR || k == procv1.Kind_KIND_DEMONITOR {
+				s = strings.Replace(s, fmt.Sprint("ref:", env.GetRef()), "ref:R", 1)
+			}
+			got[s]++
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("sent %v\nwant %v", got, want)
 		}
 	})
 }

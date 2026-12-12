@@ -29,12 +29,20 @@ protocol version, so a cluster moves to this release all at once.
     to a node that has restarted is still up, may be running: a message or a
     call to it fails with a `LinkError` of `ErrNoConnection`, `Unsent`, and a
     watch fires with `noconnection`, where the old node used to say `noproc`.
-- `Envelope` is renumbered, with no gaps and nothing reserved, as is
-  `Kind`, which counts from `KIND_SEND = 1`. `body_type` is what
-  `body_type_index` was, a body type's place in its frame's `body_types`,
-  and no envelope has the type's full name. A reply sends no `to_id`: its
-  call is found by `ref`. A stream interceptor on the dialer reads a frame
-  as it goes out, its `body_types` set.
+- A link names each body type once, in the `body_types` of the first frame
+  that carries one, and its envelopes give the type's number on the link from
+  then on (`body_type`, which was `body_type_index`); no envelope has a
+  type's full name. An interceptor that reads a link's frames and wants a
+  body's type keeps the names its frames brought, in order. One that keeps a
+  frame from the peer may now end the link, where it lost the frame's
+  messages alone.
+- An envelope leaves out what the peer knows: a reply sends no `to_id`, a
+  demonitor no `from_id`, and a down one only for a monitor placed by name.
+  `KIND_SEND` and `STATUS_OK` are 0, so a message sends no kind and an
+  answered call no status; `KIND_UNSPECIFIED` and `STATUS_UNSPECIFIED` are
+  gone.
+- `Envelope`, `Kind` and `Status` are renumbered, with no gaps and nothing
+  reserved.
 - `Hello.version` is gone. A server refuses a dialer of another version
   before it sends a `Hello`, as every release has.
 - `PID` moved from `braid/proc/v1/proc.proto` to `braid/proc/v1/pid.proto`.
@@ -52,11 +60,11 @@ protocol version, so a cluster moves to this release all at once.
 - A link's frames are read-only to stream interceptors and stats handlers,
   which may read them but not change them:
   - On the dialer, a frame is refused rather than written, which ends the
-    link as a failed write does, if an interceptor gave it another list of
-    envelopes or appended to its own, made one of its envelopes another
-    size or body type, in place or by putting another in its slot, or made
-    its body types another size. What it changed in any other way is
-    written as it is.
+    link as a failed write does, if an interceptor sent it twice, gave it
+    another list of envelopes or appended to its own, made one of its
+    envelopes another size or body type, in place or by putting another in
+    its slot, or made its body types another size. What it changed in any
+    other way is written as it is.
   - On the dialer, an interceptor passes a frame on before its own
     `SendMsg` returns. One it forwards later, from a goroutine of its own,
     is refused, which ends the link, and the frame's messages are lost
@@ -76,12 +84,25 @@ protocol version, so a cluster moves to this release all at once.
 
 ### Changed
 
+- A message takes fewer bytes on the wire: a 4-byte one to a PID, sent alone
+  as at low load, 14 rather than 41 once the link has carried its type, of a
+  23-character name, and 14 rather than 16 among others.
 - A message to a peer may take all of `Config.MaxMessageSize` but 32 bytes,
   rather than 48, as no incarnation travels with it.
 - A link's writer sizes each frame once, not twice, and the reader
-  dispatches a frame's bytes whether or not an interceptor read it. Under
-  macOS, a remote stream with one or 16 messages in flight takes 5% and
-  12% less; under Linux, one with 256 in flight 6% less.
+  dispatches a frame's bytes whether or not an interceptor read it.
+- In proc's own benchmarks (`bench_test.go`), against v0.4.3, on an Apple M3
+  Max under macOS and under Linux in a container on it:
+
+  | | macOS | Linux |
+  |---|---|---|
+  | A remote call | 6.5 → 5.9 µs | 6.5 → 5.8 µs |
+  | A stream of remote sends | as long | 216 → 170 ns |
+  | A remote stream, 16 messages in flight | 748 → 610 ns | 633 → 515 ns |
+  | A remote stream, 256 messages in flight | 306 → 271 ns | 477 → 372 ns |
+
+  A remote call allocates a tenth less, 1.6 KiB. Local calls and sends take
+  as long.
 
 ## v0.4.3 (2026-12-11)
 

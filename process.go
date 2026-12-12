@@ -494,16 +494,15 @@ func (p *proc) terminate(reason string) {
 			waits = append(waits, ref)
 			continue
 		}
-		_ = n.down(p.pid, w.pid, ref.ID, reason, w.via, false)
+		_ = n.down(p.pid, w, ref.ID, reason, false)
 	}
 	for _, ref := range waits {
-		w := watchers[ref]
-		_ = n.down(p.pid, w.pid, ref.ID, reason, w.via, false)
+		_ = n.down(p.pid, watchers[ref], ref.ID, reason, false)
 	}
 	for ref, t := range monitors {
-		_ = n.demonitor(p.pid, t, ref.ID)
+		_ = n.demonitor(t, ref.ID)
 	}
 	for ref, t := range links {
-		_ = n.demonitor(p.pid, t, ref.ID)
+		_ = n.demonitor(t, ref.ID)
 	}
 }

@@ -316,18 +316,15 @@ func (q *linkQueue) holding() (items, bytes int) {
 func (q *linkQueue) drain() []*outEnv {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.in) == 0 {
-		return nil // never the producers' buffer
-	}
 	batch := q.in
 	q.in, q.spare = q.spare, nil
 	return batch
 }
 
 // recycle takes back batch, which drain returned and the consumer is done
-// with, unless it is empty or a burst grew it. Consumer only.
+// with, unless a burst grew it. Consumer only.
 func (q *linkQueue) recycle(batch []*outEnv) {
-	if n := cap(batch); n > 0 && n <= poolEnvelopes {
+	if cap(batch) <= poolEnvelopes {
 		clear(batch)
 		q.spare = batch[:0]
 	}

@@ -430,14 +430,17 @@ and count only from the peer they answer.
 
 ## I18 A peer's bytes never panic or stall a node
 
-No bytes a peer sends make a node panic or stall.
+No bytes a peer sends make a node panic or stall, nor does a link keep the
+names of body types without end.
 
 - **Enforced by:** `dispatch`, `serveLink` (`dialerOf`), `handshake`, the generated
-  getters
-- **Guards:** FuzzDispatch, FuzzServeLink
+  getters; `frameIn.addType` (`maxTypeBytes`)
+- **Guards:** FuzzDispatch, FuzzServeLink,
+  TestALinkKeepsTheBodyTypesItsFramesName
 - **Broken on purpose:** `dispatch` cut an exit's reason to its first byte,
   which panics on an empty one: FuzzDispatch, FuzzServeLink, each run alone
-  (TestMonitorReasons and TestGlobal hit it first in a full run).
+  (TestMonitorReasons and TestGlobal hit it first in a full run). `addType`
+  with no bound: TestALinkKeepsTheBodyTypesItsFramesName.
 
 ## I19 A local Send allocates nothing, and configuration fails in NewNode
 
@@ -736,15 +739,14 @@ were written: gRPC may read a message after `Send` returns. An envelope's
 metadata is its own, not a map the application may change once `Send` or
 `Call` has returned.
 
-- **Enforced by:** `frameEncoder.frame` gives each frame a list of
-  envelopes of its own, which no buffer of the queue shares, and `addType`
-  copies the body types of an earlier frame before it changes them; `send`
+- **Enforced by:** `frameEncoder.frame` gives each frame lists of envelopes
+  and of body types of its own, which no buffer of the queue shares; `send`
   and `callRemote` copy the metadata into the envelope before they check it
 - **Guards:** TestAWrittenFrameKeepsItsEnvelopes,
-  TestAFramesBodyTypesStayAsTheyWere, TestAWrittenFrameKeepsItsMetadata
+  TestALinkNamesABodyTypeOnce, TestAWrittenFrameKeepsItsMetadata
 - **Broken on purpose:** The encoder reusing the last frame's list of
-  envelopes: TestAWrittenFrameKeepsItsEnvelopes. `addType` writing over
-  the last frame's body types: TestAFramesBodyTypesStayAsTheyWere. `send`
+  envelopes: TestAWrittenFrameKeepsItsEnvelopes. `fit` writing over
+  the last frame's body types: TestALinkNamesABodyTypeOnce. `send`
   and `callRemote` put the caller's map in the envelope, as they did until
   2026-12-04: nothing failed; TestAWrittenFrameKeepsItsMetadata was
   written, and its send, call and OnSend cases fail.
@@ -957,26 +959,31 @@ processes is the incarnation, then the ID.
 
 A frame a link reads is dispatched as `proto.Unmarshal` decodes it into a
 `Frame`, unknown fields dropped: each envelope, in order, with its body's
-type, which it names by its place in the frame's `body_types`. A frame the
-dialer writes is so dispatched as its envelopes were queued. A frame that `proto.Unmarshal` does not decode, or whose envelope
-names a body type past its `body_types`, ends the link, and none of its
-envelopes is dispatched, not even those before the one at fault.
+type, which it gives by its number among those the link's frames have named in
+`body_types`. A frame the dialer writes is so dispatched as its envelopes were
+queued. A frame that `proto.Unmarshal` does not decode, or whose envelope
+gives a number no type has yet, ends the link, and none of its envelopes is
+dispatched, not even those before the one at fault.
 
 - **Enforced by:** `frameIn`, whose `envelopes` parses the whole frame
   before `deliver` dispatches any of it (`parseEnvelope`, `consumeTag`,
-  `text`) and finds each body's type (`typeBodies`); `frameEncoder`, which
-  writes a frame as protobuf does
+  `text`) and finds each body's type among those `addType` kept;
+  `frameEncoder`, which writes a frame as protobuf does, and numbers a type
+  only with an envelope that goes in the frame naming it (`fit`);
+  `frameCodec.Marshal`, which writes a frame once
 - **Guards:** FuzzFrame, TestAFrameThatDoesNotDecodeIsNotDispatched,
-  TestAFrameTheDialerWritesReadsBackAsSent
+  TestAFrameTheDialerWritesReadsBackAsSent, TestALinkNamesABodyTypeOnce,
+  TestTheCodecWritesOnlyTheFrameItsEncoderBuilt
 - **Broken on purpose:** `consumeTag` taking a field number past the
   largest: FuzzFrame. `text` taking what is not UTF-8: FuzzFrame,
   TestAFrameThatDoesNotDecodeIsNotDispatched. The reader dispatching the
   envelopes parsed before one that did not decode:
-  TestAFrameThatDoesNotDecodeIsNotDispatched. `typeBodies` taking a place
-  past the frame's body types: FuzzFrame. The dialer writing `to_id` as
-  `from_id`: FuzzFrame, TestAFrameTheDialerWritesReadsBackAsSent. The dialer
-  keeping a
-  frame's body types for the next: TestAFrameTheDialerWritesReadsBackAsSent.
+  TestAFrameThatDoesNotDecodeIsNotDispatched. `envelopes` taking a number
+  one past the types named: TestALinkKeepsTheBodyTypesItsFramesName. The
+  dialer writing `to_id` as `from_id`: FuzzFrame,
+  TestAFrameTheDialerWritesReadsBackAsSent. The dialer numbering types anew
+  each frame, or one that did not fit: TestALinkNamesABodyTypeOnce. The
+  codec writing a frame twice: TestTheCodecWritesOnlyTheFrameItsEncoderBuilt.
 
 ## I46 A process's name and its PID come and go as one
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -17,22 +18,25 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// An envelope fits up to the default MaxMessageSize less a frame's
-// overhead, and not a byte past it.
+// An envelope fits, with the name of its body's type, up to the default
+// MaxMessageSize less a frame's overhead, and not a byte past it.
 func TestFitsUpToTheDefaultLimit(t *testing.T) {
 	n := newTestNode(t, "a")
-	limit := 4<<20 - frameOverhead
-	if err := n.fits(sized(t, limit), 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := n.fits(sized(t, limit+1), 0); !errors.Is(err, ErrTooLarge) {
-		t.Fatalf("a byte over: %v", err)
+	for _, name := range []string{"", "a.T"} {
+		limit := 4<<20 - frameOverhead - bytesField(len(name))
+		for size, want := range map[int]error{limit: nil, limit + 1: ErrTooLarge} {
+			env := sized(t, size)
+			env.typeName = name
+			if err := n.fits(env, 0); !errors.Is(err, want) {
+				t.Errorf("a body of type %q, %d bytes over: %v", name, size-limit, err)
+			}
+		}
 	}
 }
 
-// sizeBound, given metadataSize, is never under the size of an envelope
-// with every field set, nor over it by more than scalarSlack, at lengths
-// either side of where a varint takes another byte.
+// sizeBound, given metadataSize, is the size of an envelope with every field
+// set to what takes most, at lengths either side of where a varint takes
+// another byte, and no less when its text and bytes are empty.
 func TestSizeBoundIsTheSizeOrJustOver(t *testing.T) {
 	for _, n := range []int{0, 1, 127, 128, 16383, 16384, 1 << 21} {
 		env := &outEnv{typeName: strings.Repeat("x", n)}
@@ -41,7 +45,7 @@ func TestSizeBoundIsTheSizeOrJustOver(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if size, bound := proto.Size(&env.Envelope)+bytesField(n), sizeBound(env, md); bound < size || bound > size+scalarSlack {
+		if size, bound := proto.Size(&env.Envelope)+bytesField(n), sizeBound(env, md); bound < size || n > 0 && bound > size {
 			t.Fatalf("text %d long: bound %d, size %d", n, bound, size)
 		}
 	}
@@ -114,8 +118,8 @@ func TestABodylessReplyFitsTheLeastMessageSize(t *testing.T) {
 }
 
 // A frame the dialer writes, in a buffer of its own or a pooled one, reads
-// back as it was sent, and names each body type once. The writer's next
-// frame names only its own body types, and it keeps no burst's room.
+// back as it was sent, and names each body type once. The writer keeps no
+// burst's room.
 // Guards I45.
 func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	for _, body := range []int{10, 64 << 10} { // either side of gRPC's pooling threshold
@@ -153,21 +157,6 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 		}
 	}
 
-	e := frameEncoder{}
-	built(&e, &outEnv{typeName: "a.T"}, &outEnv{typeName: "b.T"})
-	next, _ := built(&e, &outEnv{typeName: "b.T"})
-	b, err := e.append(nil, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w procv1.Frame
-	if err := proto.Unmarshal(b, &w); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(w.GetBodyTypes(), []string{"b.T"}) || w.GetEnvelopes()[0].GetBodyType() != 1 {
-		t.Fatalf("the next frame is written as %v", &w)
-	}
-
 	// What a burst's frame grew the encoder to, it lets go of: one of more
 	// envelopes than a frame of the writer's holds.
 	for envelopes, kept := range map[int]bool{poolEnvelopes: true, poolEnvelopes + 1: false} {
@@ -179,65 +168,90 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	}
 }
 
-// A frame names its body types as the wire does, and what it was given
-// stays as it was whatever the frames after it name: its table is theirs too
-// as long as they name the same ones, and costs them nothing.
-// Guards I33.
-func TestAFramesBodyTypesStayAsTheyWere(t *testing.T) {
+// A link names a body type once, in the first frame with a body of it, which
+// is not one that the body was left out of; a later frame gives its number
+// alone, and leaves the names of a frame before it as they were. The reader
+// of the link's frames finds each body's type.
+// Guards I33, I45.
+func TestALinkNamesABodyTypeOnce(t *testing.T) {
 	var e frameEncoder
+	var in frameIn
 	var frames []*procv1.Frame
-	names := [][]string{{"a.T", "b.T"}, {"a.T", "b.T", "c.T"}, {"a.T"}, {"a.T", "c.T", "d.T"}, {"b.T"}, {"b.T", "a.T"}}
-	for _, types := range names {
-		f, _ := built(&e, queueable(make([]*procv1.Envelope, len(types)), types)...)
+	steps := []struct{ bodies, named []string }{
+		{[]string{"a.T", "b.T", "a.T"}, []string{"a.T", "b.T"}},
+		{[]string{"b.T", "", "a.T"}, nil},
+		{[]string{"c.T", "b.T", "d.T"}, []string{"c.T", "d.T"}},
+		{[]string{"d.T", "a.T"}, nil},
+	}
+	for i, s := range steps {
+		batch := queueable(make([]*procv1.Envelope, len(s.bodies)), s.bodies)
+		_, size := built(&frameEncoder{types: maps.Clone(e.types)}, batch...)
+		over := append(batch, &outEnv{typeName: "over.T"}) // never in the frame, nor named by it
+		f, _ := e.frame(over, size)
+		b, err := frameCodec{&e}.Marshal(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Reset()
+		if err := proto.Unmarshal(b.Materialize(), &in); err != nil {
+			t.Fatal(err)
+		}
+		if got, types, err := in.envelopes(); err != nil || len(got) != len(s.bodies) || !areTypes(types, s.bodies) {
+			t.Errorf("frame %d, %v: read as %v of types %v, %v", i, f, got, types, err)
+		}
 		frames = append(frames, f)
 	}
-	for i, f := range frames {
-		if got, ok := bodyTypes(f); !ok || !slices.Equal(got, names[i]) || !slices.Equal(f.GetBodyTypes(), names[i]) {
-			t.Errorf("frame %d names %q, its envelopes %q; built of %q", i, f.GetBodyTypes(), got, names[i])
+	for i, s := range steps {
+		if got := frames[i].GetBodyTypes(); !slices.Equal(got, s.named) {
+			t.Errorf("frame %d names %q, want %q", i, got, s.named)
 		}
-		if cap(f.BodyTypes) != len(f.BodyTypes) {
-			t.Errorf("frame %d's %d body types have room for %d: an append would write over a later frame's", i, len(f.BodyTypes), cap(f.BodyTypes))
-		}
-	}
-
-	again := queueable(make([]*procv1.Envelope, 2), names[0])
-	first, _ := built(&e, again...)
-	next, _ := built(&e, again...)
-	if &first.BodyTypes[0] != &next.BodyTypes[0] {
-		t.Error("a frame of the last one's body types has a table of its own")
 	}
 }
 
-// A link's frame is read-only: the codec writes the envelopes its encoder
-// built a frame of last, in that frame or another, and refuses others in
-// their place or appended to them, and any once they are written.
+// A link's frame is read-only and goes once: the codec writes the envelopes
+// its encoder built a frame of last, in that frame or another, and refuses
+// others in their place or appended to them, and any once they are written:
+// a peer that read a frame twice would number its body types twice.
+// Guards I45.
 func TestTheCodecWritesOnlyTheFrameItsEncoderBuilt(t *testing.T) {
 	e := &frameEncoder{}
 	batch := []*outEnv{{Envelope: procv1.Envelope{ToName: "p"}}, {Envelope: procv1.Envelope{ToName: "q"}}}
-	f, _ := e.frame(batch[:1], maxFrame)
 	c := frameCodec{e}
-	for name, fr := range map[string]*procv1.Frame{
-		"the frame built":          f,
-		"its envelopes in another": {Envelopes: f.Envelopes},
+	for name, change := range map[string]func(f *procv1.Frame) *procv1.Frame{
+		"the same envelope in another slice": func(*procv1.Frame) *procv1.Frame {
+			return &procv1.Frame{Envelopes: []*procv1.Envelope{&batch[0].Envelope}}
+		},
+		"another envelope": func(*procv1.Frame) *procv1.Frame {
+			return &procv1.Frame{Envelopes: []*procv1.Envelope{&batch[1].Envelope}}
+		},
+		"none": func(*procv1.Frame) *procv1.Frame { return &procv1.Frame{} },
+		"appended to": func(f *procv1.Frame) *procv1.Frame {
+			return &procv1.Frame{Envelopes: append(f.Envelopes, &batch[1].Envelope)}
+		},
 	} {
-		if _, err := c.Marshal(fr); err != nil {
+		f, _ := e.frame(batch[:1], maxFrame)
+		if _, err := c.Marshal(change(f)); !errors.Is(err, errFrameChanged) {
 			t.Errorf("%s marshalled with %v", name, err)
 		}
 	}
-	for name, fr := range map[string]*procv1.Frame{
-		"the same envelope in another slice": {Envelopes: []*procv1.Envelope{&batch[0].Envelope}},
-		"another envelope":                   {Envelopes: []*procv1.Envelope{&batch[1].Envelope}},
-		"none":                               {},
-		"appended to":                        {Envelopes: append(f.Envelopes, &batch[1].Envelope)},
+	for name, change := range map[string]func(f *procv1.Frame) *procv1.Frame{
+		"the frame built":          func(f *procv1.Frame) *procv1.Frame { return f },
+		"its envelopes in another": func(f *procv1.Frame) *procv1.Frame { return &procv1.Frame{Envelopes: f.Envelopes} },
 	} {
-		if _, err := c.Marshal(fr); !errors.Is(err, errFrameChanged) {
+		f, _ := e.frame(batch[:1], maxFrame)
+		if _, err := c.Marshal(change(f)); err != nil {
 			t.Errorf("%s marshalled with %v", name, err)
 		}
+		if _, err := c.Marshal(change(f)); !errors.Is(err, errFrameChanged) {
+			t.Errorf("%s marshalled again with %v", name, err)
+		}
 	}
-	if e.written(); e.batch != nil {
+
+	f, _ := e.frame(batch[:1], maxFrame)
+	if e.written(); e.batch != nil { // a frame an interceptor kept
 		t.Fatal("the encoder holds what it wrote")
 	}
-	for name, fr := range map[string]*procv1.Frame{"a frame written already": f, "none, once one is": {}} {
+	for name, fr := range map[string]*procv1.Frame{"a frame let go of": f, "none, once one is": {}} {
 		if _, err := c.Marshal(fr); !errors.Is(err, errFrameChanged) {
 			t.Errorf("%s marshalled with %v", name, err)
 		}
