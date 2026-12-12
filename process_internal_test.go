@@ -103,7 +103,7 @@ func TestWatchPlacedAsTheWatcherExits(t *testing.T) {
 func TestDemonitorSendsOneEnvelope(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		l := queuedLink(t, n, NodeID{Name: "b"})
+		l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 1})
 		targets := []Target{PID{Node: "b", Incarnation: 1, ID: 5}, Name{Node: "b", Name: "x"}}
 		done := make(chan struct{})
 		if _, err := n.Spawn(func(p *Process[*procv1.Hello]) error {
@@ -123,7 +123,7 @@ func TestDemonitorSendsOneEnvelope(t *testing.T) {
 		for i, target := range targets {
 			m, d := sent[2*i], sent[2*i+1]
 			if m.GetKind() != procv1.Kind_KIND_MONITOR || d.GetKind() != procv1.Kind_KIND_DEMONITOR ||
-				d.GetToIncarnation() != m.GetToIncarnation() || d.GetToId() != m.GetToId() ||
+				d.incarnation != m.incarnation || d.GetToId() != m.GetToId() ||
 				d.GetToName() != m.GetToName() || d.GetRef() != m.GetRef() {
 				t.Errorf("%v: monitor %v, demonitor %v", target, m, d)
 			}

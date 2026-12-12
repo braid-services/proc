@@ -20,9 +20,9 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
-// protoVersion is carried in the handshake both ways, and a peer of another
-// version is refused. Any change to what peers send each other bumps it
-// (I27).
+// protoVersion goes in the handshake's metadata, and a server refuses a
+// dialer of another version. Any change to what peers send each other bumps
+// it (I27).
 const protoVersion = 3
 
 // maxFrame is how large a Frame the writer builds, at most, from many
@@ -31,10 +31,10 @@ const protoVersion = 3
 const maxFrame = 1 << 20
 
 // frameOverhead bounds what an envelope takes on the wire beyond its size
-// as protobuf encodes it: its tag and length, the one field set after the
-// size is checked (a call's timeout, once its link is known), its
-// incarnations XORed and its body type's index (see frameEncoder).
-const frameOverhead = 48
+// as protobuf encodes it: its tag and length, and the two fields set after
+// the size is checked, a call's timeout, once its link is known, and its
+// body_type (see frameEncoder).
+const frameOverhead = 32
 
 // maxSessions is the most ended sessions a handshake may count. No node
 // ends that many, and a count taken from a peer is then counted on without
@@ -94,10 +94,13 @@ type outLink struct {
 	linkStats
 }
 
-// send queues env for the writer. A message or a call is refused while the
-// link holds as much as Config.MaxQueued and MaxQueuedBytes allow; the rest
-// is queued regardless.
+// send queues env for the writer, if the link reaches its target. A message
+// or a call is refused while the link holds as much as Config.MaxQueued and
+// MaxQueuedBytes allow; the rest is queued regardless.
 func (l *outLink) send(env *outEnv) error {
+	if err := l.reaches(env); err != nil {
+		return err
+	}
 	var limit bound
 	if k := env.GetKind(); k == procv1.Kind_KIND_SEND || k == procv1.Kind_KIND_CALL {
 		limit = l.node.linkBound
@@ -111,6 +114,26 @@ func (l *outLink) send(env *outEnv) error {
 	}
 	return &LinkError{Peer: l.peer.Name, Err: ErrNoConnection, Unsent: true}
 }
+
+// reaches says why env must not go on l, which reaches one incarnation of
+// the peer: the envelope does not say which its target is of, so the process
+// with that ID there, or the call with that ref, would take it for its own
+// (I22). One of an earlier incarnation is gone (ErrNoProc); one of a later
+// may run, on a node l does not reach.
+func (l *outLink) reaches(env *outEnv) error {
+	switch {
+	case env.GetToName() != "" || env.incarnation == l.peer.Incarnation:
+		return nil
+	case env.incarnation < l.peer.Incarnation:
+		return ErrNoProc
+	}
+	err := fmt.Errorf("%w with incarnation %d: the link reaches %v", ErrNoConnection, env.incarnation, l.peer)
+	return &LinkError{Peer: l.peer.Name, Err: err, Unsent: true}
+}
+
+// targetGone reports whether err is what reaches says of an earlier
+// incarnation, and not a dial's that wraps ErrNoProc, as a Resolver's may.
+func targetGone(err error) bool { return err == ErrNoProc }
 
 func (l *outLink) info() LinkInfo {
 	li := LinkInfo{Peer: l.peer, Outbound: true}
@@ -262,9 +285,9 @@ func (n *Node) lost(peer string, envs []*outEnv, unsent error) {
 		if kind != procv1.Kind_KIND_SEND && kind != procv1.Kind_KIND_CALL {
 			continue
 		}
-		body, _ := decodeBody(env.GetBody(), bodyTypeOf(env.bodyType))
-		from := PID{Node: n.id.Name, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
-		to := PID{Node: peer, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
+		body, _ := decodeBody(env.GetBody(), bodyTypeOf(env.typeName))
+		from := PID{Node: n.id.Name, Incarnation: n.id.Incarnation, ID: env.GetFromId()}
+		to := PID{Node: peer, Incarnation: env.incarnation, ID: env.GetToId()}
 		n.deadLetter(from, to, body, ReasonNoConnection)
 		// Counted before failCall, as deliver does before replying: a caller
 		// woken here sees its dead letter.
@@ -339,7 +362,7 @@ func (l *inLink) deliver(n *Node, envs []*procv1.Envelope, types []bodyType) boo
 	}
 	body := 0
 	for i, env := range envs {
-		n.dispatch(l, l.peer.Name, l.policy, env, types[i], &l.wakes)
+		n.dispatch(l, l.peer, l.policy, env, types[i], &l.wakes)
 		body += len(env.GetBody())
 	}
 	l.wakes.signal()
@@ -376,12 +399,11 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.He
 	}
 	no := helloNo{incarnation: peer.Incarnation, n: n.hellos.Add(1)}
 	if err := stream.Send(&procv1.Hello{
-		Node: n.id.Name, Incarnation: n.id.Incarnation, Version: protoVersion, Session: hello,
+		Node: n.id.Name, Incarnation: n.id.Incarnation, Session: hello,
 	}); err != nil {
 		return err
 	}
 	l := &inLink{peer: peer, policy: pol, done: make(chan struct{}), established: time.Now()}
-	l.in.from, l.in.self = peer.Incarnation, n.id.Incarnation
 	if err := n.installIn(l, no, session, hello); err != nil {
 		return err
 	}

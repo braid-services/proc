@@ -51,7 +51,7 @@ func (s *frameStream) done() []string {
 }
 
 // A frame takes envelopes while it fits its budget, encoded; a message
-// must fit MaxMessageSize with 48 bytes of room, what the wire may add.
+// must fit MaxMessageSize with 32 bytes of room, what the wire may add.
 func TestFramesFitTheirBudget(t *testing.T) {
 	env := sized(t, 100)
 	var e frameEncoder
@@ -66,10 +66,10 @@ func TestFramesFitTheirBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = n.Stop(context.Background()) })
-	if err := n.fits(sized(t, minMessageSize-48), 0); err != nil {
+	if err := n.fits(sized(t, minMessageSize-32), 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := n.fits(sized(t, minMessageSize-47), 0); !errors.Is(err, ErrTooLarge) {
+	if err := n.fits(sized(t, minMessageSize-31), 0); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("one byte more: %v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestCloseSendWaitsForWhatCameDuringTheLastWrite(t *testing.T) {
 // Guards I33.
 func TestAWrittenFrameKeepsItsEnvelopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l := queuedLink(t, newTestNode(t, "a"), NodeID{Name: "b", Incarnation: 1})
+		l := queuedLink(t, newTestNode(t, "a"), NodeID{Name: "b"})
 		frames := make(chan *procv1.Frame, 2)
 		l.stream = recordingClientStream{frames: frames}
 		go l.writeLoop()

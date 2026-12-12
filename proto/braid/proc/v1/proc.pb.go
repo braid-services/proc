@@ -30,41 +30,41 @@ type Kind int32
 const (
 	Kind_KIND_UNSPECIFIED Kind = 0
 	// An asynchronous message.
-	Kind_KIND_SEND Kind = 2
+	Kind_KIND_SEND Kind = 1
 	// A request that expects a KIND_REPLY with the same ref.
-	Kind_KIND_CALL  Kind = 3
-	Kind_KIND_REPLY Kind = 4
+	Kind_KIND_CALL  Kind = 2
+	Kind_KIND_REPLY Kind = 3
 	// Asks the target's node to send KIND_DOWN when the target exits.
-	Kind_KIND_MONITOR   Kind = 5
-	Kind_KIND_DEMONITOR Kind = 6
+	Kind_KIND_MONITOR   Kind = 4
+	Kind_KIND_DEMONITOR Kind = 5
 	// Tells the target that the sender exited, or, with reason noproc, that
 	// it does not exist or the link's Policy refused the monitor.
-	Kind_KIND_DOWN Kind = 7
+	Kind_KIND_DOWN Kind = 6
 	// Asks the target to terminate.
-	Kind_KIND_EXIT Kind = 8
+	Kind_KIND_EXIT Kind = 7
 )
 
 // Enum value maps for Kind.
 var (
 	Kind_name = map[int32]string{
 		0: "KIND_UNSPECIFIED",
-		2: "KIND_SEND",
-		3: "KIND_CALL",
-		4: "KIND_REPLY",
-		5: "KIND_MONITOR",
-		6: "KIND_DEMONITOR",
-		7: "KIND_DOWN",
-		8: "KIND_EXIT",
+		1: "KIND_SEND",
+		2: "KIND_CALL",
+		3: "KIND_REPLY",
+		4: "KIND_MONITOR",
+		5: "KIND_DEMONITOR",
+		6: "KIND_DOWN",
+		7: "KIND_EXIT",
 	}
 	Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
-		"KIND_SEND":        2,
-		"KIND_CALL":        3,
-		"KIND_REPLY":       4,
-		"KIND_MONITOR":     5,
-		"KIND_DEMONITOR":   6,
-		"KIND_DOWN":        7,
-		"KIND_EXIT":        8,
+		"KIND_SEND":        1,
+		"KIND_CALL":        2,
+		"KIND_REPLY":       3,
+		"KIND_MONITOR":     4,
+		"KIND_DEMONITOR":   5,
+		"KIND_DOWN":        6,
+		"KIND_EXIT":        7,
 	}
 )
 
@@ -162,8 +162,8 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 type Frame struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Envelopes []*Envelope            `protobuf:"bytes,1,rep,name=envelopes,proto3" json:"envelopes,omitempty"`
-	// The body types the frame's envelopes name by body_type_index, each
-	// once. They are the frame's own: two frames concatenated, as protobuf
+	// The body types the frame's envelopes name by body_type, each once.
+	// They are the frame's own: two frames concatenated, as protobuf
 	// merges them, are one frame, whose second half names the first's types.
 	BodyTypes     []string `protobuf:"bytes,2,rep,name=body_types,json=bodyTypes,proto3" json:"body_types,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -214,117 +214,48 @@ func (x *Frame) GetBodyTypes() []string {
 	return nil
 }
 
-// PID identifies a process anywhere in the cluster.
-type PID struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Node  string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
-	// Incarnation changes every time a node starts, so a PID from before a
-	// restart never reaches a process created after it.
-	Incarnation   uint64 `protobuf:"varint,2,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
-	Id            uint64 `protobuf:"varint,3,opt,name=id,proto3" json:"id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PID) Reset() {
-	*x = PID{}
-	mi := &file_braid_proc_v1_proc_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PID) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PID) ProtoMessage() {}
-
-func (x *PID) ProtoReflect() protoreflect.Message {
-	mi := &file_braid_proc_v1_proc_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PID.ProtoReflect.Descriptor instead.
-func (*PID) Descriptor() ([]byte, []int) {
-	return file_braid_proc_v1_proc_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *PID) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *PID) GetIncarnation() uint64 {
-	if x != nil {
-		return x.Incarnation
-	}
-	return 0
-}
-
-func (x *PID) GetId() uint64 {
-	if x != nil {
-		return x.Id
-	}
-	return 0
-}
-
-// Envelope is one interaction between two processes. Its processes are
-// named by incarnation and id alone: the sender is on the node that opened
-// the link, the target on the node that accepted it, so neither node name
-// travels with each envelope. It is one flat message so that decoding one
-// allocates little.
-//
-// On a Link stream, each incarnation is XORed with that of its end of the
-// link, from_incarnation with the dialer's and to_incarnation with the
-// server's (each Hello's incarnation), but a reply's from_incarnation and
-// the to_incarnation of a target by to_name, which name none. The node and
-// its processes, as each runs now, are then 0, which is not sent.
+// Envelope is one interaction between two processes, named by id alone: the
+// sender is of the node that opened the link and the target of the one that
+// accepted it, each in the incarnation the handshake gave it. A process of
+// another incarnation is the sending node's to answer for: nothing for one
+// goes on the link. It is one flat message so that decoding one allocates
+// little.
 type Envelope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  Kind                   `protobuf:"varint,1,opt,name=kind,proto3,enum=braid.proc.v1.Kind" json:"kind,omitempty"`
-	// The process on the sending node; id 0 is the node itself. A reply
-	// leaves both 0: its call is found by its ref.
-	FromIncarnation uint64 `protobuf:"varint,2,opt,name=from_incarnation,json=fromIncarnation,proto3" json:"from_incarnation,omitempty"`
-	FromId          uint64 `protobuf:"varint,3,opt,name=from_id,json=fromId,proto3" json:"from_id,omitempty"`
-	// The process on the receiving node, unless to_name addresses it by name.
-	ToIncarnation uint64 `protobuf:"varint,4,opt,name=to_incarnation,json=toIncarnation,proto3" json:"to_incarnation,omitempty"`
-	ToId          uint64 `protobuf:"varint,5,opt,name=to_id,json=toId,proto3" json:"to_id,omitempty"`
-	ToName        string `protobuf:"bytes,6,opt,name=to_name,json=toName,proto3" json:"to_name,omitempty"`
-	// A call's id, echoed by its reply, or a monitor's id, echoed by its down.
-	Ref uint64 `protobuf:"varint,7,opt,name=ref,proto3" json:"ref,omitempty"`
 	// A reply's status.
-	Status Status `protobuf:"varint,8,opt,name=status,proto3,enum=braid.proc.v1.Status" json:"status,omitempty"`
+	Status Status `protobuf:"varint,2,opt,name=status,proto3,enum=braid.proc.v1.Status" json:"status,omitempty"`
+	// The process on the sending node; 0 is the node itself, and, in a down,
+	// no process: none held the name. A reply leaves it 0.
+	FromId uint64 `protobuf:"varint,3,opt,name=from_id,json=fromId,proto3" json:"from_id,omitempty"`
+	// The process on the receiving node, unless to_name addresses it by name.
+	// A reply leaves both empty: its call is found by its ref.
+	ToId   uint64 `protobuf:"varint,4,opt,name=to_id,json=toId,proto3" json:"to_id,omitempty"`
+	ToName string `protobuf:"bytes,5,opt,name=to_name,json=toName,proto3" json:"to_name,omitempty"`
+	// A call's id, echoed by its reply, or a monitor's id, echoed by its down.
+	Ref uint64 `protobuf:"varint,6,opt,name=ref,proto3" json:"ref,omitempty"`
 	// A reply's error, or the reason of a down or an exit.
-	Reason string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The body of a send, a call or a reply: its message type, as the place
 	// of the type's full name in the frame's body_types, counted from 1, and
-	// its encoding. An index past the frame's body_types makes the frame
+	// its encoding. A place past the frame's body_types makes the frame
 	// undecodable.
-	BodyTypeIndex uint32 `protobuf:"varint,14,opt,name=body_type_index,json=bodyTypeIndex,proto3" json:"body_type_index,omitempty"`
-	Body          []byte `protobuf:"bytes,11,opt,name=body,proto3" json:"body,omitempty"`
+	BodyType uint32 `protobuf:"varint,8,opt,name=body_type,json=bodyType,proto3" json:"body_type,omitempty"`
+	Body     []byte `protobuf:"bytes,9,opt,name=body,proto3" json:"body,omitempty"`
 	// A call's time left, in nanoseconds, when it was written: its caller
 	// waits that long for the reply. 0 for a caller with no deadline. A time
 	// left rather than a deadline, so that clocks need not agree.
-	TimeoutNanos int64 `protobuf:"varint,13,opt,name=timeout_nanos,json=timeoutNanos,proto3" json:"timeout_nanos,omitempty"`
+	TimeoutNanos int64 `protobuf:"varint,10,opt,name=timeout_nanos,json=timeoutNanos,proto3" json:"timeout_nanos,omitempty"`
 	// Propagated context: trace headers, tenant. Never interpreted by
 	// proc itself.
-	Metadata      map[string]string `protobuf:"bytes,15,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Metadata      map[string]string `protobuf:"bytes,11,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Envelope) Reset() {
 	*x = Envelope{}
-	mi := &file_braid_proc_v1_proc_proto_msgTypes[2]
+	mi := &file_braid_proc_v1_proc_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -336,7 +267,7 @@ func (x *Envelope) String() string {
 func (*Envelope) ProtoMessage() {}
 
 func (x *Envelope) ProtoReflect() protoreflect.Message {
-	mi := &file_braid_proc_v1_proc_proto_msgTypes[2]
+	mi := &file_braid_proc_v1_proc_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -349,7 +280,7 @@ func (x *Envelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Envelope.ProtoReflect.Descriptor instead.
 func (*Envelope) Descriptor() ([]byte, []int) {
-	return file_braid_proc_v1_proc_proto_rawDescGZIP(), []int{2}
+	return file_braid_proc_v1_proc_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Envelope) GetKind() Kind {
@@ -359,23 +290,16 @@ func (x *Envelope) GetKind() Kind {
 	return Kind_KIND_UNSPECIFIED
 }
 
-func (x *Envelope) GetFromIncarnation() uint64 {
+func (x *Envelope) GetStatus() Status {
 	if x != nil {
-		return x.FromIncarnation
+		return x.Status
 	}
-	return 0
+	return Status_STATUS_UNSPECIFIED
 }
 
 func (x *Envelope) GetFromId() uint64 {
 	if x != nil {
 		return x.FromId
-	}
-	return 0
-}
-
-func (x *Envelope) GetToIncarnation() uint64 {
-	if x != nil {
-		return x.ToIncarnation
 	}
 	return 0
 }
@@ -401,13 +325,6 @@ func (x *Envelope) GetRef() uint64 {
 	return 0
 }
 
-func (x *Envelope) GetStatus() Status {
-	if x != nil {
-		return x.Status
-	}
-	return Status_STATUS_UNSPECIFIED
-}
-
 func (x *Envelope) GetReason() string {
 	if x != nil {
 		return x.Reason
@@ -415,9 +332,9 @@ func (x *Envelope) GetReason() string {
 	return ""
 }
 
-func (x *Envelope) GetBodyTypeIndex() uint32 {
+func (x *Envelope) GetBodyType() uint32 {
 	if x != nil {
-		return x.BodyTypeIndex
+		return x.BodyType
 	}
 	return 0
 }
@@ -449,19 +366,18 @@ type Hello struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Node        string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	Incarnation uint64                 `protobuf:"varint,2,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
-	Version     uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
 	// How many sessions the server's links with the client's node have had
 	// end, as the server counts them, the client's count taken if larger. A
 	// client that counts fewer learns that the server ended its session with
 	// it; one that counts more dialed in a session that has ended since.
-	Session       uint64 `protobuf:"varint,4,opt,name=session,proto3" json:"session,omitempty"`
+	Session       uint64 `protobuf:"varint,3,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_braid_proc_v1_proc_proto_msgTypes[3]
+	mi := &file_braid_proc_v1_proc_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -473,7 +389,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_braid_proc_v1_proc_proto_msgTypes[3]
+	mi := &file_braid_proc_v1_proc_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -486,7 +402,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_braid_proc_v1_proc_proto_rawDescGZIP(), []int{3}
+	return file_braid_proc_v1_proc_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Hello) GetNode() string {
@@ -499,13 +415,6 @@ func (x *Hello) GetNode() string {
 func (x *Hello) GetIncarnation() uint64 {
 	if x != nil {
 		return x.Incarnation
-	}
-	return 0
-}
-
-func (x *Hello) GetVersion() uint32 {
-	if x != nil {
-		return x.Version
 	}
 	return 0
 }
@@ -525,43 +434,37 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\x05Frame\x125\n" +
 	"\tenvelopes\x18\x01 \x03(\v2\x17.braid.proc.v1.EnvelopeR\tenvelopes\x12\x1d\n" +
 	"\n" +
-	"body_types\x18\x02 \x03(\tR\tbodyTypes\"K\n" +
-	"\x03PID\x12\x12\n" +
-	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
-	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\x04R\x02id\"\x86\x04\n" +
+	"body_types\x18\x02 \x03(\tR\tbodyTypes\"\xa9\x03\n" +
 	"\bEnvelope\x12'\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x13.braid.proc.v1.KindR\x04kind\x12)\n" +
-	"\x10from_incarnation\x18\x02 \x01(\x04R\x0ffromIncarnation\x12\x17\n" +
-	"\afrom_id\x18\x03 \x01(\x04R\x06fromId\x12%\n" +
-	"\x0eto_incarnation\x18\x04 \x01(\x04R\rtoIncarnation\x12\x13\n" +
-	"\x05to_id\x18\x05 \x01(\x04R\x04toId\x12\x17\n" +
-	"\ato_name\x18\x06 \x01(\tR\x06toName\x12\x10\n" +
-	"\x03ref\x18\a \x01(\x04R\x03ref\x12-\n" +
-	"\x06status\x18\b \x01(\x0e2\x15.braid.proc.v1.StatusR\x06status\x12\x16\n" +
-	"\x06reason\x18\t \x01(\tR\x06reason\x12&\n" +
-	"\x0fbody_type_index\x18\x0e \x01(\rR\rbodyTypeIndex\x12\x12\n" +
-	"\x04body\x18\v \x01(\fR\x04body\x12#\n" +
-	"\rtimeout_nanos\x18\r \x01(\x03R\ftimeoutNanos\x12A\n" +
-	"\bmetadata\x18\x0f \x03(\v2%.braid.proc.v1.Envelope.MetadataEntryR\bmetadata\x1a;\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x13.braid.proc.v1.KindR\x04kind\x12-\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x15.braid.proc.v1.StatusR\x06status\x12\x17\n" +
+	"\afrom_id\x18\x03 \x01(\x04R\x06fromId\x12\x13\n" +
+	"\x05to_id\x18\x04 \x01(\x04R\x04toId\x12\x17\n" +
+	"\ato_name\x18\x05 \x01(\tR\x06toName\x12\x10\n" +
+	"\x03ref\x18\x06 \x01(\x04R\x03ref\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\x12\x1b\n" +
+	"\tbody_type\x18\b \x01(\rR\bbodyType\x12\x12\n" +
+	"\x04body\x18\t \x01(\fR\x04body\x12#\n" +
+	"\rtimeout_nanos\x18\n" +
+	" \x01(\x03R\ftimeoutNanos\x12A\n" +
+	"\bmetadata\x18\v \x03(\v2%.braid.proc.v1.Envelope.MetadataEntryR\bmetadata\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"q\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"W\n" +
 	"\x05Hello\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x18\n" +
-	"\aversion\x18\x03 \x01(\rR\aversion\x12\x18\n" +
-	"\asession\x18\x04 \x01(\x04R\asession*\x8e\x01\n" +
+	"\asession\x18\x03 \x01(\x04R\asession*\x8e\x01\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
-	"\tKIND_SEND\x10\x02\x12\r\n" +
-	"\tKIND_CALL\x10\x03\x12\x0e\n" +
+	"\tKIND_SEND\x10\x01\x12\r\n" +
+	"\tKIND_CALL\x10\x02\x12\x0e\n" +
 	"\n" +
-	"KIND_REPLY\x10\x04\x12\x10\n" +
-	"\fKIND_MONITOR\x10\x05\x12\x12\n" +
-	"\x0eKIND_DEMONITOR\x10\x06\x12\r\n" +
-	"\tKIND_DOWN\x10\a\x12\r\n" +
-	"\tKIND_EXIT\x10\b*~\n" +
+	"KIND_REPLY\x10\x03\x12\x10\n" +
+	"\fKIND_MONITOR\x10\x04\x12\x12\n" +
+	"\x0eKIND_DEMONITOR\x10\x05\x12\r\n" +
+	"\tKIND_DOWN\x10\x06\x12\r\n" +
+	"\tKIND_EXIT\x10\a*~\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSTATUS_OK\x10\x01\x12\x10\n" +
@@ -585,23 +488,22 @@ func file_braid_proc_v1_proc_proto_rawDescGZIP() []byte {
 }
 
 var file_braid_proc_v1_proc_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_braid_proc_v1_proc_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_braid_proc_v1_proc_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_braid_proc_v1_proc_proto_goTypes = []any{
 	(Kind)(0),        // 0: braid.proc.v1.Kind
 	(Status)(0),      // 1: braid.proc.v1.Status
 	(*Frame)(nil),    // 2: braid.proc.v1.Frame
-	(*PID)(nil),      // 3: braid.proc.v1.PID
-	(*Envelope)(nil), // 4: braid.proc.v1.Envelope
-	(*Hello)(nil),    // 5: braid.proc.v1.Hello
-	nil,              // 6: braid.proc.v1.Envelope.MetadataEntry
+	(*Envelope)(nil), // 3: braid.proc.v1.Envelope
+	(*Hello)(nil),    // 4: braid.proc.v1.Hello
+	nil,              // 5: braid.proc.v1.Envelope.MetadataEntry
 }
 var file_braid_proc_v1_proc_proto_depIdxs = []int32{
-	4, // 0: braid.proc.v1.Frame.envelopes:type_name -> braid.proc.v1.Envelope
+	3, // 0: braid.proc.v1.Frame.envelopes:type_name -> braid.proc.v1.Envelope
 	0, // 1: braid.proc.v1.Envelope.kind:type_name -> braid.proc.v1.Kind
 	1, // 2: braid.proc.v1.Envelope.status:type_name -> braid.proc.v1.Status
-	6, // 3: braid.proc.v1.Envelope.metadata:type_name -> braid.proc.v1.Envelope.MetadataEntry
+	5, // 3: braid.proc.v1.Envelope.metadata:type_name -> braid.proc.v1.Envelope.MetadataEntry
 	2, // 4: braid.proc.v1.Node.Link:input_type -> braid.proc.v1.Frame
-	5, // 5: braid.proc.v1.Node.Link:output_type -> braid.proc.v1.Hello
+	4, // 5: braid.proc.v1.Node.Link:output_type -> braid.proc.v1.Hello
 	5, // [5:6] is the sub-list for method output_type
 	4, // [4:5] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
@@ -620,7 +522,7 @@ func file_braid_proc_v1_proc_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_braid_proc_v1_proc_proto_rawDesc), len(file_braid_proc_v1_proc_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -21,78 +21,63 @@ service Node {
 // write, in order. Under load many envelopes share one gRPC message.
 message Frame {
   repeated Envelope envelopes = 1;
-  // The body types the frame's envelopes name by body_type_index, each
-  // once. They are the frame's own: two frames concatenated, as protobuf
+  // The body types the frame's envelopes name by body_type, each once.
+  // They are the frame's own: two frames concatenated, as protobuf
   // merges them, are one frame, whose second half names the first's types.
   repeated string body_types = 2;
 }
 
-// PID identifies a process anywhere in the cluster.
-message PID {
-  string node = 1;
-  // Incarnation changes every time a node starts, so a PID from before a
-  // restart never reaches a process created after it.
-  uint64 incarnation = 2;
-  uint64 id = 3;
-}
-
-// Envelope is one interaction between two processes. Its processes are
-// named by incarnation and id alone: the sender is on the node that opened
-// the link, the target on the node that accepted it, so neither node name
-// travels with each envelope. It is one flat message so that decoding one
-// allocates little.
-//
-// On a Link stream, each incarnation is XORed with that of its end of the
-// link, from_incarnation with the dialer's and to_incarnation with the
-// server's (each Hello's incarnation), but a reply's from_incarnation and
-// the to_incarnation of a target by to_name, which name none. The node and
-// its processes, as each runs now, are then 0, which is not sent.
+// Envelope is one interaction between two processes, named by id alone: the
+// sender is of the node that opened the link and the target of the one that
+// accepted it, each in the incarnation the handshake gave it. A process of
+// another incarnation is the sending node's to answer for: nothing for one
+// goes on the link. It is one flat message so that decoding one allocates
+// little.
 message Envelope {
   Kind kind = 1;
-  // The process on the sending node; id 0 is the node itself. A reply
-  // leaves both 0: its call is found by its ref.
-  uint64 from_incarnation = 2;
+  // A reply's status.
+  Status status = 2;
+  // The process on the sending node; 0 is the node itself, and, in a down,
+  // no process: none held the name. A reply leaves it 0.
   uint64 from_id = 3;
   // The process on the receiving node, unless to_name addresses it by name.
-  uint64 to_incarnation = 4;
-  uint64 to_id = 5;
-  string to_name = 6;
+  // A reply leaves both empty: its call is found by its ref.
+  uint64 to_id = 4;
+  string to_name = 5;
   // A call's id, echoed by its reply, or a monitor's id, echoed by its down.
-  uint64 ref = 7;
-  // A reply's status.
-  Status status = 8;
+  uint64 ref = 6;
   // A reply's error, or the reason of a down or an exit.
-  string reason = 9;
+  string reason = 7;
   // The body of a send, a call or a reply: its message type, as the place
   // of the type's full name in the frame's body_types, counted from 1, and
-  // its encoding. An index past the frame's body_types makes the frame
+  // its encoding. A place past the frame's body_types makes the frame
   // undecodable.
-  uint32 body_type_index = 14;
-  bytes body = 11;
+  uint32 body_type = 8;
+  bytes body = 9;
   // A call's time left, in nanoseconds, when it was written: its caller
   // waits that long for the reply. 0 for a caller with no deadline. A time
   // left rather than a deadline, so that clocks need not agree.
-  int64 timeout_nanos = 13;
+  int64 timeout_nanos = 10;
   // Propagated context: trace headers, tenant. Never interpreted by
   // proc itself.
-  map<string, string> metadata = 15;
+  map<string, string> metadata = 11;
 }
 
 enum Kind {
   KIND_UNSPECIFIED = 0;
   // An asynchronous message.
-  KIND_SEND = 2;
+  KIND_SEND = 1;
   // A request that expects a KIND_REPLY with the same ref.
-  KIND_CALL = 3;
-  KIND_REPLY = 4;
+  KIND_CALL = 2;
+  KIND_REPLY = 3;
   // Asks the target's node to send KIND_DOWN when the target exits.
-  KIND_MONITOR = 5;
-  KIND_DEMONITOR = 6;
+  KIND_MONITOR = 4;
+  KIND_DEMONITOR = 5;
   // Tells the target that the sender exited, or, with reason noproc, that
   // it does not exist or the link's Policy refused the monitor.
-  KIND_DOWN = 7;
+  KIND_DOWN = 6;
   // Asks the target to terminate.
-  KIND_EXIT = 8;
+  KIND_EXIT = 7;
 }
 
 // Hello is the server's one message on a Link stream. It names the node the
@@ -100,12 +85,11 @@ enum Kind {
 message Hello {
   string node = 1;
   uint64 incarnation = 2;
-  uint32 version = 3;
   // How many sessions the server's links with the client's node have had
   // end, as the server counts them, the client's count taken if larger. A
   // client that counts fewer learns that the server ended its session with
   // it; one that counts more dialed in a session that has ended since.
-  uint64 session = 4;
+  uint64 session = 3;
 }
 
 enum Status {

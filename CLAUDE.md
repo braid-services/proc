@@ -31,7 +31,7 @@ limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `fits`, `frameCodec`, the dialer's codec of a link's stream, and
 `frameEncoder`, which writes its frames), `frame.go`
 (`frameIn`, what an inbound link's reader receives a frame into, and the
-parser of its envelopes, which reads them back as sent: `asSent`),
+parser of its envelopes),
 `process.go` (`Process`, spawn options, `Spawn`, `spawn` with `newProc` and
 `admitChild`, `run`, `terminate`),
 `mailbox.go` (`Msg`, `Receive`, `receive`, the busy clock), `addr.go`
@@ -50,7 +50,8 @@ the helpers most tests share in `helpers_test.go` and
 clusters over bufconn; `procserver` serves a node on a gRPC server of its
 own, around a listener the program opened; `internal/testpb` holds the
 tests' messages;
-`proto/braid/proc/v1` is the wire.
+`proto/braid/proc/v1` is the wire, `proc.proto`, and `pid.proto`, the `PID`
+an application puts in its own messages.
 
 ## Working rules
 
@@ -329,8 +330,8 @@ that fails without it. The rules most easily broken:
   settle loop waits until a minute passes with nothing new, since processes
   calling themselves keep the cluster busy. `FuzzDispatch` and
   `FuzzServeLink` feed a node arbitrary frames; `FuzzFrame` checks the
-  link's parser of a frame against `proto.Unmarshal` read as `proc.proto`
-  says, and the dialer's `frameEncoder` against the parser. CI replays the corpus; the
+  link's parser of a frame against `proto.Unmarshal`, and the
+  dialer's `frameEncoder` against both. CI replays the corpus; the
   nightly job fuzzes each target for 15 minutes and prints a failing input,
   which goes under `testdata/fuzz` as a seed. Before a release,
   `campaign.yml`, started by hand, fuzzes each for hours in two jobs and

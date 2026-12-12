@@ -218,6 +218,9 @@ func (n *Node) callRemote(ctx context.Context, from, to PID, name string, req pr
 		}
 	}()
 	if err := l.send(env); err != nil {
+		if targetGone(err) {
+			n.deadLetter(from, to, req, ReasonNoProc) // as its node would find it
+		}
 		return callResult{err: err}
 	}
 	var r callResult
@@ -236,13 +239,13 @@ func (n *Node) reply(to PID, ref uint64, a answerTo, body proto.Message, status 
 	// An answer that cannot be carried, one that does not encode or is too
 	// large, is answered as that error: its caller must not wait for ever,
 	// and the link must not carry what its peer would refuse.
-	env, failed := n.replyEnv(to, ref, body, status, errText)
+	env, failed := n.replyEnv(to.Incarnation, ref, body, status, errText)
 	if failed != nil {
 		status, errText = procv1.Status_STATUS_ERROR, failed.Error()
 		if errors.Is(failed, ErrTooLarge) {
 			errText = ErrTooLarge.Error() // what the caller's errors.Is matches
 		}
-		env, _ = n.replyEnv(to, ref, nil, status, errText) // with no body it fits: its reason is cut (see wireText)
+		env, _ = n.replyEnv(to.Incarnation, ref, nil, status, errText) // with no body it fits: its reason is cut (see wireText)
 	}
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }
@@ -253,14 +256,12 @@ func (n *Node) refuseCall(to PID, ref uint64, a answerTo, status procv1.Status) 
 	_ = n.reply(to, ref, a, nil, status, "", true)
 }
 
-// replyEnv is the envelope of a reply to a caller of a peer, with no body if
-// body is nil, and why it cannot be sent as it is, if it cannot. It names no
-// sender: the peer reads only its ref, by the link it came on.
-func (n *Node) replyEnv(to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*outEnv, error) {
-	env := &outEnv{Envelope: procv1.Envelope{
-		Kind:          procv1.Kind_KIND_REPLY,
-		ToIncarnation: to.Incarnation, ToId: to.ID,
-		Ref: ref, Status: status, Reason: wireText(errText),
+// replyEnv is the envelope of a reply to a call by a process of a peer of
+// incarnation, with no body if body is nil, and why it cannot be sent as it
+// is, if it cannot. It names neither process: the peer finds its call by ref.
+func (n *Node) replyEnv(incarnation, ref uint64, body proto.Message, status procv1.Status, errText string) (*outEnv, error) {
+	env := &outEnv{incarnation: incarnation, Envelope: procv1.Envelope{
+		Kind: procv1.Kind_KIND_REPLY, Ref: ref, Status: status, Reason: wireText(errText),
 	}}
 	return env, n.encode(env, body)
 }

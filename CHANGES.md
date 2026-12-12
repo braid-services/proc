@@ -15,13 +15,32 @@ protocol version, so a cluster moves to this release all at once.
 - A link's server answers with a `Hello` of its own,
   `rpc Link(stream Frame) returns (stream Hello)`, rather than a `Frame`
   holding an envelope of kind `KIND_HELLO`. `procv1.Kind_KIND_HELLO` and
-  `Envelope.Hello` are gone, as are the reserved field numbers and names
-  of `Envelope`; code that serves or dials the `Node` service itself
-  sends or receives a `*procv1.Hello`.
-- `Envelope.body_type`, and `procv1.Envelope.BodyType`, are gone: an
-  envelope names its body's type by `body_type_index` alone, as every node
-  since v0.4.0 has sent it. A stream interceptor on the dialer now reads a
-  frame as it goes out, its `body_types` and each envelope's index set.
+  `Envelope.Hello` are gone; code that serves or dials the `Node` service
+  itself sends or receives a `*procv1.Hello`.
+- An envelope names its processes by ID alone: `from_incarnation` and
+  `to_incarnation` are gone, as a link joins one incarnation of each node. A
+  node sends a peer nothing for another incarnation of it, and answers for
+  that itself:
+  - A process of an earlier incarnation, gone with it, is no process, as
+    before, but the sending node says so, with no round trip. A message or a
+    call to one is a dead letter (`noproc`) of the sender's node, in its
+    `NodeInfo.DeadLetters` and its `OnDeadLetter`, not of the peer's.
+  - A process of a later incarnation than the link reaches, as while a link
+    to a node that has restarted is still up, may be running: a message or a
+    call to it fails with a `LinkError` of `ErrNoConnection`, `Unsent`, and a
+    watch fires with `noconnection`, where the old node used to say `noproc`.
+- `Envelope` is renumbered, with no gaps and nothing reserved, as is
+  `Kind`, which counts from `KIND_SEND = 1`. `body_type` is what
+  `body_type_index` was, a body type's place in its frame's `body_types`,
+  and no envelope has the type's full name. A reply sends no `to_id`: its
+  call is found by `ref`. A stream interceptor on the dialer reads a frame
+  as it goes out, its `body_types` set.
+- `Hello.version` is gone. A server refuses a dialer of another version
+  before it sends a `Hello`, as every release has.
+- `PID` moved from `braid/proc/v1/proc.proto` to `braid/proc/v1/pid.proto`.
+  A `.proto` file that imports the first for it imports the second instead;
+  its name, its fields and its Go type, `procv1.PID`, are as they were, so
+  messages that hold one read as before.
 - `ReceiveInfo.Waited` is the wait of the batch a message was taken in,
   from when the batch's first item was queued until the process took that
   item, and the same for each message of the batch, rather than the
@@ -57,6 +76,8 @@ protocol version, so a cluster moves to this release all at once.
 
 ### Changed
 
+- A message to a peer may take all of `Config.MaxMessageSize` but 32 bytes,
+  rather than 48, as no incarnation travels with it.
 - A link's writer sizes each frame once, not twice, and the reader
   dispatches a frame's bytes whether or not an interceptor read it. Under
   macOS, a remote stream with one or 16 messages in flight takes 5% and

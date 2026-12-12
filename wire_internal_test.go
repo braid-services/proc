@@ -35,7 +35,7 @@ func TestFitsUpToTheDefaultLimit(t *testing.T) {
 // either side of where a varint takes another byte.
 func TestSizeBoundIsTheSizeOrJustOver(t *testing.T) {
 	for _, n := range []int{0, 1, 127, 128, 16383, 16384, 1 << 21} {
-		env := &outEnv{bodyType: strings.Repeat("x", n)}
+		env := &outEnv{typeName: strings.Repeat("x", n)}
 		fill(t, env.ProtoReflect(), n)
 		md, err := metadataSize(env.GetMetadata())
 		if err != nil {
@@ -84,16 +84,16 @@ func fill(t *testing.T, m protoreflect.Message, n int) {
 	}
 }
 
-// A reply names its caller and its call alone.
-func TestAReplyNamesItsCallerAlone(t *testing.T) {
+// A reply names its caller's node and its call, and neither process.
+func TestAReplyNamesItsCallAlone(t *testing.T) {
 	n := newTestNode(t, "a")
-	env, err := n.replyEnv(PID{Node: "b", Incarnation: 2, ID: 6}, 7, nil, procv1.Status_STATUS_OK, "")
+	env, err := n.replyEnv(2, 7, nil, procv1.Status_STATUS_OK, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 2, ToId: 6, Ref: 7, Status: procv1.Status_STATUS_OK}
-	if !proto.Equal(&env.Envelope, want) || env.bodyType != "" {
-		t.Fatalf("reply %v of type %q, want %v", &env.Envelope, env.bodyType, want)
+	want := &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Ref: 7, Status: procv1.Status_STATUS_OK}
+	if !proto.Equal(&env.Envelope, want) || env.typeName != "" {
+		t.Fatalf("reply %v of type %q, want %v", &env.Envelope, env.typeName, want)
 	}
 }
 
@@ -105,34 +105,28 @@ func TestABodylessReplyFitsTheLeastMessageSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = n.Stop(context.Background()) })
-	to := PID{Node: "b", Incarnation: math.MaxUint64, ID: math.MaxUint64}
 	// The second grows most once made valid UTF-8: each invalid byte is three.
 	for _, reason := range []string{strings.Repeat("x", 2*maxText), strings.Repeat("x\xff", maxText)} {
-		if _, err := n.replyEnv(to, math.MaxUint64, nil, procv1.Status_STATUS_ERROR, reason); err != nil {
+		if _, err := n.replyEnv(math.MaxUint64, math.MaxUint64, nil, procv1.Status_STATUS_ERROR, reason); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
 // A frame the dialer writes, in a buffer of its own or a pooled one, reads
-// back as it was sent. It names each body type once, by index, and no
-// incarnation of either end or its processes as each runs now, but that of
-// one of an earlier incarnation. The writer's next frame names only its own
-// body types, and it keeps no burst's room.
+// back as it was sent, and names each body type once. The writer's next
+// frame names only its own body types, and it keeps no burst's room.
 // Guards I45.
 func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
-	const dialer, server = 7, 1 << 40
 	for _, body := range []int{10, 64 << 10} { // either side of gRPC's pooling threshold
 		sent := []*procv1.Envelope{
-			{Kind: procv1.Kind_KIND_SEND, FromIncarnation: dialer, FromId: 2, ToIncarnation: server, ToId: 3, Body: make([]byte, body)},
-			{Kind: procv1.Kind_KIND_CALL, FromIncarnation: dialer, FromId: 2, ToName: "p", Ref: 7, Metadata: map[string]string{"k": "v"}},
-			{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: server, ToId: 3, Ref: 7},
-			{Kind: procv1.Kind_KIND_SEND, FromIncarnation: dialer, ToIncarnation: server, ToId: 3}, // from the node
-			{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: server, Ref: 8},                          // to the node
-			{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: dialer - 1, FromId: 2, ToIncarnation: server, ToId: 3, Ref: 9},
+			{Kind: procv1.Kind_KIND_SEND, FromId: 2, ToId: 3, Body: make([]byte, body)},
+			{Kind: procv1.Kind_KIND_CALL, FromId: 2, ToName: "p", Ref: 7, Metadata: map[string]string{"k": "v"}},
+			{Kind: procv1.Kind_KIND_REPLY, Ref: 7},
+			{Kind: procv1.Kind_KIND_DOWN, FromId: 2, ToId: 3, Ref: 9},
 		}
-		types := []string{"a.T", "b.T", "a.T", "", "", ""}
-		enc := &frameEncoder{self: dialer, to: server}
+		types := []string{"a.T", "b.T", "a.T", ""}
+		enc := &frameEncoder{}
 		fr, _ := built(enc, queueable(sent, types)...)
 		got, err := frameCodec{enc}.Marshal(fr)
 		if err != nil {
@@ -144,15 +138,13 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 		if err := proto.Unmarshal(b, &w); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(w.GetBodyTypes(), []string{"a.T", "b.T"}) {
-			t.Errorf("body of %d bytes: body types %q", body, w.GetBodyTypes())
+		if !proto.Equal(&w, fr) || !slices.Equal(w.GetBodyTypes(), []string{"a.T", "b.T"}) {
+			t.Errorf("body of %d bytes: wrote %v as %v", body, fr, &w)
 		}
-		for i, env := range w.GetEnvelopes() {
-			if i < len(sent)-1 && (env.GetFromIncarnation() != 0 || env.GetToIncarnation() != 0) {
-				t.Errorf("body of %d bytes: envelope %d written as %v", body, i, env)
-			}
+		for i, index := range []uint32{1, 2, 1, 0} {
+			sent[i].BodyType = index
 		}
-		in := frameIn{from: dialer, self: server}
+		var in frameIn
 		if err := proto.Unmarshal(b, &in); err != nil {
 			t.Fatal(err)
 		}
@@ -162,8 +154,8 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	}
 
 	e := frameEncoder{}
-	built(&e, &outEnv{bodyType: "a.T"}, &outEnv{bodyType: "b.T"})
-	next, _ := built(&e, &outEnv{bodyType: "b.T"})
+	built(&e, &outEnv{typeName: "a.T"}, &outEnv{typeName: "b.T"})
+	next, _ := built(&e, &outEnv{typeName: "b.T"})
 	b, err := e.append(nil, next)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +164,7 @@ func TestAFrameTheDialerWritesReadsBackAsSent(t *testing.T) {
 	if err := proto.Unmarshal(b, &w); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(w.GetBodyTypes(), []string{"b.T"}) || w.GetEnvelopes()[0].GetBodyTypeIndex() != 1 {
+	if !slices.Equal(w.GetBodyTypes(), []string{"b.T"}) || w.GetEnvelopes()[0].GetBodyType() != 1 {
 		t.Fatalf("the next frame is written as %v", &w)
 	}
 
@@ -267,14 +259,14 @@ func TestTheCodecRefusesAnEnvelopeOfAnotherSizeOrType(t *testing.T) {
 			"a type named too many": {func(f *procv1.Frame) { f.BodyTypes = append(f.BodyTypes, "b.T") }, false},
 			"shrunk":                {func(f *procv1.Frame) { f.Envelopes[0].ToName = "" }, false},
 			"another of another type in its slot": {func(f *procv1.Frame) {
-				f.Envelopes[0] = &procv1.Envelope{ToName: "p", BodyTypeIndex: 2, Body: f.Envelopes[0].Body}
+				f.Envelopes[0] = &procv1.Envelope{ToName: "p", BodyType: 2, Body: f.Envelopes[0].Body}
 			}, false},
 			"another of its size and type in its slot": {func(f *procv1.Frame) {
-				f.Envelopes[0] = &procv1.Envelope{ToName: "q", BodyTypeIndex: 1, Body: f.Envelopes[0].Body}
+				f.Envelopes[0] = &procv1.Envelope{ToName: "q", BodyType: 1, Body: f.Envelopes[0].Body}
 			}, true},
 		} {
 			e := &frameEncoder{}
-			f, _ := e.frame([]*outEnv{{Envelope: procv1.Envelope{ToName: "p", Body: make([]byte, body)}, bodyType: "a.T"}}, maxFrame)
+			f, _ := e.frame([]*outEnv{{Envelope: procv1.Envelope{ToName: "p", Body: make([]byte, body)}, typeName: "a.T"}}, maxFrame)
 			c.change(f)
 			got, err := frameCodec{e}.Marshal(f)
 			if !c.written {

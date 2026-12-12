@@ -62,8 +62,8 @@ func TestALastMessageGoesOutBeforeItsDown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.dispatch(nil, "a", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR,
-			FromIncarnation: 1, FromId: watcher.ID, ToIncarnation: 1, ToId: p.PID().ID, Ref: 7}, bodyType{}, nil)
+		b.dispatch(nil, NodeID{Name: "a", Incarnation: 1}, nil, &procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR,
+			FromId: watcher.ID, ToId: p.PID().ID, Ref: 7}, bodyType{}, nil)
 		close(start)
 		synctest.Wait() // it has exited, and all it sent waits on the link, unwritten
 
@@ -219,7 +219,7 @@ func TestStopWaitsForAnInboundLinkAnnouncing(t *testing.T) {
 var wireHashes = map[int][]string{
 	1: {"4a7a489a89d423a2"},
 	2: {"a0a0203626e13444"},
-	3: {"6f360b546228e794"},
+	3: {"38409147c360c2e3"},
 }
 
 // wireHash hashes what peers must agree on: the node protocol's descriptor

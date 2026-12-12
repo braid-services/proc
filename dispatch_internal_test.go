@@ -20,11 +20,11 @@ func TestDispatchMalformed(t *testing.T) {
 		n := newTestNode(t, "a")
 		me := n.PID()
 		unknown := func(kind procv1.Kind, ref uint64) *procv1.Envelope {
-			return &procv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: ref, Body: []byte{1}}
+			return &procv1.Envelope{Kind: kind, FromId: 1, ToId: 1, Ref: ref, Body: []byte{1}}
 		}
 		noType := bodyTypeOf("no.such.Type")
-		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_SEND, 0), noType, nil)
-		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_CALL, 1), noType, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, unknown(procv1.Kind_KIND_SEND, 0), noType, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, unknown(procv1.Kind_KIND_CALL, 1), noType, nil)
 		if n.deadLetters.Load() != 2 { // each a dead letter for its type
 			t.Fatalf("dead letters %d", n.deadLetters.Load())
 		}
@@ -32,7 +32,7 @@ func TestDispatchMalformed(t *testing.T) {
 		// one nobody waits for is dropped.
 		pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
 		n.pending[7] = pc
-		n.dispatch(nil, "b", nil, unknown(procv1.Kind_KIND_REPLY, 7), noType, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, unknown(procv1.Kind_KIND_REPLY, 7), noType, nil)
 		if r := <-pc.ch; !errors.Is(r.err, ErrType) {
 			t.Fatalf("%v", r.err)
 		}
@@ -40,25 +40,16 @@ func TestDispatchMalformed(t *testing.T) {
 		garbled := unknown(procv1.Kind_KIND_REPLY, 7)
 		garbled.Body = []byte{0xff}
 		n.pending[7] = pc
-		n.dispatch(nil, "b", nil, garbled, bodyTypeOf(string(proto.MessageName(&testpb.Ping{}))), nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, garbled, bodyTypeOf(string(proto.MessageName(&testpb.Ping{}))), nil)
 		if r := <-pc.ch; !errors.Is(r.err, ErrType) {
 			t.Fatalf("a garbled reply: %v", r.err)
 		}
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 8, Status: procv1.Status_STATUS_OK}, bodyType{}, nil)
-		// A reply to an earlier incarnation of this node leaves a call of this
-		// one with the same ref alone.
-		stale := &pendingCall{node: "b", ch: make(chan callResult, 1)}
-		n.pending[8] = stale
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 0, Ref: 8, Status: procv1.Status_STATUS_OK}, bodyType{}, nil)
-		if len(stale.ch) != 0 || n.pending[8] != stale {
-			t.Fatal("a reply to an earlier incarnation answered a call")
-		}
-		delete(n.pending, 8)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Ref: 8, Status: procv1.Status_STATUS_OK}, bodyType{}, nil)
 		// Down for a process that does not exist, and for a ref it never held.
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 1, Ref: 1}, bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromId: 1, ToId: 1, Ref: 1}, bodyType{}, nil)
 		p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}, mbox: newMailbox()}
 		n.procs.store(p)
-		n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 1, ToIncarnation: p.pid.Incarnation, ToId: p.pid.ID, Ref: 1}, bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromId: 1, ToId: p.pid.ID, Ref: 1}, bodyType{}, nil)
 		if p.mbox.len() != 0 {
 			t.Fatal("unknown ref must not deliver")
 		}
@@ -120,7 +111,7 @@ func TestACallToAProcessOnItsWayOut(t *testing.T) {
 func TestAnUndecodableMessageToNoProcessIsATypeDeadLetter(t *testing.T) {
 	h := &hookLog{}
 	n := newTestNode(t, "a", h.hooks())
-	n.dispatch(nil, "b", nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromIncarnation: 1, FromId: 1, ToIncarnation: 1, ToId: 99,
+	n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromId: 1, ToId: 99,
 		Body: []byte{1}}, bodyTypeOf("no.such.Type"), nil)
 	dead := h.log()
 	if len(dead) != 1 {
@@ -182,11 +173,10 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		t.Cleanup(func() { n.mu.Lock(); n.procs.delete(5); n.mu.Unlock() })
 		watched := PID{Node: "b", Incarnation: 2, ID: 7}
 		reply := func(ref uint64) *procv1.Envelope {
-			return &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, ToId: 5,
-				Ref: ref, Status: procv1.Status_STATUS_OK}
+			return &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Ref: ref, Status: procv1.Status_STATUS_OK}
 		}
 		down := func(ref uint64) *procv1.Envelope {
-			return &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 2, FromId: 7, ToIncarnation: 1, ToId: 5,
+			return &procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromId: 7, ToId: 5,
 				Ref: ref, Reason: "gone"}
 		}
 
@@ -196,14 +186,14 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		n.pendingMu.Lock()
 		n.pending[call.ID] = pc
 		n.pendingMu.Unlock()
-		n.dispatch(nil, "c", nil, reply(call.ID), bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "c", Incarnation: 1}, nil, reply(call.ID), bodyType{}, nil)
 		n.pendingMu.Lock()
 		pending := n.pending[call.ID] == pc
 		n.pendingMu.Unlock()
 		if !pending || len(pc.ch) != 0 {
 			t.Fatalf("c's reply took b's call: pending %v, %d answers", pending, len(pc.ch))
 		}
-		n.dispatch(nil, "b", nil, reply(call.ID), bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, reply(call.ID), bodyType{}, nil)
 		if len(pc.ch) != 1 {
 			t.Fatalf("b's reply: %d answers", len(pc.ch))
 		}
@@ -212,13 +202,13 @@ func TestAnAnswerCountsOnlyFromItsPeer(t *testing.T) {
 		monitor, link := Ref{Node: "a", ID: 12}, Ref{Node: "a", ID: 13}
 		p.monitors = map[Ref]monitorTarget{monitor: {pid: watched}}
 		p.links = map[Ref]monitorTarget{link: {pid: watched}}
-		n.dispatch(nil, "c", nil, down(monitor.ID), bodyType{}, nil)
-		n.dispatch(nil, "c", nil, down(link.ID), bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "c", Incarnation: 1}, nil, down(monitor.ID), bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "c", Incarnation: 1}, nil, down(link.ID), bodyType{}, nil)
 		if p.mbox.len() != 0 || len(p.monitors) != 1 || len(p.links) != 1 {
 			t.Fatalf("c's Downs fired b's watches: %d delivered", p.mbox.len())
 		}
-		n.dispatch(nil, "b", nil, down(monitor.ID), bodyType{}, nil)
-		n.dispatch(nil, "b", nil, down(link.ID), bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, down(monitor.ID), bodyType{}, nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, down(link.ID), bodyType{}, nil)
 		if p.mbox.len() != 2 || len(p.monitors) != 0 || len(p.links) != 0 {
 			t.Fatalf("b's Downs: %d delivered", p.mbox.len())
 		}

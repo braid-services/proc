@@ -3,6 +3,7 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -97,6 +98,34 @@ func TestDialTimeoutDefault(t *testing.T) {
 		}
 		if waited != 5*time.Second {
 			t.Fatalf("the dial gave up after %v", waited)
+		}
+	})
+}
+
+// A dial that fails with ErrNoProc, as that of a Resolver which calls a
+// process that is down does, says nothing of the target: what was for it did
+// not go, and a watch of it is Down for the link's sake.
+func TestADialsErrNoProcIsNotTheTargets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := lone(t, proc.Config{Resolver: proc.ResolverFunc(func(context.Context, string) (string, error) {
+			return "", fmt.Errorf("the registry: %w", proc.ErrNoProc)
+		})})
+		pid := proc.PID{Node: "b", Incarnation: 1, ID: 1}
+		for what, err := range map[string]error{
+			"a message": proc.AddrOf[*testpb.Ping](pid).Send(t.Context(), a, &testpb.Ping{}),
+			"an exit":   a.Exit(t.Context(), pid, "bye"),
+		} {
+			if le, ok := errors.AsType[*proc.LinkError](err); !ok || !le.Unsent {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if n := a.Info().DeadLetters; n != 0 {
+			t.Errorf("%d dead letters", n)
+		}
+		w, ch := watcher(t, a)
+		w.Monitor(pid)
+		if m := recv(t, ch); m.Down == nil || m.Down.Reason != proc.ReasonNoConnection {
+			t.Errorf("a monitor: %+v", m.Down)
 		}
 	})
 }

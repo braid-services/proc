@@ -117,10 +117,10 @@ func fuzzSeeds() []*procv1.Frame {
 	pingType, ping := body(&testpb.Ping{N: 1})
 	pongType, pong := body(&testpb.Pong{N: 2})
 	env := func(kind procv1.Kind, toID uint64, name string, ref uint64) *outEnv {
-		return &outEnv{Envelope: procv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: toID, ToName: name, Ref: ref}}
+		return &outEnv{Envelope: procv1.Envelope{Kind: kind, FromId: 7, ToId: toID, ToName: name, Ref: ref}}
 	}
 	with := func(e *outEnv, typ string, b []byte) *outEnv {
-		e.bodyType, e.Body = typ, b
+		e.typeName, e.Body = typ, b
 		return e
 	}
 	return []*procv1.Frame{
@@ -128,17 +128,17 @@ func fuzzSeeds() []*procv1.Frame {
 		frameOf(with(env(procv1.Kind_KIND_SEND, 1, "", 0), pongType, pong)),
 		frameOf(with(env(procv1.Kind_KIND_SEND, 2, "", 0), pongType, pong)),
 		frameOf(with(env(procv1.Kind_KIND_CALL, 0, "echo", 11), pingType, ping)),
-		frameOf(with(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}}, pingType, ping)),
+		frameOf(with(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_CALL, FromId: 7, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}}, pingType, ping)),
 		frameOf(with(env(procv1.Kind_KIND_CALL, 9, "", 13), "no.such.Type", []byte{1})),
 		frameOf(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, []byte{0xff})),
 		frameOf(with(env(procv1.Kind_KIND_REPLY, 0, "", 1), pongType, pong)),
-		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 2, Status: procv1.Status_STATUS_ERROR, Reason: "boom"}}),
-		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 3, Status: procv1.Status_STATUS_TYPE}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Ref: 2, Status: procv1.Status_STATUS_ERROR, Reason: "boom"}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Ref: 3, Status: procv1.Status_STATUS_TYPE}}),
 		frameOf(env(procv1.Kind_KIND_MONITOR, 1, "", 21), env(procv1.Kind_KIND_DEMONITOR, 1, "", 21)),
 		frameOf(env(procv1.Kind_KIND_MONITOR, 0, "sink", 22), env(procv1.Kind_KIND_EXIT, 0, "sink", 0)),
 		frameOf(env(procv1.Kind_KIND_MONITOR, 99, "", 23)),
-		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 2, Ref: 1, Reason: "normal"}}),
-		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_EXIT, ToIncarnation: 1, ToId: 1, Reason: "fuzz"}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromId: 7, ToId: 2, Ref: 1, Reason: "normal"}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_EXIT, ToId: 1, Reason: "fuzz"}}),
 		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: 99}}, &outEnv{}),
 	}
 }
@@ -185,7 +185,7 @@ func FuzzDispatch(f *testing.F) {
 		synctest.Test(t, func(t *testing.T) {
 			n, pending := fuzzNode(t)
 			for i, env := range fr.GetEnvelopes() {
-				n.dispatch(nil, "b", nil, env, bodyTypeOf(types[i]), nil)
+				n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, env, bodyTypeOf(types[i]), nil)
 			}
 			synctest.Wait()
 			// A pending call is answered once at most, and with a result a
@@ -222,11 +222,7 @@ func answeredEmpty(fr *procv1.Frame, types []string, ref uint64) bool {
 // Guards I18.
 func FuzzServeLink(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
-		// As b's dialer writes them to a, both of incarnation 1.
-		e := frameEncoder{self: 1, to: 1}
-		types, _ := bodyTypes(fr)
-		dialed, _ := built(&e, queueable(fr.GetEnvelopes(), types)...)
-		b, err := e.append(nil, dialed)
+		b, err := proto.Marshal(fr)
 		if err != nil {
 			f.Fatal(err)
 		}

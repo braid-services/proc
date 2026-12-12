@@ -56,7 +56,11 @@ func (n *Node) send(ctx context.Context, from PID, sender *proc, to dest, body p
 	if err := n.encode(env, body); err != nil {
 		return err
 	}
-	return n.route(ctx, pid.Node, env)
+	if err := n.route(ctx, pid.Node, env); !targetGone(err) {
+		return err
+	}
+	n.deadLetter(from, pid, body, ReasonNoProc) // as its node would find it
+	return nil
 }
 
 func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) error {
@@ -71,7 +75,10 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 	}
 	env := wire(procv1.Kind_KIND_EXIT, from, pid, name)
 	env.Reason = wireText(reason)
-	return n.route(ctx, pid.Node, env)
+	if err := n.route(ctx, pid.Node, env); !targetGone(err) {
+		return err
+	}
+	return nil
 }
 
 // route queues env on the link to node, dialing it if needed. ctx bounds the
@@ -79,7 +86,9 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 // Exit, pass their caller's ctx; everything else passes
 // context.Background(): replies, monitors, Downs, a process's SendTo and
 // Exit wait for the dial, which Config.DialTimeout bounds.
-// While dials to node are backed off, route fails at once.
+// While dials to node are backed off, route fails at once. It is ErrNoProc
+// if env's target went with an earlier incarnation of node (see
+// outLink.reaches).
 func (n *Node) route(ctx context.Context, node string, env *outEnv) error {
 	l, err := n.getOut(ctx, node)
 	if err != nil {
@@ -119,6 +128,9 @@ func (n *Node) routeOrCut(node string, env *outEnv, via *inLink, dispatching boo
 	}
 	if le, ok := errors.AsType[*LinkError](err); ok && via != nil {
 		via.abort(le.Err)
+	}
+	if targetGone(err) {
+		return nil // who asked went with its node
 	}
 	return err
 }

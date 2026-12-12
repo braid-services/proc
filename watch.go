@@ -146,7 +146,8 @@ func (p *proc) Monitor(target Target) Ref {
 // of a peer's process is recorded only once the link it goes on is known: a
 // session with the peer that ends while it waits for a dial is not one it
 // went on, so its end does not fire it. One that cannot be sent is Down at
-// once, with noconnection; one that gets no link to the peer cuts the
+// once, with noconnection, or with noproc if its target went with an earlier
+// incarnation of the peer; one that gets no link to the peer cuts the
 // peer's link to this node, current then, which is the session it would
 // have gone on (I38). If p no longer holds it once it is sent, taken back by an
 // Unlink or p's exit that may have come before it on target, it is taken
@@ -183,7 +184,11 @@ func (p *proc) placeWatch(target monitorTarget, ref Ref, record func() bool) {
 		}
 	}
 	if err != nil {
-		n.deliverDown(pid, p.pid, ref.ID, ReasonNoConnection)
+		reason := ReasonNoConnection
+		if targetGone(err) {
+			reason = ReasonNoProc
+		}
+		n.deliverDown(pid, p.pid, ref.ID, reason)
 		return
 	}
 	if !p.holds(ref) {
@@ -415,13 +420,18 @@ func (n *Node) deliverDown(from, to PID, ref uint64, reason string) {
 		return
 	}
 	r := Ref{Node: n.id.Name, ID: ref}
-	switch t, link, ok := p.dropWatch(r, from.Node); {
-	case !ok: // demonitored or unlinked meanwhile, or not from's to end
-	case link:
-		p.exitSignal(from, t.shown(), reason)
-	default:
-		p.push(item{from: from, down: &Down{Ref: r, PID: from, Name: t.shown(), Reason: reason}})
+	t, link, ok := p.dropWatch(r, from.Node)
+	if !ok {
+		return // demonitored or unlinked meanwhile, or not from's to end
 	}
+	if t.name == "" { // placed on a PID
+		from = t.pid
+	}
+	if link {
+		p.exitSignal(from, t.shown(), reason)
+		return
+	}
+	p.push(item{from: from, down: &Down{Ref: r, PID: from, Name: t.shown(), Reason: reason}})
 }
 
 // Wait waits until a process of this node exits, or ctx is done, and

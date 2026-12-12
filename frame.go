@@ -27,8 +27,6 @@ type frameIn struct {
 	frame   procv1.Frame
 	bufs    *frameBufs          // while a frame is read
 	types   map[string]bodyType // the body types registered here, by name
-
-	from, self uint64 // the incarnations of the link's ends: its dialer's and this node's
 }
 
 // frameBufs are what a link reads a frame with: its bytes, and the envelopes
@@ -182,8 +180,8 @@ func (f *frameIn) decode() {
 	}
 }
 
-// envelopes are the frame's, parsed from its bytes, in order and as sent,
-// with the type of each one's body; or an error and none of them if it does
+// envelopes are the frame's, parsed from its bytes, in order, with the type
+// of each one's body; or an error and none of them if it does
 // not decode as a Frame, names a body type it lacks, or did not arrive as
 // bytes: a frame is dispatched whole or not at all. They and their bodies
 // are good until Reset, and f takes no other frame till then.
@@ -228,26 +226,24 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, []bodyType, error) {
 	for i := range fb.envs {
 		fb.ptrs = append(fb.ptrs, &fb.envs[i])
 	}
-	if err := f.asSent(fb); err != nil {
+	if err := fb.typeBodies(); err != nil {
 		return nil, nil, err
 	}
 	return fb.ptrs, fb.bodies, nil
 }
 
-// asSent turns fb's envelopes from the wire's form into what their sender
-// sent: each body type named by its index into fb.types, which it notes in
-// fb.bodies, and each incarnation XORed back (wireFrom, wireTo).
-func (f *frameIn) asSent(fb *frameBufs) error {
-	for _, env := range fb.ptrs {
+// typeBodies notes in b.bodies the type of each envelope's body, which the
+// envelope names by its place in b.types.
+func (b *frameBufs) typeBodies() error {
+	for _, env := range b.ptrs {
 		var t bodyType
-		if i := env.GetBodyTypeIndex(); i != 0 {
-			if uint(i) > uint(len(fb.types)) {
+		if i := env.GetBodyType(); i != 0 {
+			if uint(i) > uint(len(b.types)) {
 				return errTypeIndex
 			}
-			t, env.BodyTypeIndex = fb.types[i-1], 0
+			t = b.types[i-1]
 		}
-		fb.bodies = append(fb.bodies, t)
-		env.FromIncarnation, env.ToIncarnation = wireFrom(env, f.from), wireTo(env, f.self)
+		b.bodies = append(b.bodies, t)
 	}
 	return nil
 }
@@ -311,21 +307,17 @@ func setVarint(env *procv1.Envelope, num protowire.Number, v uint64) {
 	case 1:
 		env.Kind = procv1.Kind(v)
 	case 2:
-		env.FromIncarnation = v
+		env.Status = procv1.Status(v)
 	case 3:
 		env.FromId = v
 	case 4:
-		env.ToIncarnation = v
-	case 5:
 		env.ToId = v
-	case 7:
+	case 6:
 		env.Ref = v
 	case 8:
-		env.Status = procv1.Status(v)
-	case 13:
+		env.BodyType = uint32(v)
+	case 10:
 		env.TimeoutNanos = int64(v)
-	case 14:
-		env.BodyTypeIndex = uint32(v)
 	}
 }
 
@@ -333,13 +325,13 @@ func setVarint(env *procv1.Envelope, num protowire.Number, v uint64) {
 // is unknown, and dropped.
 func setBytes(env *procv1.Envelope, num protowire.Number, v []byte) (err error) {
 	switch num {
-	case 6:
+	case 5:
 		env.ToName, err = text(v)
-	case 9:
+	case 7:
 		env.Reason, err = text(v)
-	case 11:
+	case 9:
 		env.Body = v[:len(v):len(v)] // an append copies it
-	case 15:
+	case 11:
 		err = setMetadata(env, v)
 	}
 	return err

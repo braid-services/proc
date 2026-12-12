@@ -1,4 +1,2 @@
 go test fuzz v1
 []byte("\xe8\xe8\xe8\xcb00")
-uint64(0)
-uint64(0)

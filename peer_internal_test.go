@@ -144,7 +144,7 @@ func TestAFrameWakesEachProcessItQueuedTo(t *testing.T) {
 			if err := encodeBody(env, &testpb.Ping{N: int64(i)}); err != nil {
 				t.Fatal(err)
 			}
-			envs, types = append(envs, &env.Envelope), append(types, bodyTypeOf(env.bodyType))
+			envs, types = append(envs, &env.Envelope), append(types, bodyTypeOf(env.typeName))
 		}
 		l := &inLink{peer: NodeID{Name: "b", Incarnation: 1}, done: make(chan struct{})}
 		if !l.deliver(n, envs, types) {
@@ -350,14 +350,14 @@ func TestLostEnvelopes(t *testing.T) {
 		n.pendingMu.Lock()
 		n.pending[7] = pc
 		n.pendingMu.Unlock()
-		l := testOutLink(t, n, NodeID{Name: "b"})
+		l := testOutLink(t, n, NodeID{Name: "b", Incarnation: 2})
 		send := wire(procv1.Kind_KIND_SEND, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b", Incarnation: 2, ID: 4}, "")
 		if err := encodeBody(send, &procv1.Hello{Node: "x"}); err != nil {
 			t.Fatal(err)
 		}
 		call := wire(procv1.Kind_KIND_CALL, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b"}, "stock")
 		call.Ref = 7
-		for _, env := range []*outEnv{send, call, wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, "")} {
+		for _, env := range []*outEnv{send, call, wire(procv1.Kind_KIND_MONITOR, PID{}, PID{Incarnation: 2}, "")} {
 			_ = l.send(env)
 		}
 		if q := l.info().Queued; q != 3 {
@@ -475,7 +475,7 @@ func TestFrameSplitting(t *testing.T) {
 		}
 		// A body type is in a frame's table once, and only with an envelope
 		// that fits.
-		a, b := &outEnv{bodyType: "a.T"}, &outEnv{bodyType: "b.Type"}
+		a, b := &outEnv{typeName: "a.T"}, &outEnv{typeName: "b.Type"}
 		if n, _ := fit(size(a, b, a), a, b, a, a); n != 3 {
 			t.Fatalf("a type counted again: %d", n)
 		}

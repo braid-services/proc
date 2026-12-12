@@ -37,12 +37,11 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 			answered <- err
 		}()
 		call := queued()
-		reply := &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: call.GetFromIncarnation(), ToId: call.GetFromId(),
-			FromIncarnation: 2, FromId: 1, Ref: call.GetRef(), Status: procv1.Status_STATUS_OK}}
+		reply := &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Ref: call.GetRef(), Status: procv1.Status_STATUS_OK}}
 		if err := encodeBody(reply, &ping{}); err != nil {
 			t.Fatal(err)
 		}
-		n.dispatch(nil, "b", nil, &reply.Envelope, bodyTypeOf(reply.bodyType), nil)
+		n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &reply.Envelope, bodyTypeOf(reply.typeName), nil)
 		if err := <-answered; err != nil {
 			t.Fatal(err)
 		}

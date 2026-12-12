@@ -518,12 +518,19 @@ not exist, or cannot be reached.
 Nothing addressed to a process of an earlier incarnation of a node reaches a
 process of a later one.
 
-- **Enforced by:** `lookup` (a PID's incarnation), `dispatchReply` (a reply to
-  an earlier incarnation's call is dropped)
-- **Guards:** TestMonitorReasons, TestKillAndRestart
+- **Enforced by:** `outLink.reaches`: an envelope does not say which
+  incarnation its target is of, so none goes on a link that reaches another;
+  `lookup`, for a PID of this node
+- **Guards:** TestMonitorReasons, TestKillAndRestart,
+  TestALinkCarriesNothingForAnotherIncarnation,
+  TestAnAnswerQueuedOnADialGoesToItsIncarnationAlone
 - **FuzzScenario:** never to a process of a node that restarted since
-- **Broken on purpose:** `lookup` ignored a PID's incarnation:
-  TestMonitorReasons (stale incarnation), TestKillAndRestart.
+- **Broken on purpose:** `reaches` let what is for an earlier incarnation go:
+  TestMonitorReasons (stale incarnation), TestKillAndRestart,
+  TestReplyToAnEarlierIncarnationIsDropped,
+  TestALinkCarriesNothingForAnotherIncarnation,
+  TestAnAnswerQueuedOnADialGoesToItsIncarnationAlone. It took one of a later
+  incarnation for gone: TestALinkCarriesNothingForAnotherIncarnation.
 
 ## I23 No user code under a lock, and one lock order
 
@@ -615,7 +622,7 @@ A change to the wire, `proc.proto` or the handshake's metadata keys
 (`link.go`'s `md` constants), bumps `protoVersion`, and the release notes
 say whether nodes of the last release and this one can share a cluster.
 
-- **Enforced by:** `protoVersion`, checked by `handshake` and `dialerOf`;
+- **Enforced by:** `protoVersion`, which `dialerOf` checks of each dialer;
   the hash of each version's wire in `wireHashes`
 - **Guards:** TestTheWireChangesWithItsVersion
 - **Broken on purpose:** the handshake's session key renamed, with
@@ -655,8 +662,8 @@ A call is answered once, with the answer to its own request or an error.
   takes only a call that went to its peer, `deliverReply`) and the
   callee's open calls (taken once by `Reply`, `terminate`,
   `failLocalCalls`; a `Reply` that finds its call taken answers nothing);
-  `answer` never blocks; a reply to an earlier incarnation's call is
-  dropped
+  `answer` never blocks; a reply to an earlier incarnation's call does not
+  go out (`outLink.reaches`)
 - **Guards:** TestReplyToAnEarlierIncarnationIsDropped,
   TestDispatchMalformed, TestLostEnvelopes, TestSecondLocalAnswerIsDropped,
   TestRemoteByPIDAndName, TestASecondReplyIsDropped,
@@ -949,29 +956,26 @@ processes is the incarnation, then the ID.
 ## I45 A frame is dispatched as its dialer sent it, whole or not at all
 
 A frame a link reads is dispatched as `proto.Unmarshal` decodes it into a
-`Frame`, unknown fields dropped, read as `proc.proto` says: each envelope,
-in order, with its body's type, which it names by its place in the frame's
-`body_types`, and its incarnations XORed back with those of the link's
-ends. A frame the dialer writes is so dispatched as its envelopes were
-queued. A frame that `proto.Unmarshal` does not decode, or whose envelope
+`Frame`, unknown fields dropped: each envelope, in order, with its body's
+type, which it names by its place in the frame's `body_types`. A frame the
+dialer writes is so dispatched as its envelopes were queued. A frame that `proto.Unmarshal` does not decode, or whose envelope
 names a body type past its `body_types`, ends the link, and none of its
 envelopes is dispatched, not even those before the one at fault.
 
 - **Enforced by:** `frameIn`, whose `envelopes` parses the whole frame
   before `deliver` dispatches any of it (`parseEnvelope`, `consumeTag`,
-  `text`) and reads it as sent (`asSent`); `frameEncoder`, which writes
-  what `asSent` reads back
+  `text`) and finds each body's type (`typeBodies`); `frameEncoder`, which
+  writes a frame as protobuf does
 - **Guards:** FuzzFrame, TestAFrameThatDoesNotDecodeIsNotDispatched,
   TestAFrameTheDialerWritesReadsBackAsSent
 - **Broken on purpose:** `consumeTag` taking a field number past the
   largest: FuzzFrame. `text` taking what is not UTF-8: FuzzFrame,
   TestAFrameThatDoesNotDecodeIsNotDispatched. The reader dispatching the
   envelopes parsed before one that did not decode:
-  TestAFrameThatDoesNotDecodeIsNotDispatched. `asSent` taking an index
-  past the frame's body types: FuzzFrame. The dialer XORing
-  `to_incarnation` with its own incarnation:
-  TestAFrameTheDialerWritesReadsBackAsSent, and tests across nodes
-  (TestReplacedLinkDownsFirst, TestPolicySeesOps). The dialer keeping a
+  TestAFrameThatDoesNotDecodeIsNotDispatched. `typeBodies` taking a place
+  past the frame's body types: FuzzFrame. The dialer writing `to_id` as
+  `from_id`: FuzzFrame, TestAFrameTheDialerWritesReadsBackAsSent. The dialer
+  keeping a
   frame's body types for the next: TestAFrameTheDialerWritesReadsBackAsSent.
 
 ## I46 A process's name and its PID come and go as one

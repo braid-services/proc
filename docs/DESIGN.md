@@ -98,7 +98,7 @@ ref := p.Monitor(proc.Name{Node: "billing-2", Name: "ledger"})
 | Path | What it holds |
 |---|---|
 | `braid.services/proc` | the package: `Node`, `Process`, addresses, `Send`, `Call`, `Monitor`, `Link`, `Exit`, links between nodes, admission, discovery interfaces, `Hooks` and the snapshots |
-| `proto/braid/proc/v1` | the wire: `proc.proto`, Go package `procv1` |
+| `proto/braid/proc/v1` | the wire: `proc.proto`; and `pid.proto`, a `PID` for an application's own messages; Go package `procv1` |
 | `proctest` | clusters over bufconn: `New`, `Partition`, `Heal`, `Kill`, `Restart` |
 | `internal/testpb` | the tests' messages, `braid.proc.test.v1` |
 | `spec/` | the model of links and sessions, in Quint |
@@ -155,11 +155,12 @@ ones. The start time grows as long as the clocks of the hosts a node starts
 on agree to within the time between two starts.
 
 A PID carries its node's incarnation, so a PID from before a restart names
-a different process: delivery looks a process up by incarnation and ID, and
-one of another incarnation is no process (I22). It gets `Down{noproc}`, a
-call `ErrNoProc`, a message a dead letter, never delivery to a stranger. A
-reply to a call an earlier incarnation of this node made is dropped, since
-the new incarnation reuses its refs. Erlang has creation numbers for the
+a different process: a node sends a peer only what is for the incarnation its
+link reaches, and looks a process of its own up by incarnation and ID, so
+one of an earlier incarnation is no process (I22). A watch of it gets
+`Down{noproc}`, a call `ErrNoProc`, and a message is a dead letter, as the
+call is, never delivered to a stranger. A reply to a call by an earlier incarnation of a
+peer is dropped too, since the new incarnation reuses its refs. Erlang has creation numbers for the
 same reason; Proto.Actor and GoAkt do not, and both have issues about stale
 references after restarts.
 
@@ -405,16 +406,16 @@ message Frame {                                      // everything queued since 
 
 message Envelope {                                   // one flat message, decoded cheaply
   Kind kind = 1;                                     // send, call, reply, monitor, demonitor, down, exit
-  uint64 from_incarnation = 2; uint64 from_id = 3;   // on the node that opened the link; a reply sends neither
-  uint64 to_incarnation = 4;   uint64 to_id = 5;     // on the node that accepted it; incarnations XORed (below)
-  string to_name = 6;
-  uint64 ref = 7; Status status = 8; string reason = 9;
-  uint32 body_type_index = 14; bytes body = 11;      // the message's type, its place in body_types, and its encoding
-  int64 timeout_nanos = 13;                          // a call's time left, not its deadline
-  map<string, string> metadata = 15;                 // trace context, tenant ...
+  Status status = 2;                                 // a reply's
+  uint64 from_id = 3;                                // on the node that opened the link; a reply sends none
+  uint64 to_id = 4; string to_name = 5;              // on the node that accepted it; a reply sends neither
+  uint64 ref = 6; string reason = 7;
+  uint32 body_type = 8; bytes body = 9;              // the message's type, its place in body_types, and its encoding
+  int64 timeout_nanos = 10;                          // a call's time left, not its deadline
+  map<string, string> metadata = 11;                 // trace context, tenant ...
 }
 
-message Hello { string node = 1; uint64 incarnation = 2; uint32 version = 3; uint64 session = 4; }
+message Hello { string node = 1; uint64 incarnation = 2; uint64 session = 3; }
 
 // Status: OK, ERROR (the handler's error, in reason), NOPROC, TYPE, MAILBOX_FULL.
 ```
@@ -431,46 +432,34 @@ What an envelope carries, and why:
   split the batch, and the codec writes the frame as the encoder sized it.
   A message is
   checked as it is sent, against `Config.MaxMessageSize` less
-  `frameOverhead` (48 bytes), which bounds what the wire adds to its
+  `frameOverhead` (32 bytes), which bounds what the wire adds to its
   protobuf size (below).
-- **What repeats goes once, or not at all.** The dialer's codec
-  (`frameCodec`) writes a frame itself (`frameEncoder`), not through
-  protobuf. It names each body type once a frame, in `body_types`, and an
-  envelope its type by its place there, from 1 (`body_type_index`). It
-  XORs each incarnation with that of its end of the link, the dialer's for
-  `from_incarnation` and the server's for `to_incarnation`, both known
-  from the handshake, so the node and its processes as each runs now send
-  none; a `Down` for a process of an earlier incarnation sends the
-  difference, and one for a name no process held, from incarnation 0, the
-  dialer's. A reply names no sender and a target by name no
-  incarnation, so their 0 goes as it is: the reader tells them by kind and
-  by `to_name`, which the XOR leaves alone. A send of a 4-byte message to
-  a PID from a process takes 16 bytes in a frame of many, rather than 59,
-  and 41 alone; from the node itself, 14 rather than 57. The encoder
-  writes envelopes as `encode` and `wire` built them, their text UTF-8,
-  which the peer reads. A frame's table is its own: two frames
+- **A body type goes once a frame.** A frame names each type its envelopes
+  carry once, in `body_types`, and an envelope its body's by its place
+  there, from 1 (`body_type`). A frame's table is its own: two frames
   concatenated, as protobuf merges them, are one frame, whose second half
-  names the first's types. A link's queue holds each envelope with its
+  names the first's types. The dialer's codec (`frameCodec`) writes a frame
+  as protobuf does, only quicker (`frameEncoder`): each envelope is sized
+  once, to split the batch, and written by hand, as `encode` and `wire`
+  built it, its text UTF-8. A link's queue holds each envelope with its
   type's name (`outEnv`), and the encoder gives a frame's envelopes their
-  indexes and the frame its table, so an interceptor reads both as they go
-  out. gRPC may read a frame after `Send` returns, so a frame's list of
-  envelopes is its own, and its table is never changed: one that names the
-  same types as the last frame's shares it. The queue's own buffers hold no
-  frame's list, so the writer and the producers pass two of them back and
-  forth (`linkQueue.recycle`).
+  places and the frame its table. gRPC may read a frame after `Send`
+  returns, so a frame's list of envelopes is its own, and its table is
+  never changed: one that names the same types as the last frame's shares
+  it. The queue's own buffers hold no frame's list, so the writer and the
+  producers pass two of them back and forth (`linkQueue.recycle`).
 - **A frame is read as its bytes.** The inbound reader receives each frame
   into a `frameIn`, whose protobuf methods, which gRPC's codec unmarshals
   through, copy the frame's encoding into a buffer rather than decode a
   `Frame`. The reader parses the envelopes into structs, each body aliasing
   the buffer until it is dispatched, names a body type registered in the
-  binary with one string per link, and reads each envelope back as sent,
-  its body type from the frame's table and its incarnations XORed back
-  (`asSent`): a message to a PID, of a registered type and with no
-  metadata, costs no allocation until its body is decoded. It parses the
-  whole frame before it dispatches any of it, and refuses what
-  `proto.Unmarshal` refuses and an index past the frame's body types, so
-  a frame that does not decode is not dispatched at all (I45). Once the frame is dispatched, the buffer
-  and the structs go back to a pool (`framePool`) that the collector
+  binary with one string per link, and finds each body's type in the
+  frame's table (`typeBodies`): a message to a PID, of a registered type
+  and with no metadata, costs no allocation until its body is decoded. It
+  parses the whole frame before it dispatches any of it, and refuses what
+  `proto.Unmarshal` refuses and a `body_type` past the frame's table, so a
+  frame that does not decode is not dispatched at all (I45). Once the frame
+  is dispatched, the buffer and the structs go back to a pool (`framePool`) that the collector
   empties, so a busy link reuses them and an idle one holds none; ones a
   frame grew past 4 MiB, or that held more than 16,384 envelopes, more
   than a frame of the writer's, are not kept. The reader reuses the
@@ -483,23 +472,34 @@ What an envelope carries, and why:
   wire is not the package's to offer. On the dialer, the codec writes only the
   list of envelopes its encoder built a frame of last, and refuses another
   list or one appended to, which ends the link as a write that failed. It
-  writes each envelope under the length and body-type index the encoder gave
-  it, and refuses the frame as well once an envelope turns out another size or
-  body type, or the table another size (`append`), so a frame goes out
-  readable as the encoder sized it; an envelope changed in any other way, or
-  another of its size and type in its slot, is written as it is. The encoder
-  forgets a frame once `Send` returns, so one that an interceptor forwards
-  after its own `SendMsg` returned is refused too. On the server, a frame read
-  through reflection is its bytes decoded once into a `Frame` as the wire has
-  it, body types by index and incarnations XORed; `proto.Size` and
-  `proto.Marshal` read the bytes as they arrived, and the bytes are what is
-  dispatched, whatever reflection changed. A frame the server's codec fills
-  through reflection rather than unmarshal through its protobuf methods, as
-  gRPC's codec does, ends the link, undispatched; protobuf-go's `protoreflect`
-  build tag makes gRPC's codec such a one.
-- **No node names.** Every envelope on a link goes from a process of the
-  node that opened it to one of the node that accepted it, so PIDs travel as
-  incarnation and ID, and the reader fills the node names in.
+  writes each envelope under the length the encoder gave it, and refuses the
+  frame as well once an envelope turns out another size or body type, or the
+  table another size (`append`), so a frame goes out readable as the encoder
+  sized it; an envelope changed in any other way, or another of its size and
+  type in its slot, is written as it is. The encoder forgets a frame once
+  `Send` returns, so one that an interceptor forwards after its own `SendMsg`
+  returned is refused too. On the server, a frame read through reflection is
+  its bytes decoded once into a `Frame`; `proto.Size` and `proto.Marshal` read
+  the bytes as they arrived, and the bytes are what is dispatched, whatever
+  reflection changed. A frame the server's codec fills through reflection
+  rather than unmarshal through its protobuf methods, as gRPC's codec does,
+  ends the link, undispatched; protobuf-go's `protoreflect` build tag makes
+  gRPC's codec such a one.
+- **No nodes, only IDs.** Every envelope on a link goes from a process of the
+  node that opened it to one of the node that accepted it, and a link joins
+  one incarnation of each, which the handshake told both. So a PID travels
+  as its ID, and the reader fills in the rest: a send of a 4-byte message to
+  a PID from a process takes 16 bytes in a frame of many, and 41 alone. What
+  is for another incarnation of the peer than the one a link reaches does not
+  go on it (`outLink.reaches`, I22), as the process with that ID there, or
+  the call with that ref, would take it for its own. One of an earlier
+  incarnation is gone, so the sending node answers as the peer would: a
+  message or a call is a dead letter, the call failing with `ErrNoProc`, a
+  watch fires with `noproc`, and a reply, a `Down` or an exit is dropped. One of a later
+  incarnation may be running, on a node this link does not reach: a message
+  or a call to it fails with `ErrNoConnection`, unsent, and a watch fires with
+  `noconnection`, until a link to that incarnation replaces this one. A
+  `Down` for a name no process holds has ID 0, and names the node alone.
 - **Bodies are `proto.Message`**, sent as the type's full name and its
   encoding, and decoded through protobuf's global registry: generated types
   register themselves, so there is no registration step. An inbound link
@@ -521,10 +521,10 @@ What an envelope carries, and why:
   to the callee's own sends and calls, as metadata is; cancellation does not
   travel, only the deadline.
 - **Every field has a reader.** Fields are kept only where the receiving
-  node reads them: a reply sends no `from_incarnation` or `from_id`, since
-  its call is found by its `ref`, and a full mailbox has its own status
-  rather than a reason the receiver had to compare. `message PID` is in the proto
-  for applications' and extensions' own messages; the node protocol never
+  node reads them: a reply names neither process, since its call is found by
+  its `ref`, and a full mailbox has its own status rather than a reason the
+  receiver had to compare. `message PID`, in a file of its own (`pid.proto`),
+  is for applications' and extensions' own messages; the node protocol never
   sends it.
 
 ### The handshake
@@ -543,11 +543,12 @@ it answers, in this order:
 | `Config.Admit` admits it, and gives the `Policy` for the link | `PermissionDenied` |
 | it is not an incarnation older than the newest the server has seen (I09) | `FailedPrecondition` |
 
-Then the server sends its one message, a `Hello`: its name, incarnation,
-version, and the larger of its own count of ended sessions and the dialer's,
-its own taken as 0 for an incarnation it has not met before. After that it
-only reads. The dialer checks that the `Hello` is of its version, naming
-the node it dialed, with a count no larger than `MaxUint64/2`. It takes
+Then the server sends its one message, a `Hello`: its name, its
+incarnation, and the larger of its own count of ended sessions and the
+dialer's, its own taken as 0 for an incarnation it has not met before. After
+that it only reads. The dialer checks that the `Hello` names the node it
+dialed, with a count no larger than `MaxUint64/2`; of the version it needs
+no word, as a server of another has refused it. It takes
 the server's word for its name: that the server is that node is for the
 dial's credentials (see [Admission](#admission)).
 
@@ -560,7 +561,7 @@ checked before it is queued, where its sender can be told (I20):
 
 | What | Rule |
 |---|---|
-| a message or a call | one that encodes, metadata included, larger than `Config.MaxMessageSize` (4 MiB by default, gRPC's own, at least 64 KiB) less the 48 bytes its frame may add fails with `ErrTooLarge`; metadata that is not valid UTF-8 fails to encode. Neither is sent. Local sends are not limited |
+| a message or a call | one that encodes, metadata included, larger than `Config.MaxMessageSize` (4 MiB by default, gRPC's own, at least 64 KiB) less the 32 bytes its frame may add fails with `ErrTooLarge`; metadata that is not valid UTF-8 fails to encode. Neither is sent. Local sends are not limited |
 | a reply | cannot be refused, or a caller would wait for ever: one that does not encode or fit reaches the caller as that error (`ErrTooLarge`, which `Reply` returns too) |
 | an exit reason, a handler's error | travels cut to 16 KiB, its invalid UTF-8 replaced |
 | a process name | one that could not travel is refused by `WithName`, so no process holds it; addressed anyway, it travels as no name, and the peer answers as for a process that does not exist, never as for another one |
@@ -586,8 +587,8 @@ sequenceDiagram
     participant B as node b
     A->>B: open Link (braid-node, braid-incarnation, braid-version, braid-session)
     Note over B: checks version, name and count, Admit refuses or gives the Policy, and an older incarnation of a is refused
-    B-->>A: Hello (node, incarnation, version, sessions ended)
-    Note over A: version, node, count: which session this link belongs to
+    B-->>A: Hello (node, incarnation, sessions ended)
+    Note over A: node, count: which session this link belongs to
     Note over B: the link goes in once no change to a's links is under way (settling)
     Note over A,B: a sends to b on this stream
     B->>A: open Link the other way, on b's first send to a
@@ -980,8 +981,8 @@ that returns nil has seen every part done (I11).
 
 ### The protocol's version
 
-The handshake carries `protoVersion` both ways, and a node refuses a peer of
-another. A change to `proc.proto` or to the handshake's metadata keys bumps
+The dialer sends its `protoVersion` in the handshake, and a server refuses
+one of another, so each side of a link speaks the other's. A change to `proc.proto` or to the handshake's metadata keys bumps
 it, and a test holds the two together: it hashes the node protocol's
 descriptor and the keys, and fails until the version is bumped and the new
 hash recorded, or, for a change that leaves the bytes peers send as they
@@ -990,9 +991,10 @@ The release notes say whether nodes of the last release and the new one can
 share a cluster.
 
 `protoVersion` is 3, the wire of the release after v0.4.3. Version 2, the
-wire of v0.4.0 to v0.4.3, sent the server's `Hello` in a `Frame`. Version 1,
-the wire of v0.1.0 to v0.3.2, named each envelope's body type in full and
-sent incarnations as they were.
+wire of v0.4.0 to v0.4.3, sent the server's `Hello` in a `Frame`, and the
+incarnations of an envelope's processes, XORed with those of the link's
+ends. Version 1, the wire of v0.1.0 to v0.3.2, named each envelope's body
+type in full.
 
 ## Links, monitors and exits
 
@@ -1079,8 +1081,9 @@ its error means only that the message could not leave its node: it could
 not be encoded or was too large, the peer could not be reached or its link
 was full, or ctx ended while it waited for a dial. A message
 to a process that does not exist, that does not take its type, or whose
-mailbox is full is a dead letter, counted in `NodeInfo.DeadLetters` and
-passed to `Hooks.OnDeadLetter`, as are messages queued on a link that broke
+mailbox is full is a dead letter of the target's node, or, for a process of
+an earlier incarnation of a peer, of the sender's, counted in
+`NodeInfo.DeadLetters` and passed to `Hooks.OnDeadLetter`, as are messages queued on a link that broke
 before or while writing them. A sender that must know calls.
 
 | Error | Means |

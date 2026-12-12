@@ -137,21 +137,13 @@ func (f *fakeStream) RecvMsg(m any) error {
 	return grpcDecode(fr, m.(proto.Message))
 }
 
-// grpcDecode unmarshals into m what the dialer of the link reading into m
-// writes of fr, as gRPC's codec does.
+// grpcDecode unmarshals fr into m, as gRPC's codec does.
 func grpcDecode(fr *procv1.Frame, m proto.Message) error {
-	return proto.Unmarshal(dialed(fr, m), m)
-}
-
-// dialed is fr as the dialer of the link reading into m writes it, with
-// the incarnations serveLink gave m.
-func dialed(fr *procv1.Frame, m proto.Message) []byte {
-	in := m.(*frameIn)
-	e := frameEncoder{self: in.from, to: in.self}
-	types, _ := bodyTypes(fr)
-	f, _ := built(&e, queueable(fr.GetEnvelopes(), types)...)
-	b, _ := e.append(nil, f) // fails only for a frame changed since built
-	return b
+	b, err := proto.Marshal(fr)
+	if err != nil {
+		return err
+	}
+	return proto.Unmarshal(b, m)
 }
 
 // built is envs as e builds them into one frame, which its codec then
@@ -173,7 +165,7 @@ func bodyTypes(fr *procv1.Frame) ([]string, bool) {
 	var types []string
 	for _, env := range fr.GetEnvelopes() {
 		name := ""
-		if i := int(env.GetBodyTypeIndex()); i > len(fr.GetBodyTypes()) {
+		if i := int(env.GetBodyType()); i > len(fr.GetBodyTypes()) {
 			return nil, false
 		} else if i != 0 {
 			name = fr.GetBodyTypes()[i-1]
@@ -188,9 +180,9 @@ func bodyTypes(fr *procv1.Frame) ([]string, bool) {
 func queueable(envs []*procv1.Envelope, types []string) []*outEnv {
 	var out []*outEnv
 	for i, env := range envs {
-		o := &outEnv{bodyType: types[i]}
+		o := &outEnv{typeName: types[i]}
 		proto.Merge(&o.Envelope, env)
-		o.BodyTypeIndex = 0
+		o.BodyType = 0
 		out = append(out, o)
 	}
 	return out

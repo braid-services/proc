@@ -92,18 +92,14 @@ func nodeAgainst(t *testing.T, peer *fakePeer, dialTimeout time.Duration) *proc.
 }
 
 func TestHandshakeFailures(t *testing.T) {
-	hello := func(node string, version uint32) *procv1.Hello {
-		return &procv1.Hello{Node: node, Incarnation: 1, Version: version}
-	}
 	cases := []struct {
 		name string
 		peer *fakePeer
 		want string
 	}{
 		{"server error", &fakePeer{err: status.Error(codes.PermissionDenied, "no")}, "PermissionDenied"},
-		{"empty hello", &fakePeer{hello: &procv1.Hello{}}, "protocol 0"},
-		{"wrong version", &fakePeer{hello: hello("b", 99)}, "protocol 99"},
-		{"wrong node", &fakePeer{hello: hello("c", wireVersion)}, `reached "c"`},
+		{"empty hello", &fakePeer{hello: &procv1.Hello{}}, `reached ""`},
+		{"wrong node", &fakePeer{hello: &procv1.Hello{Node: "c", Incarnation: 1}}, `reached "c"`},
 		{"no hello", &fakePeer{hang: true}, "no Hello within DialTimeout (200ms): context canceled"},
 	}
 	for _, tc := range cases {
@@ -125,7 +121,7 @@ func TestHandshakeFailures(t *testing.T) {
 func TestDisconnectDropsADialUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		held := make(chan struct{})
-		hello := &procv1.Hello{Node: "b", Incarnation: 1, Version: wireVersion}
+		hello := &procv1.Hello{Node: "b", Incarnation: 1}
 		n := nodeAgainst(t, &fakePeer{hello: hello, held: held}, time.Minute)
 		sent := make(chan error, 1)
 		go func() { sent <- proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
@@ -146,7 +142,7 @@ func TestDisconnectDropsADialUnderWay(t *testing.T) {
 
 // sessionHello is b's Hello, counting ended sessions as given.
 func sessionHello(session uint64) *procv1.Hello {
-	return &procv1.Hello{Node: "b", Incarnation: 1, Version: wireVersion, Session: session}
+	return &procv1.Hello{Node: "b", Incarnation: 1, Session: session}
 }
 
 // A Hello that counts more ended sessions than the node does tells it the

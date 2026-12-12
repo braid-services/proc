@@ -66,15 +66,19 @@ func (n *Node) deadLetter(from, to PID, body proto.Message, reason string) {
 }
 
 // dispatch handles an envelope that arrived on via, the inbound link from
-// peer, with a body of type bt: its sender is a process of peer, its target one of this node. pol,
-// the link's Policy, judges what the peer asks; what it refuses is answered
-// as for a process that does not exist. An answer that cannot go back cuts
+// peer, with a body of type bt: its sender is a process of peer, its target
+// one of this node, each as the two nodes run now. pol, the link's Policy,
+// judges what the peer asks; what it refuses is answered as for a process
+// that does not exist. An answer that cannot go back cuts
 // via (see routeOrCut). With w set, a process queued to is owed its signal
 // in w (see deliver).
-func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelope, bt bodyType, w *wakes) {
-	from := PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
-	to := PID{Node: n.id.Name, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
+func (n *Node) dispatch(via *inLink, peer NodeID, pol Policy, env *procv1.Envelope, bt bodyType, w *wakes) {
+	from := PID{Node: peer.Name, Incarnation: peer.Incarnation, ID: env.GetFromId()}
+	to := PID{Node: n.id.Name, Incarnation: n.id.Incarnation, ID: env.GetToId()}
 	name, ref := env.GetToName(), env.GetRef()
+	if name != "" {
+		to = PID{Node: n.id.Name}
+	}
 	if op := opOf(env.GetKind()); pol != nil && op != 0 && !n.admits(pol, op, to, name) {
 		n.deadLetter(from, to, nil, ReasonDenied)
 		switch op {
@@ -91,12 +95,15 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 	case procv1.Kind_KIND_CALL:
 		n.dispatchCall(via, from, to, name, env, bt, w)
 	case procv1.Kind_KIND_REPLY:
-		n.dispatchReply(peer, to, env, bt)
+		n.dispatchReply(peer.Name, env, bt)
 	case procv1.Kind_KIND_MONITOR:
 		n.deliverMonitor(from, to, name, ref, via)
 	case procv1.Kind_KIND_DEMONITOR:
 		n.deliverDemonitor(from, to, name, ref)
 	case procv1.Kind_KIND_DOWN:
+		if from.ID == 0 { // no process held the name
+			from = PID{Node: peer.Name}
+		}
 		n.deliverDown(from, to, ref, env.GetReason())
 	case procv1.Kind_KIND_EXIT:
 		n.deliverExit(to, name, env.GetReason())
@@ -135,13 +142,8 @@ func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.
 }
 
 // dispatchReply hands a peer's reply to the call of this node's it answers.
-// A reply to a call of an earlier incarnation of this node, whose refs this
-// one reuses, is dropped: its caller is gone. A body that does not decode
-// fails the call with ErrType.
-func (n *Node) dispatchReply(peer string, to PID, env *procv1.Envelope, bt bodyType) {
-	if to.Incarnation != n.id.Incarnation {
-		return
-	}
+// A body that does not decode fails the call with ErrType.
+func (n *Node) dispatchReply(peer string, env *procv1.Envelope, bt bodyType) {
 	var body proto.Message
 	if bt.name != "" {
 		var err error
