@@ -475,23 +475,26 @@ What an envelope carries, and why:
   received it has returned and the frame is dispatched, so a handler that
   keeps a frame keeps a copy (`proto.Clone` makes a `Frame`), as gRPC asks
   of a stats handler's payload.
-- **A frame is read-only to interceptors.** A stream interceptor or a stats
-  handler may read a link's frames, not change them: changing what is on
-  the wire is not the package's to offer. On the dialer, the codec writes
-  only the list of envelopes its encoder built a frame of last, and
+- **A frame is read-only to interceptors.** A stream interceptor or a
+  stats handler may read a link's frames, not change them: changing what
+  is on the wire is not the package's to offer. On the dialer, the codec
+  writes only the list of envelopes its encoder built a frame of last, and
   refuses another list or one appended to, which ends the link as a write
   that failed. It writes each envelope under the length and body-type
   index the encoder gave it, and refuses the frame as well once an
-  envelope turns out another size or body type (`append`), so a frame
-  goes out readable as the encoder sized it; an envelope changed in any
-  other way, or another of its size and type in its slot, is written as
-  it is. On the server, a frame read through reflection is its
-  bytes decoded once into a `Frame` as the wire has it, body types by
-  index and incarnations XORed; `proto.Size` and `proto.Marshal` read the
-  bytes as they arrived, and the bytes are what is dispatched, whatever
-  reflection changed. A frame the server's codec fills through reflection
-  rather than unmarshal through its protobuf methods, as gRPC's codec does,
-  ends the link, undispatched.
+  envelope turns out another size or body type (`append`), so a frame goes
+  out readable as the encoder sized it; an envelope changed in any other
+  way, or another of its size and type in its slot, is written as it is.
+  The encoder forgets a frame once `Send` returns, so one that an
+  interceptor forwards after its own `SendMsg` returned is refused too. On
+  the server, a frame read through reflection is its bytes decoded once
+  into a `Frame` as the wire has it, body types by index and incarnations
+  XORed; `proto.Size` and `proto.Marshal` read the bytes as they arrived,
+  and the bytes are what is dispatched, whatever reflection changed. A
+  frame the server's codec fills through reflection rather than unmarshal
+  through its protobuf methods, as gRPC's codec does, ends the link,
+  undispatched; protobuf-go's `protoreflect` build tag makes gRPC's codec
+  such a one.
 - **No node names.** Every envelope on a link goes from a process of the
   node that opened it to one of the node that accepted it, so PIDs travel as
   incarnation and ID, and the reader fills the node names in.

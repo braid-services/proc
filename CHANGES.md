@@ -18,15 +18,21 @@ cluster.
     envelopes or appended to its own, or made one of its envelopes another
     size or body type, in place or by putting another in its slot. An
     envelope changed in any other way is written as it is.
+  - On the dialer, an interceptor passes a frame on before its own
+    `SendMsg` returns. One it forwards later, from a goroutine of its own,
+    is refused, which ends the link, and the frame's messages are lost
+    without a dead letter.
   - On the server, what an interceptor changes in a frame through
     reflection is no longer dispatched: the frame's bytes as they arrived
     are.
   - A server codec that fills a frame through reflection, rather than
     unmarshal it through its protobuf methods as gRPC's codec does, ends
-    the link.
+    the link. So does gRPC's own codec in a binary built with protobuf-go's
+    `protoreflect` tag, which turns those methods off: such a node receives
+    nothing from its peers.
 
-  An interceptor that only reads frames, or counts their bytes, needs no
-  change. Metadata belongs in `Hooks.OnSend`, which may add to what a
+  An interceptor that only reads frames, or counts their bytes, and passes
+  them on at once needs no change. Metadata belongs in `Hooks.OnSend`, which may add to what a
   message carries.
 
 ### Changed
