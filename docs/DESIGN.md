@@ -574,7 +574,7 @@ checked before it is queued, where its sender can be told (I20):
 | a message or a call | one that encodes, metadata included, larger than `Config.MaxMessageSize` (4 MiB by default, gRPC's own, at least 64 KiB) less the 32 bytes its frame may add fails with `ErrTooLarge`; metadata that is not valid UTF-8 fails to encode. Neither is sent. Local sends are not limited |
 | a reply | cannot be refused, or a caller would wait for ever: one that does not encode or fit reaches the caller as that error (`ErrTooLarge`, which `Reply` returns too) |
 | an exit reason, a handler's error | travels cut to 16 KiB, its invalid UTF-8 replaced |
-| a process name | one that could not travel is refused by `WithName`, so no process holds it; addressed anyway, it travels as no name, and the peer answers as for a process that does not exist, never as for another one |
+| a process name | one that could not travel is refused by `WithName`, so no process holds it; nothing addressed to it is sent: the sending node answers as for a process that does not exist, never as for another one |
 | a node name, a member's text | a node name is printable ASCII, the only text gRPC metadata carries, with no space at either end, which HTTP/2 forbids, and at most 16 KiB: `NewNode` refuses another, a peer whose name is not gets no link, and a member whose name is not, or whose metadata cannot travel, is not listed in `Members` |
 
 The limit is what this node sends, which every peer's server must take;

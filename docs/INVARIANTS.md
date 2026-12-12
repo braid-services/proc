@@ -466,15 +466,16 @@ A local `Send` allocates nothing and never panics; a configuration error is
 
 Nothing is queued on a link that its peer would refuse: a send or call that
 cannot travel fails (`ErrTooLarge`, invalid UTF-8), an answer is made to
-fit, a name that cannot travel travels as none, never as another; a node
-name is printable ASCII with no space at either end, as gRPC metadata
-carries it: `NewNode` refuses
-another, a peer whose name is not gets no link, and a member whose name is
-not, or whose text cannot travel, is not listed. A new string or unbounded
-field on an envelope goes through one of these.
+fit, a message to a name that cannot travel is not sent and reaches no
+process; a node name is printable ASCII with no space at either end, as gRPC
+metadata carries it: `NewNode` refuses another, a peer whose name is not gets
+no link, and a member whose name is not, or whose text cannot travel, is not
+listed. A new string or unbounded field on an envelope goes through one of
+these.
 
-- **Enforced by:** `encode`, `fits`, `replyEnv`, `wireText`, `wireName`,
-  `validNode` (`NewNode`, `getOut`, `dialerOf`, `recordMember`)
+- **Enforced by:** `encode`, `fits`, `replyEnv`, `wireText`, `wireName` with
+  `outLink.reaches`, `validNode` (`NewNode`, `getOut`, `dialerOf`,
+  `recordMember`)
 - **Guards:** TestMaxMessageSize, TestUnsendableIsRefusedAndTheLinkStays,
   TestUnsendableReplyIsAnError, TestNamesAndReasonsTravelAsText,
   TestPeerTextThatCannotTravel, TestMembers, TestANodeNameIsPrintableASCII
