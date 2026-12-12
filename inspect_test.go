@@ -908,6 +908,7 @@ func TestLinksCountWhatTheyCarry(t *testing.T) {
 			l, _ := linkAs(t, cc, 2, 0)
 			var bytes int
 			var envs []*procv1.Envelope
+			var types []string
 			for _, m := range []proto.Message{&testpb.Ping{N: 1}, wrapperspb.Bytes(make([]byte, 300))} {
 				body, err := proto.Marshal(m)
 				if err != nil {
@@ -916,9 +917,10 @@ func TestLinksCountWhatTheyCarry(t *testing.T) {
 				bytes += len(body)
 				// to's incarnation, a's own, is 0 on the wire.
 				envs = append(envs, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, ToId: to.PID().ID,
-					BodyType: string(proto.MessageName(m)), Body: body})
+					BodyTypeIndex: uint32(len(envs) + 1), Body: body})
+				types = append(types, string(proto.MessageName(m)))
 			}
-			if err := l.stream.Send(&procv1.Frame{Envelopes: envs}); err != nil {
+			if err := l.stream.Send(&procv1.Frame{Envelopes: envs, BodyTypes: types}); err != nil {
 				t.Fatal(err)
 			}
 			recv(t, got)

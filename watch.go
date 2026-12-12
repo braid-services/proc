@@ -338,7 +338,7 @@ func (n *Node) monitor(from PID, to Target, ref uint64, l *outLink) error {
 
 // watchEnv is the envelope of from's watch of pid or name under ref (kind
 // KIND_MONITOR), or of its end (KIND_DEMONITOR).
-func watchEnv(kind procv1.Kind, from, pid PID, name string, ref uint64) *procv1.Envelope {
+func watchEnv(kind procv1.Kind, from, pid PID, name string, ref uint64) *outEnv {
 	env := wire(kind, from, pid, name)
 	env.Ref = ref
 	return env

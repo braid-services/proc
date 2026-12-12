@@ -124,7 +124,7 @@ func (e settleEnv) monitor(fs *fakeStream, inc uint64) (Ref, chan struct{}) {
 	mon.Ref = 42
 	dispatched := make(chan struct{})
 	go func() {
-		fs.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{mon}}
+		fs.recv <- frameOf(mon)
 		fs.recv <- &procv1.Frame{} // taken: the monitor was dispatched
 		close(dispatched)
 	}()
@@ -240,7 +240,7 @@ func TestOldDispatchDoesNotCutTheNewLink(t *testing.T) {
 		if err := encodeBody(call, &procv1.Hello{}); err != nil {
 			t.Fatal(err)
 		}
-		fs1.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{call}}
+		fs1.recv <- frameOf(call)
 		<-e.h.entered
 		e.n.mu.Lock()
 		first := e.n.known("b").in
@@ -294,7 +294,7 @@ func TestReplacedLinkDownsFirst(t *testing.T) {
 		if err := encodeBody(send, &procv1.Hello{}); err != nil {
 			t.Fatal(err)
 		}
-		fs.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{send}}
+		fs.recv <- frameOf(send)
 		fs.recv <- &procv1.Frame{}
 		if first, ok := e.p.mbox.tryPop(); !ok || first.down == nil {
 			t.Fatalf("first item %+v", first)
@@ -327,7 +327,7 @@ func TestFailedDialCutsOnlyTheLinksItAnswers(t *testing.T) {
 		if err := encodeBody(call, &procv1.Hello{}); err != nil {
 			t.Fatal(err)
 		}
-		fs1.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{call}}
+		fs1.recv <- frameOf(call)
 		fs1.recv <- &procv1.Frame{} // dispatched: its noproc waits on a dial
 		<-entered
 		n.mu.Lock()

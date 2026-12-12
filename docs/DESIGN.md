@@ -409,8 +409,7 @@ message Envelope {                                   // one flat message, decode
   uint64 to_incarnation = 4;   uint64 to_id = 5;     // on the node that accepted it; incarnations XORed (below)
   string to_name = 6;
   uint64 ref = 7; Status status = 8; string reason = 9;
-  string body_type = 10; uint32 body_type_index = 14; // the message's full name, or its place in body_types,
-  bytes body = 11;                                    // and its encoding
+  uint32 body_type_index = 14; bytes body = 11;      // the message's type, its place in body_types, and its encoding
   int64 timeout_nanos = 13;                          // a call's time left, not its deadline
   map<string, string> metadata = 15;                 // trace context, tenant ...
 }
@@ -449,10 +448,16 @@ What an envelope carries, and why:
   a PID from a process takes 16 bytes in a frame of many, rather than 59,
   and 41 alone; from the node itself, 14 rather than 57. The encoder
   writes envelopes as `encode` and `wire` built them, their text UTF-8,
-  which the peer reads. A
-  frame's table is
-  its own: two frames concatenated, as protobuf merges them, are one
-  frame, whose second half names the first's types.
+  which the peer reads. A frame's table is its own: two frames
+  concatenated, as protobuf merges them, are one frame, whose second half
+  names the first's types. A link's queue holds each envelope with its
+  type's name (`outEnv`), and the encoder gives a frame's envelopes their
+  indexes and the frame its table, so an interceptor reads both as they go
+  out. gRPC may read a frame after `Send` returns, so a frame's list of
+  envelopes is its own, and its table is never changed: one that names the
+  same types as the last frame's shares it. The queue's own buffers hold no
+  frame's list, so the writer and the producers pass two of them back and
+  forth (`linkQueue.recycle`).
 - **A frame is read as its bytes.** The inbound reader receives each frame
   into a `frameIn`, whose protobuf methods, which gRPC's codec unmarshals
   through, copy the frame's encoding into a buffer rather than decode a
@@ -473,26 +478,25 @@ What an envelope carries, and why:
   received it has returned and the frame is dispatched, so a handler that
   keeps a frame keeps a copy (`proto.Clone` makes a `Frame`), as gRPC asks
   of a stats handler's payload.
-- **A frame is read-only to interceptors.** A stream interceptor or a
-  stats handler may read a link's frames, not change them: changing what
-  is on the wire is not the package's to offer. On the dialer, the codec
-  writes only the list of envelopes its encoder built a frame of last, and
-  refuses another list or one appended to, which ends the link as a write
-  that failed. It writes each envelope under the length and body-type
-  index the encoder gave it, and refuses the frame as well once an
-  envelope turns out another size or body type (`append`), so a frame goes
-  out readable as the encoder sized it; an envelope changed in any other
-  way, or another of its size and type in its slot, is written as it is.
-  The encoder forgets a frame once `Send` returns, so one that an
-  interceptor forwards after its own `SendMsg` returned is refused too. On
-  the server, a frame read through reflection is its bytes decoded once
-  into a `Frame` as the wire has it, body types by index and incarnations
-  XORed; `proto.Size` and `proto.Marshal` read the bytes as they arrived,
-  and the bytes are what is dispatched, whatever reflection changed. A
-  frame the server's codec fills through reflection rather than unmarshal
-  through its protobuf methods, as gRPC's codec does, ends the link,
-  undispatched; protobuf-go's `protoreflect` build tag makes gRPC's codec
-  such a one.
+- **A frame is read-only to interceptors.** A stream interceptor or a stats
+  handler may read a link's frames, not change them: changing what is on the
+  wire is not the package's to offer. On the dialer, the codec writes only the
+  list of envelopes its encoder built a frame of last, and refuses another
+  list or one appended to, which ends the link as a write that failed. It
+  writes each envelope under the length and body-type index the encoder gave
+  it, and refuses the frame as well once an envelope turns out another size or
+  body type, or the table another size (`append`), so a frame goes out
+  readable as the encoder sized it; an envelope changed in any other way, or
+  another of its size and type in its slot, is written as it is. The encoder
+  forgets a frame once `Send` returns, so one that an interceptor forwards
+  after its own `SendMsg` returned is refused too. On the server, a frame read
+  through reflection is its bytes decoded once into a `Frame` as the wire has
+  it, body types by index and incarnations XORed; `proto.Size` and
+  `proto.Marshal` read the bytes as they arrived, and the bytes are what is
+  dispatched, whatever reflection changed. A frame the server's codec fills
+  through reflection rather than unmarshal through its protobuf methods, as
+  gRPC's codec does, ends the link, undispatched; protobuf-go's `protoreflect`
+  build tag makes gRPC's codec such a one.
 - **No node names.** Every envelope on a link goes from a process of the
   node that opened it to one of the node that accepted it, so PIDs travel as
   incarnation and ID, and the reader fills the node names in.
@@ -500,8 +504,8 @@ What an envelope carries, and why:
   encoding, and decoded through protobuf's global registry: generated types
   register themselves, so there is no registration step. An inbound link
   looks a type up once, the first time a frame names it in `body_types`
-  (`frameIn.bodyType`), and hands the type with each envelope to dispatch,
-  which looks up only a name no table resolved. A message whose body's
+  (`frameIn.bodyType`), and hands it with each envelope to dispatch; a type
+  this binary does not register is looked up each time. A message whose body's
   type the receiver does not know, or that does not decode, is a dead
   letter with reason `type`; a call of one is answered `STATUS_TYPE`, which
   its caller gets as `ErrType`.
@@ -985,9 +989,10 @@ were (a comment, a rename), the hash added under the same version (I27).
 The release notes say whether nodes of the last release and the new one can
 share a cluster.
 
-`protoVersion` is 2, the wire of v0.4.0. Version 1, the wire of v0.1.0 to
-v0.3.2, named each envelope's body type in full and sent incarnations as
-they were.
+`protoVersion` is 3, the wire of the release after v0.4.3. Version 2, the
+wire of v0.4.0 to v0.4.3, sent the server's `Hello` in a `Frame`. Version 1,
+the wire of v0.1.0 to v0.3.2, named each envelope's body type in full and
+sent incarnations as they were.
 
 ## Links, monitors and exits
 

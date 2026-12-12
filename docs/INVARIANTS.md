@@ -729,13 +729,15 @@ were written: gRPC may read a message after `Send` returns. An envelope's
 metadata is its own, not a map the application may change once `Send` or
 `Call` has returned.
 
-- **Enforced by:** `drain` hands each batch to the writer, never to be
-  reused; `putBack` copies what it puts back; `send` and `callRemote`
-  copy the metadata into the envelope before they check it
+- **Enforced by:** `frameEncoder.frame` gives each frame a list of
+  envelopes of its own, which no buffer of the queue shares, and `addType`
+  copies the body types of an earlier frame before it changes them; `send`
+  and `callRemote` copy the metadata into the envelope before they check it
 - **Guards:** TestAWrittenFrameKeepsItsEnvelopes,
-  TestAWrittenFrameKeepsItsMetadata
-- **Broken on purpose:** `drain` reused its buffer, cleared and refilled by
-  the next batch: TestAWrittenFrameKeepsItsEnvelopes was written. `send`
+  TestAFramesBodyTypesStayAsTheyWere, TestAWrittenFrameKeepsItsMetadata
+- **Broken on purpose:** The encoder reusing the last frame's list of
+  envelopes: TestAWrittenFrameKeepsItsEnvelopes. `addType` writing over
+  the last frame's body types: TestAFramesBodyTypesStayAsTheyWere. `send`
   and `callRemote` put the caller's map in the envelope, as they did until
   2026-12-04: nothing failed; TestAWrittenFrameKeepsItsMetadata was
   written, and its send, call and OnSend cases fail.
@@ -948,8 +950,8 @@ processes is the incarnation, then the ID.
 
 A frame a link reads is dispatched as `proto.Unmarshal` decodes it into a
 `Frame`, unknown fields dropped, read as `proc.proto` says: each envelope,
-in order, with its body type from the frame's `body_types` when it names
-one by index, and its incarnations XORed back with those of the link's
+in order, with its body's type, which it names by its place in the frame's
+`body_types`, and its incarnations XORed back with those of the link's
 ends. A frame the dialer writes is so dispatched as its envelopes were
 queued. A frame that `proto.Unmarshal` does not decode, or whose envelope
 names a body type past its `body_types`, ends the link, and none of its

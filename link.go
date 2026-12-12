@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -98,12 +97,12 @@ type outLink struct {
 // send queues env for the writer. A message or a call is refused while the
 // link holds as much as Config.MaxQueued and MaxQueuedBytes allow; the rest
 // is queued regardless.
-func (l *outLink) send(env *procv1.Envelope) error {
+func (l *outLink) send(env *outEnv) error {
 	var limit bound
 	if k := env.GetKind(); k == procv1.Kind_KIND_SEND || k == procv1.Kind_KIND_CALL {
 		limit = l.node.linkBound
 	}
-	ok, full := l.q.offer(env, int64(bodySize(env)), limit)
+	ok, full := l.q.offer(env, int64(len(env.GetBody())), limit)
 	switch {
 	case ok:
 		return nil
@@ -148,7 +147,8 @@ func (l *outLink) writeLoop() {
 		}
 		// Everything queued since the last write goes out together: under
 		// load, many envelopes share one gRPC message.
-		if err := l.write(l.q.drain()); err != nil {
+		batch := l.q.drain()
+		if err := l.write(batch); err != nil {
 			wrote() // what it failed to write is reported: quiet need wait no more
 			// EOF says only that the stream has ended: the reader's Recv
 			// says how, cleanly or with the peer's status, and loses the link.
@@ -157,6 +157,7 @@ func (l *outLink) writeLoop() {
 			}
 			return
 		}
+		l.q.recycle(batch)
 		// Sealed as it half-closes: a send that comes later fails at once, as
 		// unsent, rather than wait in a queue nothing will write.
 		if l.closing.Load() && l.q.sealIfEmpty() {
@@ -172,7 +173,7 @@ func (l *outLink) writeLoop() {
 // fail with the peer, as possibly handled. The rest of the batch never
 // went: back on the queue, where closing the link fails its calls as
 // unsent.
-func (l *outLink) write(batch []*procv1.Envelope) error {
+func (l *outLink) write(batch []*outEnv) error {
 	n := l.node
 	for len(batch) > 0 {
 		f, body := l.enc.frame(batch, min(maxFrame, n.cfg.MaxMessageSize))
@@ -255,13 +256,13 @@ func (l *outLink) close(err error) {
 // left alone: the peer learns of a lost reply or Down when its link from
 // this node ends, a lost monitor fires when this node declares the peer
 // down, and a lost exit is lost, as in Erlang.
-func (n *Node) lost(peer string, envs []*procv1.Envelope, unsent error) {
+func (n *Node) lost(peer string, envs []*outEnv, unsent error) {
 	for _, env := range envs {
 		kind := env.GetKind()
 		if kind != procv1.Kind_KIND_SEND && kind != procv1.Kind_KIND_CALL {
 			continue
 		}
-		body, _ := decodeBody(env, nil)
+		body, _ := decodeBody(env.GetBody(), bodyTypeOf(env.bodyType))
 		from := PID{Node: n.id.Name, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
 		to := PID{Node: peer, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
 		n.deadLetter(from, to, body, ReasonNoConnection)
@@ -328,9 +329,9 @@ func (l *inLink) close() {
 	l.end(nil)
 }
 
-// deliver dispatches a frame's envelopes in order, unless the link has
-// closed; it reports whether it did.
-func (l *inLink) deliver(n *Node, envs []*procv1.Envelope, mts []protoreflect.MessageType) bool {
+// deliver dispatches a frame's envelopes, whose bodies are of types, in
+// order, unless the link has closed; it reports whether it did.
+func (l *inLink) deliver(n *Node, envs []*procv1.Envelope, types []bodyType) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.stopped {
@@ -338,16 +339,14 @@ func (l *inLink) deliver(n *Node, envs []*procv1.Envelope, mts []protoreflect.Me
 	}
 	body := 0
 	for i, env := range envs {
-		n.dispatch(l, l.peer.Name, l.policy, env, mts[i], &l.wakes)
-		body += bodySize(env)
+		n.dispatch(l, l.peer.Name, l.policy, env, types[i], &l.wakes)
+		body += len(env.GetBody())
 	}
 	l.wakes.signal()
 	l.messages.Add(uint64(len(envs)))
 	l.bytes.Add(uint64(body))
 	return true
 }
-
-func bodySize(env *procv1.Envelope) int { return len(env.GetBody()) }
 
 // admit is Config.Admit's decision on peer; with no Admit, a refusal.
 func (n *Node) admit(ctx context.Context, peer NodeID) (Policy, error) {
@@ -541,11 +540,11 @@ func (n *Node) readFrame(stream grpc.BidiStreamingServer[procv1.Frame, procv1.He
 	if err := stream.RecvMsg(&l.in); err != nil {
 		return false, err
 	}
-	envs, mts, err := l.in.envelopes()
+	envs, types, err := l.in.envelopes()
 	if err != nil {
 		return false, status.Errorf(codes.Internal, "proc: a frame from %s does not decode: %v", l.peer.Name, err)
 	}
-	return l.deliver(n, envs, mts), nil
+	return l.deliver(n, envs, types), nil
 }
 
 // refuse turns away a link from an old incarnation of a node.

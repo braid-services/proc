@@ -305,11 +305,10 @@ type Envelope struct {
 	Status Status `protobuf:"varint,8,opt,name=status,proto3,enum=braid.proc.v1.Status" json:"status,omitempty"`
 	// A reply's error, or the reason of a down or an exit.
 	Reason string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
-	// The body of a send, a call or a reply: its message type's full name,
-	// or that name's place in the frame's body_types, counted from 1, and its
-	// encoding. A body_type_index names the type whatever body_type says, and
-	// one past the frame's body_types makes the frame undecodable.
-	BodyType      string `protobuf:"bytes,10,opt,name=body_type,json=bodyType,proto3" json:"body_type,omitempty"`
+	// The body of a send, a call or a reply: its message type, as the place
+	// of the type's full name in the frame's body_types, counted from 1, and
+	// its encoding. An index past the frame's body_types makes the frame
+	// undecodable.
 	BodyTypeIndex uint32 `protobuf:"varint,14,opt,name=body_type_index,json=bodyTypeIndex,proto3" json:"body_type_index,omitempty"`
 	Body          []byte `protobuf:"bytes,11,opt,name=body,proto3" json:"body,omitempty"`
 	// A call's time left, in nanoseconds, when it was written: its caller
@@ -412,13 +411,6 @@ func (x *Envelope) GetStatus() Status {
 func (x *Envelope) GetReason() string {
 	if x != nil {
 		return x.Reason
-	}
-	return ""
-}
-
-func (x *Envelope) GetBodyType() string {
-	if x != nil {
-		return x.BodyType
 	}
 	return ""
 }
@@ -537,7 +529,7 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\x03PID\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\x04R\x02id\"\xa3\x04\n" +
+	"\x02id\x18\x03 \x01(\x04R\x02id\"\x86\x04\n" +
 	"\bEnvelope\x12'\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x13.braid.proc.v1.KindR\x04kind\x12)\n" +
 	"\x10from_incarnation\x18\x02 \x01(\x04R\x0ffromIncarnation\x12\x17\n" +
@@ -547,9 +539,7 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\ato_name\x18\x06 \x01(\tR\x06toName\x12\x10\n" +
 	"\x03ref\x18\a \x01(\x04R\x03ref\x12-\n" +
 	"\x06status\x18\b \x01(\x0e2\x15.braid.proc.v1.StatusR\x06status\x12\x16\n" +
-	"\x06reason\x18\t \x01(\tR\x06reason\x12\x1b\n" +
-	"\tbody_type\x18\n" +
-	" \x01(\tR\bbodyType\x12&\n" +
+	"\x06reason\x18\t \x01(\tR\x06reason\x12&\n" +
 	"\x0fbody_type_index\x18\x0e \x01(\rR\rbodyTypeIndex\x12\x12\n" +
 	"\x04body\x18\v \x01(\fR\x04body\x12#\n" +
 	"\rtimeout_nanos\x18\r \x01(\x03R\ftimeoutNanos\x12A\n" +

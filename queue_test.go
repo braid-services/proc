@@ -23,10 +23,10 @@ func refs(items []item) []uint64 {
 }
 
 // env is an envelope told apart by n.
-func env(n uint64) *procv1.Envelope { return &procv1.Envelope{Ref: n} }
+func env(n uint64) *outEnv { return &outEnv{Envelope: procv1.Envelope{Ref: n}} }
 
 // envRefs are the envelopes' n.
-func envRefs(envs []*procv1.Envelope) []uint64 {
+func envRefs(envs []*outEnv) []uint64 {
 	var out []uint64
 	for _, e := range envs {
 		out = append(out, e.GetRef())
@@ -36,8 +36,8 @@ func envRefs(envs []*procv1.Envelope) []uint64 {
 
 // offerUnbounded offers v to q with no bound, as a test queues an envelope
 // by hand.
-func offerUnbounded(q *linkQueue, v *procv1.Envelope) bool {
-	ok, _ := q.offer(v, int64(bodySize(v)), bound{})
+func offerUnbounded(q *linkQueue, v *outEnv) bool {
+	ok, _ := q.offer(v, int64(len(v.GetBody())), bound{})
 	return ok
 }
 
@@ -171,7 +171,8 @@ func TestMailbox(t *testing.T) {
 	})
 }
 
-// A link's queue hands over batches.
+// A link's queue hands over batches, each in a buffer that is its
+// consumer's alone until it gives it back.
 func TestLinkQueueDrains(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newLinkQueue()
@@ -185,18 +186,57 @@ func TestLinkQueueDrains(t *testing.T) {
 		if b := d.drain(); !slices.Equal(envRefs(b), []uint64{3}) {
 			t.Fatalf("batch %v", envRefs(b))
 		}
-		if cap(d.in) != 2 {
-			t.Fatalf("the producers' buffer holds %d, not the first batch's 2", cap(d.in))
-		}
 		offerUnbounded(d, env(4))
 		offerUnbounded(d, env(5))
 		if b := d.drain(); !slices.Equal(envRefs(b), []uint64{4, 5}) || !slices.Equal(envRefs(first), []uint64{1, 2}) {
-			t.Fatalf("batch %v, the first %v", envRefs(b), envRefs(first)) // a batch's buffer never goes back to the producers
+			t.Fatalf("batch %v, the first %v", envRefs(b), envRefs(first))
 		}
 		if d.drain() != nil {
 			t.Fatal("an empty queue drained a batch")
 		}
 	})
+}
+
+// A buffer given back holds no envelope and is the producers' after the
+// next drain, so a queue that is kept up with allocates nothing. One a burst
+// grew is let go, and the empty batch of an empty queue takes no buffer's
+// place.
+func TestLinkQueueRecycles(t *testing.T) {
+	q := newLinkQueue()
+	e := env(1)
+	turn := func() {
+		offerUnbounded(q, e)
+		b := q.drain()
+		q.recycle(b)
+		if b[0] != nil {
+			t.Fatal("a buffer given back holds its envelope")
+		}
+		q.recycle(q.drain())
+	}
+	turn()
+	turn()
+	if n := testing.AllocsPerRun(100, turn); n != 0 {
+		t.Errorf("a queue kept up with allocated %v times a batch", n)
+	}
+
+	// The producers have it then, and it is not given them again before it
+	// is back: the batches drained since are not written over.
+	offerUnbounded(q, env(2))
+	second := q.drain()
+	offerUnbounded(q, env(3))
+	third := q.drain()
+	offerUnbounded(q, env(4))
+	if !slices.Equal(envRefs(second), []uint64{2}) || !slices.Equal(envRefs(third), []uint64{3}) {
+		t.Errorf("batches %v and %v, not given back, were written over", envRefs(second), envRefs(third))
+	}
+
+	for size, kept := range map[int]bool{poolEnvelopes: true, poolEnvelopes + 1: false} {
+		q := newLinkQueue()
+		q.recycle(make([]*outEnv, size))
+		if got := cap(q.spare) == size; got != kept {
+			t.Errorf("a buffer of %d envelopes kept: %t", size, got)
+		}
+	}
 }
 
 // putBack returns items to the front of an open queue, and refuses a closed
@@ -206,14 +246,14 @@ func TestLinkQueuePutBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q := newLinkQueue()
 		offerUnbounded(q, env(3))
-		if !q.putBack([]*procv1.Envelope{env(1), env(2)}) || waiting(q) != 3 {
+		if !q.putBack([]*outEnv{env(1), env(2)}) || waiting(q) != 3 {
 			t.Fatal("put back refused")
 		}
 		if got := q.drain(); !slices.Equal(envRefs(got), []uint64{1, 2, 3}) {
 			t.Fatalf("got %v", envRefs(got))
 		}
 		q.close()
-		if q.putBack([]*procv1.Envelope{env(4)}) {
+		if q.putBack([]*outEnv{env(4)}) {
 			t.Fatal("put back into a closed queue")
 		}
 	})

@@ -63,11 +63,10 @@ message Envelope {
   Status status = 8;
   // A reply's error, or the reason of a down or an exit.
   string reason = 9;
-  // The body of a send, a call or a reply: its message type's full name,
-  // or that name's place in the frame's body_types, counted from 1, and its
-  // encoding. A body_type_index names the type whatever body_type says, and
-  // one past the frame's body_types makes the frame undecodable.
-  string body_type = 10;
+  // The body of a send, a call or a reply: its message type, as the place
+  // of the type's full name in the frame's body_types, counted from 1, and
+  // its encoding. An index past the frame's body_types makes the frame
+  // undecodable.
   uint32 body_type_index = 14;
   bytes body = 11;
   // A call's time left, in nanoseconds, when it was written: its caller

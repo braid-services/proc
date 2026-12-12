@@ -39,7 +39,7 @@ type dialOp struct {
 	// answers are replies and Downs that dispatch made while the dial was
 	// under way, written first once the link is up; cut holds the inbound
 	// links they answer, which a dial that fails cuts. Guarded by n.mu.
-	answers []*procv1.Envelope
+	answers []*outEnv
 	cut     []*inLink
 }
 
@@ -280,7 +280,7 @@ func (n *Node) overtook(l *outLink, d *dialOp) error {
 // whether a session began with it. Once the node has stopped it puts nothing
 // out (ErrNodeStopped). Either way the backoff the dial came after ends.
 // Called with n.mu held.
-func (n *Node) putOut(l *outLink, answers []*procv1.Envelope) (began bool, err error) {
+func (n *Node) putOut(l *outLink, answers []*outEnv) (began bool, err error) {
 	// A link that ends young doubles the wait this dial came after.
 	if r := n.backedOff(l.peer.Name); r != nil {
 		l.wait = r.wait

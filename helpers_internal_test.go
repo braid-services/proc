@@ -148,16 +148,52 @@ func grpcDecode(fr *procv1.Frame, m proto.Message) error {
 func dialed(fr *procv1.Frame, m proto.Message) []byte {
 	in := m.(*frameIn)
 	e := frameEncoder{self: in.from, to: in.self}
-	f, _ := built(&e, fr.GetEnvelopes()...)
+	types, _ := bodyTypes(fr)
+	f, _ := built(&e, queueable(fr.GetEnvelopes(), types)...)
 	b, _ := e.append(nil, f) // fails only for a frame changed since built
 	return b
 }
 
 // built is envs as e builds them into one frame, which its codec then
 // writes, and the frame's size encoded.
-func built(e *frameEncoder, envs ...*procv1.Envelope) (*procv1.Frame, int) {
+func built(e *frameEncoder, envs ...*outEnv) (*procv1.Frame, int) {
 	f, _ := e.frame(envs, math.MaxInt)
 	return f, e.size
+}
+
+// frameOf is a frame of envs.
+func frameOf(envs ...*outEnv) *procv1.Frame {
+	f, _ := built(&frameEncoder{}, envs...)
+	return f
+}
+
+// bodyTypes names the type of each of fr's envelopes' bodies, "" for none;
+// it is false if one is past those fr names.
+func bodyTypes(fr *procv1.Frame) ([]string, bool) {
+	var types []string
+	for _, env := range fr.GetEnvelopes() {
+		name := ""
+		if i := int(env.GetBodyTypeIndex()); i > len(fr.GetBodyTypes()) {
+			return nil, false
+		} else if i != 0 {
+			name = fr.GetBodyTypes()[i-1]
+		}
+		types = append(types, name)
+	}
+	return types, true
+}
+
+// queueable are copies of envs, with bodies of types, as a link's queue
+// holds them.
+func queueable(envs []*procv1.Envelope, types []string) []*outEnv {
+	var out []*outEnv
+	for i, env := range envs {
+		o := &outEnv{bodyType: types[i]}
+		proto.Merge(&o.Envelope, env)
+		o.BodyTypeIndex = 0
+		out = append(out, o)
+	}
+	return out
 }
 
 type fakeClientStream struct {
@@ -185,11 +221,11 @@ func (f *fakeClientStream) CloseSend() error {
 }
 
 // sized is an envelope that encodes to size bytes.
-func sized(t *testing.T, size int) *procv1.Envelope {
+func sized(t *testing.T, size int) *outEnv {
 	t.Helper()
-	env := &procv1.Envelope{Kind: procv1.Kind_KIND_SEND}
+	env := &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_SEND}}
 	for n := size - 8; n <= size; n++ {
-		if env.Body = make([]byte, n); proto.Size(env) == size {
+		if env.Body = make([]byte, n); proto.Size(&env.Envelope) == size {
 			return env
 		}
 	}

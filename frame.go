@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/runtime/protoiface"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
@@ -34,19 +33,13 @@ type frameIn struct {
 
 // frameBufs are what a link reads a frame with: its bytes, and the envelopes
 // parsed from them, each body aliasing the bytes, with its body types, and
-// each envelope's body's type where this binary registers it.
+// the one of each envelope's body.
 type frameBufs struct {
-	buf   []byte
-	envs  []procv1.Envelope
-	ptrs  []*procv1.Envelope
-	types []bodyType
-	mts   []protoreflect.MessageType
-}
-
-// bodyType is a body type's name, and its type if this binary registers it.
-type bodyType struct {
-	name string
-	mt   protoreflect.MessageType
+	buf    []byte
+	envs   []procv1.Envelope
+	ptrs   []*procv1.Envelope
+	types  []bodyType
+	bodies []bodyType
 }
 
 // framePool holds the frameBufs no link is reading a frame with, which the
@@ -95,11 +88,11 @@ func (b *frameBufs) release() bool {
 	clear(b.envs) // the strings, maps and bodies they hold
 	clear(b.ptrs)
 	clear(b.types)
-	clear(b.mts)
+	clear(b.bodies)
 	if cap(b.buf) > poolBytes || len(b.envs) > poolEnvelopes || len(b.types) > poolEnvelopes {
 		return false
 	}
-	b.buf, b.envs, b.ptrs, b.types, b.mts = b.buf[:0], b.envs[:0], b.ptrs[:0], b.types[:0], b.mts[:0]
+	b.buf, b.envs, b.ptrs, b.types, b.bodies = b.buf[:0], b.envs[:0], b.ptrs[:0], b.types[:0], b.bodies[:0]
 	framePool.Put(b)
 	return true
 }
@@ -190,17 +183,16 @@ func (f *frameIn) decode() {
 }
 
 // envelopes are the frame's, parsed from its bytes, in order and as sent,
-// with the type of each one's body, nil where its table of body types does
-// not resolve it (see dispatch); or an error and none of them if it does
+// with the type of each one's body; or an error and none of them if it does
 // not decode as a Frame, names a body type it lacks, or did not arrive as
 // bytes: a frame is dispatched whole or not at all. They and their bodies
 // are good until Reset, and f takes no other frame till then.
-func (f *frameIn) envelopes() ([]*procv1.Envelope, []protoreflect.MessageType, error) {
+func (f *frameIn) envelopes() ([]*procv1.Envelope, []bodyType, error) {
 	if !f.raw {
 		return nil, nil, errNotRaw
 	}
 	fb := f.bufs
-	fb.envs, fb.ptrs, fb.types, fb.mts = fb.envs[:0], fb.ptrs[:0], fb.types[:0], fb.mts[:0]
+	fb.envs, fb.ptrs, fb.types, fb.bodies = fb.envs[:0], fb.ptrs[:0], fb.types[:0], fb.bodies[:0]
 	for b := fb.buf; len(b) > 0; {
 		num, typ, n, err := consumeTag(b)
 		if err != nil {
@@ -229,7 +221,7 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, []protoreflect.MessageType, e
 			continue
 		}
 		fb.envs = append(fb.envs, procv1.Envelope{})
-		if err := f.parseEnvelope(v, &fb.envs[len(fb.envs)-1]); err != nil {
+		if err := parseEnvelope(v, &fb.envs[len(fb.envs)-1]); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -239,32 +231,30 @@ func (f *frameIn) envelopes() ([]*procv1.Envelope, []protoreflect.MessageType, e
 	if err := f.asSent(fb); err != nil {
 		return nil, nil, err
 	}
-	return fb.ptrs, fb.mts, nil
+	return fb.ptrs, fb.bodies, nil
 }
 
 // asSent turns fb's envelopes from the wire's form into what their sender
-// sent: each body type named by its index into fb.types, whose type it
-// notes in fb.mts, and each incarnation XORed back (wireFrom, wireTo).
+// sent: each body type named by its index into fb.types, which it notes in
+// fb.bodies, and each incarnation XORed back (wireFrom, wireTo).
 func (f *frameIn) asSent(fb *frameBufs) error {
 	for _, env := range fb.ptrs {
-		var mt protoreflect.MessageType
+		var t bodyType
 		if i := env.GetBodyTypeIndex(); i != 0 {
 			if uint(i) > uint(len(fb.types)) {
 				return errTypeIndex
 			}
-			t := fb.types[i-1]
-			env.BodyType, env.BodyTypeIndex, mt = t.name, 0, t.mt
+			t, env.BodyTypeIndex = fb.types[i-1], 0
 		}
-		fb.mts = append(fb.mts, mt)
+		fb.bodies = append(fb.bodies, t)
 		env.FromIncarnation, env.ToIncarnation = wireFrom(env, f.from), wireTo(env, f.self)
 	}
 	return nil
 }
 
 // parseEnvelope decodes b into env as proto.Unmarshal does, unknown fields
-// dropped, but with env.Body aliasing b and a registered body type's name
-// shared.
-func (f *frameIn) parseEnvelope(b []byte, env *procv1.Envelope) error {
+// dropped, but with env.Body aliasing b.
+func parseEnvelope(b []byte, env *procv1.Envelope) error {
 	for len(b) > 0 {
 		num, typ, n, err := consumeTag(b)
 		if err != nil {
@@ -280,7 +270,7 @@ func (f *frameIn) parseEnvelope(b []byte, env *procv1.Envelope) error {
 		case protowire.BytesType:
 			var v []byte
 			v, n = protowire.ConsumeBytes(b)
-			set = f.setBytes(env, num, v)
+			set = setBytes(env, num, v)
 		default:
 			n = protowire.ConsumeFieldValue(num, typ, b)
 		}
@@ -341,16 +331,12 @@ func setVarint(env *procv1.Envelope, num protowire.Number, v uint64) {
 
 // setBytes sets env's length-delimited field num. A field it does not know
 // is unknown, and dropped.
-func (f *frameIn) setBytes(env *procv1.Envelope, num protowire.Number, v []byte) (err error) {
+func setBytes(env *procv1.Envelope, num protowire.Number, v []byte) (err error) {
 	switch num {
 	case 6:
 		env.ToName, err = text(v)
 	case 9:
 		env.Reason, err = text(v)
-	case 10:
-		var t bodyType
-		t, err = f.bodyType(v)
-		env.BodyType = t.name
 	case 11:
 		env.Body = v[:len(v):len(v)] // an append copies it
 	case 15:
@@ -414,12 +400,11 @@ func (f *frameIn) bodyType(b []byte) (bodyType, error) {
 	if err != nil {
 		return bodyType{}, err
 	}
-	t := bodyType{name: s}
-	if mt, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(s)); err == nil {
+	t := bodyTypeOf(s)
+	if t.mt != nil {
 		if f.types == nil {
 			f.types = map[string]bodyType{}
 		}
-		t.mt = mt
 		f.types[s] = t
 	}
 	return t, nil

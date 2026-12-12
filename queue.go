@@ -1,12 +1,9 @@
 package proc
 
 import (
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // mailbox is a process's queue, multi-producer and single-consumer. It is
@@ -240,16 +237,16 @@ func (q *mailbox) taken() []item {
 // single-consumer. It is unbounded unless Config.MaxQueued or MaxQueuedBytes
 // bound it (see offer): a link is its peer's own, so a full one refuses an
 // item rather than block its producer. Producers append to in under the
-// mutex; its writer takes everything queued at once with drain, which hands
-// the batch away and gives producers a new buffer, and lets go of what it
-// wrote with release.
+// mutex; its writer takes everything queued at once with drain, lets go of
+// what it wrote with release, and gives the batch's buffer back, for
+// producers to fill next, with recycle.
 type linkQueue struct {
 	mu     sync.Mutex
-	in     []*procv1.Envelope
+	in     []*outEnv
 	closed bool
 	notify chan struct{} // capacity 1; single consumer
 	// spare is the producers' next buffer, empty; consumer only.
-	spare []*procv1.Envelope
+	spare []*outEnv
 
 	// What offer counts: items offered and not yet released, which the
 	// consumer does once it is done with them rather than when it takes
@@ -276,7 +273,7 @@ func (b bound) full(items, bytes int64) bool {
 // as limit allows already: then full is set. So v may carry the queue past
 // limit's bytes, never past its items. What is offered with no limit counts
 // all the same.
-func (q *linkQueue) offer(v *procv1.Envelope, size int64, limit bound) (ok, full bool) {
+func (q *linkQueue) offer(v *outEnv, size int64, limit bound) (ok, full bool) {
 	q.mu.Lock()
 	switch {
 	case q.closed:
@@ -314,32 +311,38 @@ func (q *linkQueue) holding() (items, bytes int) {
 	return int(q.held), int(q.heldBytes)
 }
 
-// drain takes everything queued and gives the producers spare, allocated
-// outside the lock as large as the last batch. The slice is the consumer's,
-// never reused by the queue: a link's writer hands it to gRPC, which may
-// read it after Send returns. Consumer only.
-func (q *linkQueue) drain() []*procv1.Envelope {
+// drain takes everything queued, in a buffer that is the consumer's until it
+// gives it to recycle. Consumer only.
+func (q *linkQueue) drain() []*outEnv {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	if len(q.in) == 0 {
-		q.mu.Unlock()
 		return nil // never the producers' buffer
 	}
 	batch := q.in
-	q.in = q.spare
-	q.mu.Unlock()
-	q.spare = make([]*procv1.Envelope, 0, len(batch))
+	q.in, q.spare = q.spare, nil
 	return batch
 }
 
+// recycle takes back batch, which drain returned and the consumer is done
+// with, unless it is empty or a burst grew it. Consumer only.
+func (q *linkQueue) recycle(batch []*outEnv) {
+	if n := cap(batch); n > 0 && n <= poolEnvelopes {
+		clear(batch)
+		q.spare = batch[:0]
+	}
+}
+
 // putBack returns items the consumer took but did not use to the front of
-// the queue, unless it is closed; it reports whether it did. Consumer only.
-func (q *linkQueue) putBack(items []*procv1.Envelope) bool {
+// the queue, unless it is closed; it reports whether it did. It keeps their
+// buffer, which the consumer no longer recycles. Consumer only.
+func (q *linkQueue) putBack(items []*outEnv) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.closed {
 		return false
 	}
-	q.in = append(slices.Clone(items), q.in...) // items may share a frame's backing array
+	q.in = append(items, q.in...)
 	return true
 }
 
@@ -357,7 +360,7 @@ func (q *linkQueue) sealIfEmpty() bool {
 
 // close stops accepting items and returns those not yet drained. Any
 // goroutine.
-func (q *linkQueue) close() []*procv1.Envelope {
+func (q *linkQueue) close() []*outEnv {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.closed = true

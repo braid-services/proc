@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"braid.services/proc/internal/testpb"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -41,11 +40,11 @@ func TestLostStaleAndSendClosed(t *testing.T) {
 		n.pending[5] = pc // b is not declared down for them
 		n.pendingMu.Unlock()
 		n.inLost(in, nil)
-		if err := out.send(nil); err != nil {
+		if err := out.send(&outEnv{}); err != nil {
 			t.Fatal(err)
 		}
 		out.close(io.EOF)
-		if le, ok := errors.AsType[*LinkError](out.send(nil)); !ok || !le.Unsent || !errors.Is(le, ErrNoConnection) {
+		if le, ok := errors.AsType[*LinkError](out.send(&outEnv{})); !ok || !le.Unsent || !errors.Is(le, ErrNoConnection) {
 			t.Fatalf("send on closed: %v", le)
 		}
 		n.outLost(out, io.EOF)
@@ -139,15 +138,16 @@ func TestAFrameWakesEachProcessItQueuedTo(t *testing.T) {
 		}
 		synctest.Wait() // both wait in Receive
 		var envs []*procv1.Envelope
+		var types []bodyType
 		for i, pid := range []PID{to[0], to[0], to[1]} {
 			env := wire(procv1.Kind_KIND_SEND, PID{Node: "b", Incarnation: 1, ID: 1}, pid, "")
 			if err := encodeBody(env, &testpb.Ping{N: int64(i)}); err != nil {
 				t.Fatal(err)
 			}
-			envs = append(envs, env)
+			envs, types = append(envs, &env.Envelope), append(types, bodyTypeOf(env.bodyType))
 		}
 		l := &inLink{peer: NodeID{Name: "b", Incarnation: 1}, done: make(chan struct{})}
-		if !l.deliver(n, envs, make([]protoreflect.MessageType, len(envs))) {
+		if !l.deliver(n, envs, types) {
 			t.Fatal("not dispatched")
 		}
 		synctest.Wait()
@@ -197,8 +197,8 @@ func TestOutboundWriteFailure(t *testing.T) {
 			n.pendingMu.Unlock()
 			// The first call fills a frame on its own, so the second waits for
 			// the next.
-			_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, Ref: 9, Body: make([]byte, 2*maxFrame)})
-			_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, Ref: 10})
+			_ = l.send(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_CALL, Ref: 9, Body: make([]byte, 2*maxFrame)}})
+			_ = l.send(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_CALL, Ref: 10}})
 			go l.writeLoop()
 			<-entered
 			if q := l.info().Queued; q != 2 {
@@ -255,7 +255,7 @@ func TestAStreamThatEndedUnderAWriteEndsAsRecvSays(t *testing.T) {
 		n.mu.Lock()
 		n.record("b").out = l
 		n.mu.Unlock()
-		_ = l.send(&procv1.Envelope{Kind: procv1.Kind_KIND_SEND})
+		_ = l.send(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_SEND}})
 		l.start()
 		synctest.Wait()
 		if len(h.errs) != 0 {
@@ -357,7 +357,7 @@ func TestLostEnvelopes(t *testing.T) {
 		}
 		call := wire(procv1.Kind_KIND_CALL, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b"}, "stock")
 		call.Ref = 7
-		for _, env := range []*procv1.Envelope{send, call, wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, "")} {
+		for _, env := range []*outEnv{send, call, wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, "")} {
 			_ = l.send(env)
 		}
 		if q := l.info().Queued; q != 3 {
@@ -442,27 +442,27 @@ func TestLinkBound(t *testing.T) {
 
 func TestFrameSplitting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		env := func(body, md int) *procv1.Envelope {
-			e := &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, Body: make([]byte, body)}
+		env := func(body, md int) *outEnv {
+			e := &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_SEND, Body: make([]byte, body)}}
 			if md > 0 {
 				e.Metadata = map[string]string{"k": string(make([]byte, md))}
 			}
 			return e
 		}
 		var enc frameEncoder
-		fit := func(budget int, envs ...*procv1.Envelope) (n, body int) {
+		fit := func(budget int, envs ...*outEnv) (n, body int) {
 			f, body := enc.frame(envs, budget)
 			if got := f.GetEnvelopes(); cap(got) != len(got) {
 				t.Fatalf("the frame's %d envelopes have room for %d: an append would write over the batch", len(got), cap(got))
 			}
 			return len(f.GetEnvelopes()), body
 		}
-		size := func(envs ...*procv1.Envelope) int {
+		size := func(envs ...*outEnv) int {
 			_, size := built(&enc, envs...)
 			return size
 		}
 		// Small envelopes all fit; their bodies are counted.
-		if n, body := fit(maxFrame, env(10, 0), env(20, 5), &procv1.Envelope{Kind: procv1.Kind_KIND_MONITOR}); n != 3 || body != 30 {
+		if n, body := fit(maxFrame, env(10, 0), env(20, 5), wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, "")); n != 3 || body != 30 {
 			t.Fatalf("%d %d", n, body)
 		}
 		// A frame stops before it would pass its budget, metadata included.
@@ -475,11 +475,11 @@ func TestFrameSplitting(t *testing.T) {
 		}
 		// A body type is in a frame's table once, and only with an envelope
 		// that fits.
-		a, b := &procv1.Envelope{BodyType: "a.T"}, &procv1.Envelope{BodyType: "b.Type"}
+		a, b := &outEnv{bodyType: "a.T"}, &outEnv{bodyType: "b.Type"}
 		if n, _ := fit(size(a, b, a), a, b, a, a); n != 3 {
 			t.Fatalf("a type counted again: %d", n)
 		}
-		f, _ := enc.frame([]*procv1.Envelope{a, b}, size(a, b)-1)
+		f, _ := enc.frame([]*outEnv{a, b}, size(a, b)-1)
 		raw, err := enc.append(nil, f)
 		if err != nil {
 			t.Fatal(err)
@@ -492,15 +492,12 @@ func TestFrameSplitting(t *testing.T) {
 			t.Fatalf("a frame of a alone is written as %v", &w)
 		}
 		// A frame holds no more envelopes than the pools keep.
-		if n, _ := fit(maxFrame, slices.Repeat([]*procv1.Envelope{{}}, poolEnvelopes+1)...); n != poolEnvelopes {
+		if n, _ := fit(maxFrame, slices.Repeat([]*outEnv{{}}, poolEnvelopes+1)...); n != poolEnvelopes {
 			t.Fatalf("a frame of %d envelopes", n)
 		}
 		// An envelope larger than a frame still goes, alone.
 		if n, body := fit(maxFrame, env(2*maxFrame, 0), env(1, 0)); n != 1 || body != 2*maxFrame {
 			t.Fatalf("%d %d", n, body)
-		}
-		if bodySize(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, Body: []byte("ab")}) != 2 {
-			t.Fatal("reply body not counted")
 		}
 	})
 }

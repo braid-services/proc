@@ -116,31 +116,30 @@ func body(m proto.Message) (string, []byte) {
 func fuzzSeeds() []*procv1.Frame {
 	pingType, ping := body(&testpb.Ping{N: 1})
 	pongType, pong := body(&testpb.Pong{N: 2})
-	env := func(kind procv1.Kind, toID uint64, name string, ref uint64) *procv1.Envelope {
-		return &procv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: toID, ToName: name, Ref: ref}
+	env := func(kind procv1.Kind, toID uint64, name string, ref uint64) *outEnv {
+		return &outEnv{Envelope: procv1.Envelope{Kind: kind, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: toID, ToName: name, Ref: ref}}
 	}
-	with := func(e *procv1.Envelope, typ string, b []byte) *procv1.Envelope {
-		e.BodyType, e.Body = typ, b
+	with := func(e *outEnv, typ string, b []byte) *outEnv {
+		e.bodyType, e.Body = typ, b
 		return e
 	}
-	frame := func(envs ...*procv1.Envelope) *procv1.Frame { return &procv1.Frame{Envelopes: envs} }
 	return []*procv1.Frame{
-		frame(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, ping)),
-		frame(with(env(procv1.Kind_KIND_SEND, 1, "", 0), pongType, pong)),
-		frame(with(env(procv1.Kind_KIND_SEND, 2, "", 0), pongType, pong)),
-		frame(with(env(procv1.Kind_KIND_CALL, 0, "echo", 11), pingType, ping)),
-		frame(with(&procv1.Envelope{Kind: procv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}, pingType, ping)),
-		frame(with(env(procv1.Kind_KIND_CALL, 9, "", 13), "no.such.Type", []byte{1})),
-		frame(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, []byte{0xff})),
-		frame(with(env(procv1.Kind_KIND_REPLY, 0, "", 1), pongType, pong)),
-		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 2, Status: procv1.Status_STATUS_ERROR, Reason: "boom"}),
-		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 3, Status: procv1.Status_STATUS_TYPE}),
-		frame(env(procv1.Kind_KIND_MONITOR, 1, "", 21), env(procv1.Kind_KIND_DEMONITOR, 1, "", 21)),
-		frame(env(procv1.Kind_KIND_MONITOR, 0, "sink", 22), env(procv1.Kind_KIND_EXIT, 0, "sink", 0)),
-		frame(env(procv1.Kind_KIND_MONITOR, 99, "", 23)),
-		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 2, Ref: 1, Reason: "normal"}),
-		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_EXIT, ToIncarnation: 1, ToId: 1, Reason: "fuzz"}),
-		frame(&procv1.Envelope{Kind: 99}, &procv1.Envelope{}),
+		frameOf(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, ping)),
+		frameOf(with(env(procv1.Kind_KIND_SEND, 1, "", 0), pongType, pong)),
+		frameOf(with(env(procv1.Kind_KIND_SEND, 2, "", 0), pongType, pong)),
+		frameOf(with(env(procv1.Kind_KIND_CALL, 0, "echo", 11), pingType, ping)),
+		frameOf(with(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 1, Ref: 12, TimeoutNanos: int64(time.Second)}}, pingType, ping)),
+		frameOf(with(env(procv1.Kind_KIND_CALL, 9, "", 13), "no.such.Type", []byte{1})),
+		frameOf(with(env(procv1.Kind_KIND_SEND, 0, "echo", 0), pingType, []byte{0xff})),
+		frameOf(with(env(procv1.Kind_KIND_REPLY, 0, "", 1), pongType, pong)),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 2, Status: procv1.Status_STATUS_ERROR, Reason: "boom"}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: 1, Ref: 3, Status: procv1.Status_STATUS_TYPE}}),
+		frameOf(env(procv1.Kind_KIND_MONITOR, 1, "", 21), env(procv1.Kind_KIND_DEMONITOR, 1, "", 21)),
+		frameOf(env(procv1.Kind_KIND_MONITOR, 0, "sink", 22), env(procv1.Kind_KIND_EXIT, 0, "sink", 0)),
+		frameOf(env(procv1.Kind_KIND_MONITOR, 99, "", 23)),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 2, Ref: 1, Reason: "normal"}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_EXIT, ToIncarnation: 1, ToId: 1, Reason: "fuzz"}}),
+		frameOf(&outEnv{Envelope: procv1.Envelope{Kind: 99}}, &outEnv{}),
 	}
 }
 
@@ -178,11 +177,15 @@ func FuzzDispatch(f *testing.F) {
 		if proto.Unmarshal(data, &fr) != nil {
 			return // not a frame: the stream's decoder refuses it before dispatch
 		}
+		types, ok := bodyTypes(&fr)
+		if !ok {
+			return // so does the link's parser of its frames
+		}
 		defer HangAfter(time.Minute)()
 		synctest.Test(t, func(t *testing.T) {
 			n, pending := fuzzNode(t)
-			for _, env := range fr.GetEnvelopes() {
-				n.dispatch(nil, "b", nil, env, nil, nil)
+			for i, env := range fr.GetEnvelopes() {
+				n.dispatch(nil, "b", nil, env, bodyTypeOf(types[i]), nil)
 			}
 			synctest.Wait()
 			// A pending call is answered once at most, and with a result a
@@ -190,7 +193,7 @@ func FuzzDispatch(f *testing.F) {
 			for i, pc := range pending {
 				select {
 				case r := <-pc.ch:
-					if r.err == nil && r.body == nil && !answeredEmpty(&fr, uint64(i+1)) {
+					if r.err == nil && r.body == nil && !answeredEmpty(&fr, types, uint64(i+1)) {
 						t.Fatalf("call %d answered with neither a body nor an error", i+1)
 					}
 					if len(pc.ch) != 0 {
@@ -204,11 +207,12 @@ func FuzzDispatch(f *testing.F) {
 	})
 }
 
-// answeredEmpty reports whether fr holds an OK reply with no body for ref:
-// a call may be answered with nothing, and its caller then gets nil.
-func answeredEmpty(fr *procv1.Frame, ref uint64) bool {
-	for _, env := range fr.GetEnvelopes() {
-		if env.GetKind() == procv1.Kind_KIND_REPLY && env.GetRef() == ref && env.GetBodyType() == "" {
+// answeredEmpty reports whether fr, whose bodies are of types, holds an OK
+// reply with no body for ref: a call may be answered with nothing, and its
+// caller then gets nil.
+func answeredEmpty(fr *procv1.Frame, types []string, ref uint64) bool {
+	for i, env := range fr.GetEnvelopes() {
+		if env.GetKind() == procv1.Kind_KIND_REPLY && env.GetRef() == ref && types[i] == "" {
 			return true
 		}
 	}
@@ -220,7 +224,8 @@ func FuzzServeLink(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
 		// As b's dialer writes them to a, both of incarnation 1.
 		e := frameEncoder{self: 1, to: 1}
-		dialed, _ := built(&e, fr.GetEnvelopes()...)
+		types, _ := bodyTypes(fr)
+		dialed, _ := built(&e, queueable(fr.GetEnvelopes(), types)...)
 		b, err := e.append(nil, dialed)
 		if err != nil {
 			f.Fatal(err)

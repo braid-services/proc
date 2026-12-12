@@ -57,7 +57,7 @@ func TestFramesFitTheirBudget(t *testing.T) {
 	var e frameEncoder
 	_, two := built(&e, env, env)
 	for budget, want := range map[int]int{two: 2, two - 1: 1} {
-		if f, _ := e.frame([]*procv1.Envelope{env, env}, budget); len(f.GetEnvelopes()) != want {
+		if f, _ := e.frame([]*outEnv{env, env}, budget); len(f.GetEnvelopes()) != want {
 			t.Fatalf("a budget of %d takes %d envelopes of 100 bytes, want %d", budget, len(f.GetEnvelopes()), want)
 		}
 	}
@@ -81,7 +81,7 @@ func TestFramesAreUpToAMiB(t *testing.T) {
 		s := &frameStream{}
 		l.stream = s
 		for range 3 {
-			offerUnbounded(l.q, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, Body: make([]byte, 400<<10)})
+			offerUnbounded(l.q, &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_SEND, Body: make([]byte, 400<<10)}})
 		}
 		go l.writeLoop()
 		synctest.Wait()
@@ -98,9 +98,9 @@ func TestCloseSendWaitsForWhatCameDuringTheLastWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := testOutLink(t, newTestNode(t, "a"), NodeID{Name: "b"})
 		s := &frameStream{}
-		s.onSend = sync.OnceFunc(func() { offerUnbounded(l.q, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND}) })
+		s.onSend = sync.OnceFunc(func() { offerUnbounded(l.q, &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_SEND}}) })
 		l.stream = s
-		offerUnbounded(l.q, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND})
+		offerUnbounded(l.q, &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_SEND}})
 		l.shutdown()
 		go l.writeLoop()
 		synctest.Wait()
@@ -126,7 +126,7 @@ func TestAWrittenFrameKeepsItsEnvelopes(t *testing.T) {
 		f := <-frames
 		_ = l.send(second)
 		<-frames
-		if got := f.GetEnvelopes(); len(got) != 1 || got[0] != first {
+		if got := f.GetEnvelopes(); len(got) != 1 || got[0] != &first.Envelope {
 			t.Fatalf("the first frame holds %v after the second was written", got)
 		}
 	})
@@ -143,7 +143,7 @@ func TestLostFailsACallBehindAMonitor(t *testing.T) {
 		n.pendingMu.Unlock()
 		call := wire(procv1.Kind_KIND_CALL, PID{Node: "a", Incarnation: 1, ID: 3}, PID{Node: "b", Incarnation: 2, ID: 4}, "")
 		call.Ref = 7
-		n.lost("b", []*procv1.Envelope{wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, ""), call}, ErrNoConnection)
+		n.lost("b", []*outEnv{wire(procv1.Kind_KIND_MONITOR, PID{}, PID{}, ""), call}, ErrNoConnection)
 		select {
 		case r := <-pc.ch:
 			if le, ok := errors.AsType[*LinkError](r.err); !ok || !le.Unsent {
@@ -173,7 +173,7 @@ func TestTheReaderStopsOnceItsLinkIsClosed(t *testing.T) {
 		}
 		synctest.Wait()
 		select {
-		case fs.recv <- &procv1.Frame{Envelopes: []*procv1.Envelope{send}}:
+		case fs.recv <- frameOf(send):
 		default:
 			t.Fatal("the reader was not in Recv when its link closed")
 		}

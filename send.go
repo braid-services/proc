@@ -80,7 +80,7 @@ func (n *Node) exit(ctx context.Context, from PID, to Target, reason string) err
 // context.Background(): replies, monitors, Downs, a process's SendTo and
 // Exit wait for the dial, which Config.DialTimeout bounds.
 // While dials to node are backed off, route fails at once.
-func (n *Node) route(ctx context.Context, node string, env *procv1.Envelope) error {
+func (n *Node) route(ctx context.Context, node string, env *outEnv) error {
 	l, err := n.getOut(ctx, node)
 	if err != nil {
 		return err
@@ -94,7 +94,7 @@ func (n *Node) route(ctx context.Context, node string, env *procv1.Envelope) err
 // nil via cuts nothing. dispatching says the caller dispatches a frame of
 // via and holds it: an answer to a peer with no link yet is then queued on
 // the dial, not waited for (I12). docs/DESIGN.md says why, for both.
-func (n *Node) routeOrCut(node string, env *procv1.Envelope, via *inLink, dispatching bool) error {
+func (n *Node) routeOrCut(node string, env *outEnv, via *inLink, dispatching bool) error {
 	var err error
 	if dispatching {
 		n.mu.Lock()

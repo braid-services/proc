@@ -256,12 +256,12 @@ func (n *Node) refuseCall(to PID, ref uint64, a answerTo, status procv1.Status) 
 // replyEnv is the envelope of a reply to a caller of a peer, with no body if
 // body is nil, and why it cannot be sent as it is, if it cannot. It names no
 // sender: the peer reads only its ref, by the link it came on.
-func (n *Node) replyEnv(to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*procv1.Envelope, error) {
-	env := &procv1.Envelope{
+func (n *Node) replyEnv(to PID, ref uint64, body proto.Message, status procv1.Status, errText string) (*outEnv, error) {
+	env := &outEnv{Envelope: procv1.Envelope{
 		Kind:          procv1.Kind_KIND_REPLY,
 		ToIncarnation: to.Incarnation, ToId: to.ID,
 		Ref: ref, Status: status, Reason: wireText(errText),
-	}
+	}}
 	return env, n.encode(env, body)
 }
 

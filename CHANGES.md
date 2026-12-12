@@ -18,7 +18,10 @@ protocol version, so a cluster moves to this release all at once.
   `Envelope.Hello` are gone, as are the reserved field numbers and names
   of `Envelope`; code that serves or dials the `Node` service itself
   sends or receives a `*procv1.Hello`.
-
+- `Envelope.body_type`, and `procv1.Envelope.BodyType`, are gone: an
+  envelope names its body's type by `body_type_index` alone, as every node
+  since v0.4.0 has sent it. A stream interceptor on the dialer now reads a
+  frame as it goes out, its `body_types` and each envelope's index set.
 - `ReceiveInfo.Waited` is the wait of the batch a message was taken in,
   from when the batch's first item was queued until the process took that
   item, and the same for each message of the batch, rather than the
@@ -31,9 +34,10 @@ protocol version, so a cluster moves to this release all at once.
   which may read them but not change them:
   - On the dialer, a frame is refused rather than written, which ends the
     link as a failed write does, if an interceptor gave it another list of
-    envelopes or appended to its own, or made one of its envelopes another
-    size or body type, in place or by putting another in its slot. An
-    envelope changed in any other way is written as it is.
+    envelopes or appended to its own, made one of its envelopes another
+    size or body type, in place or by putting another in its slot, or made
+    its body types another size. What it changed in any other way is
+    written as it is.
   - On the dialer, an interceptor passes a frame on before its own
     `SendMsg` returns. One it forwards later, from a goroutine of its own,
     is refused, which ends the link, and the frame's messages are lost
@@ -48,8 +52,8 @@ protocol version, so a cluster moves to this release all at once.
     nothing from its peers.
 
   An interceptor that only reads frames, or counts their bytes, and passes
-  them on at once needs no change. Metadata belongs in `Hooks.OnSend`, which may add to what a
-  message carries.
+  them on at once needs no change. Metadata belongs in `Hooks.OnSend`, which
+  may add to what a message carries.
 
 ### Changed
 

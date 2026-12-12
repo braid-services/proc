@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
@@ -67,12 +66,12 @@ func (n *Node) deadLetter(from, to PID, body proto.Message, reason string) {
 }
 
 // dispatch handles an envelope that arrived on via, the inbound link from
-// peer: its sender is a process of peer, its target one of this node. pol,
+// peer, with a body of type bt: its sender is a process of peer, its target one of this node. pol,
 // the link's Policy, judges what the peer asks; what it refuses is answered
 // as for a process that does not exist. An answer that cannot go back cuts
 // via (see routeOrCut). With w set, a process queued to is owed its signal
 // in w (see deliver).
-func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelope, mt protoreflect.MessageType, w *wakes) {
+func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelope, bt bodyType, w *wakes) {
 	from := PID{Node: peer, Incarnation: env.GetFromIncarnation(), ID: env.GetFromId()}
 	to := PID{Node: n.id.Name, Incarnation: env.GetToIncarnation(), ID: env.GetToId()}
 	name, ref := env.GetToName(), env.GetRef()
@@ -88,11 +87,11 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 	}
 	switch env.GetKind() {
 	case procv1.Kind_KIND_SEND:
-		n.dispatchSend(from, to, name, env, mt, w)
+		n.dispatchSend(from, to, name, env, bt, w)
 	case procv1.Kind_KIND_CALL:
-		n.dispatchCall(via, from, to, name, env, mt, w)
+		n.dispatchCall(via, from, to, name, env, bt, w)
 	case procv1.Kind_KIND_REPLY:
-		n.dispatchReply(peer, to, env, mt)
+		n.dispatchReply(peer, to, env, bt)
 	case procv1.Kind_KIND_MONITOR:
 		n.deliverMonitor(from, to, name, ref, via)
 	case procv1.Kind_KIND_DEMONITOR:
@@ -106,8 +105,8 @@ func (n *Node) dispatch(via *inLink, peer string, pol Policy, env *procv1.Envelo
 
 // dispatchSend delivers a peer's message, or, if its body does not decode,
 // counts it a dead letter (ReasonType).
-func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope, mt protoreflect.MessageType, w *wakes) {
-	body, err := decodeBody(env, mt)
+func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope, bt bodyType, w *wakes) {
+	body, err := decodeBody(env.GetBody(), bt)
 	if err != nil {
 		n.log.Warn("undecodable message", "err", err)
 		n.deadLetter(from, to, nil, ReasonType)
@@ -119,9 +118,9 @@ func (n *Node) dispatchSend(from, to PID, name string, env *procv1.Envelope, mt 
 // dispatchCall delivers a peer's call, with the deadline its timeout gives,
 // or, if its body does not decode, counts it a dead letter (ReasonType) and
 // answers it as a callee that does not take its type would (ErrType).
-func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.Envelope, mt protoreflect.MessageType, w *wakes) {
+func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.Envelope, bt bodyType, w *wakes) {
 	ref := env.GetRef()
-	body, err := decodeBody(env, mt)
+	body, err := decodeBody(env.GetBody(), bt)
 	if err != nil {
 		n.log.Warn("undecodable call", "err", err)
 		n.deadLetter(from, to, nil, ReasonType)
@@ -139,14 +138,14 @@ func (n *Node) dispatchCall(via *inLink, from, to PID, name string, env *procv1.
 // A reply to a call of an earlier incarnation of this node, whose refs this
 // one reuses, is dropped: its caller is gone. A body that does not decode
 // fails the call with ErrType.
-func (n *Node) dispatchReply(peer string, to PID, env *procv1.Envelope, mt protoreflect.MessageType) {
+func (n *Node) dispatchReply(peer string, to PID, env *procv1.Envelope, bt bodyType) {
 	if to.Incarnation != n.id.Incarnation {
 		return
 	}
 	var body proto.Message
-	if env.GetBodyType() != "" {
+	if bt.name != "" {
 		var err error
-		if body, err = decodeBody(env, mt); err != nil {
+		if body, err = decodeBody(env.GetBody(), bt); err != nil {
 			n.deliverReply(peer, env.GetRef(), nil, procv1.Status_STATUS_TYPE, "")
 			return
 		}

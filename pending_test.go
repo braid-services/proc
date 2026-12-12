@@ -22,7 +22,7 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 		l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 2})
 		type ping = procv1.Hello
 		peer := Addr[*ping]{pid: PID{Node: "b", Incarnation: 2, ID: 1}}
-		queued := func() *procv1.Envelope {
+		queued := func() *outEnv {
 			for deadline := time.Now().Add(5 * time.Second); waiting(l.q) == 0; time.Sleep(time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the call was never queued")
@@ -37,12 +37,12 @@ func TestCallsLeaveNothingPending(t *testing.T) {
 			answered <- err
 		}()
 		call := queued()
-		reply := &procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: call.GetFromIncarnation(), ToId: call.GetFromId(),
-			FromIncarnation: 2, FromId: 1, Ref: call.GetRef(), Status: procv1.Status_STATUS_OK}
+		reply := &outEnv{Envelope: procv1.Envelope{Kind: procv1.Kind_KIND_REPLY, ToIncarnation: call.GetFromIncarnation(), ToId: call.GetFromId(),
+			FromIncarnation: 2, FromId: 1, Ref: call.GetRef(), Status: procv1.Status_STATUS_OK}}
 		if err := encodeBody(reply, &ping{}); err != nil {
 			t.Fatal(err)
 		}
-		n.dispatch(nil, "b", nil, reply, nil, nil)
+		n.dispatch(nil, "b", nil, &reply.Envelope, bodyTypeOf(reply.bodyType), nil)
 		if err := <-answered; err != nil {
 			t.Fatal(err)
 		}
