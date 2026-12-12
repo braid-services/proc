@@ -1000,7 +1000,7 @@ were (a comment, a rename), the hash added under the same version (I27).
 The release notes say whether nodes of the last release and the new one can
 share a cluster.
 
-`protoVersion` is 3, the wire of the release after v0.4.3. Version 2, the wire
+`protoVersion` is 3, the wire of v0.5.0. Version 2, the wire
 of v0.4.0 to v0.4.3, sent the server's `Hello` in a `Frame`, the incarnations
 of an envelope's processes, XORed with those of the link's ends, and each body
 type once a frame. Version 1, the wire of v0.1.0 to v0.3.2, named each

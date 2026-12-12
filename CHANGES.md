@@ -4,11 +4,16 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## Unreleased
+## v0.5.0 (2026-12-12)
 
-The wire changed, to protocol 3: nodes of v0.4.3 and of this release
-cannot share a cluster. Each refuses the other's links for their
-protocol version, so a cluster moves to this release all at once.
+The wire changed, to protocol 3: nodes of v0.4.3 and v0.5.0 cannot share a
+cluster. Each refuses the other's links for their protocol version, so a
+cluster moves to v0.5.0 all at once. A message takes fewer bytes, and
+remote calls and streams are faster.
+
+```sh
+go get braid.services/proc@v0.5.0
+```
 
 ### Breaking
 
