@@ -62,8 +62,9 @@ there. A release that was a mistake is retracted by the next one, with a
   release with `go get braid.services/proc@vX.Y.Z`; from the
   organization's checkout, `find . -name go.mod -not -path
   '*/node_modules/*' -exec grep -l 'braid\.services/proc v' {} +` lists
-  them, the site's docs module included. actor and groups
-  also copy the release's `proto/braid/proc/v1/pid.proto` over their own
+  them, the site's docs module included. actor, groups, inspect, leader,
+  moq and pubsub, whose protos import `PID`, also copy the release's
+  `proto/braid/proc/v1/pid.proto` over their own
   `third_party/braid/proc/v1/pid.proto`.
 - The site, braid-services/site, gives the release: `src/modules.ts`'s
   `release` for proc names the version, and its pages that say which

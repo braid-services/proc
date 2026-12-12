@@ -53,7 +53,11 @@ go get braid.services/proc@v0.5.0
 - `PID` moved from `braid/proc/v1/proc.proto` to `braid/proc/v1/pid.proto`.
   A `.proto` file that imports the first for it imports the second instead;
   its name, its fields and its Go type, `procv1.PID`, are as they were, so
-  messages that hold one read as before.
+  messages that hold one read as before. Go code generated from such a file
+  before the move builds and runs as it is, but a gRPC reflection client
+  cannot resolve its descriptor until it is generated again: so it is for
+  the latest releases of actor, groups, inspect, leader, moq and pubsub as
+  v0.5.0 comes out.
 - `ReceiveInfo.Waited` is the wait of the batch a message was taken in,
   from when the batch's first item was queued until the process took that
   item, and the same for each message of the batch, rather than the
