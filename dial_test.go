@@ -17,7 +17,6 @@ import (
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
-	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
 // ctx bounds only the wait for a dial: a send over a live link goes whatever
@@ -121,17 +120,6 @@ func TestDialFailsWithTheResolversError(t *testing.T) {
 	if cc, err := n.Dial(t.Context(), "b"); !errors.Is(err, errNoAddr) || cc != nil {
 		t.Fatalf("got %v, %v", cc, err)
 	}
-}
-
-// A Hello is an envelope of kind Hello, whatever else carries one.
-func TestAHelloIsOfItsKind(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		frame := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_EXIT, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2}}}}
-		a := nodeAgainst(t, &fakePeer{hello: frame}, time.Second)
-		if err := toB.Send(t.Context(), a, &testpb.Ping{}); !errors.Is(err, proc.ErrNoConnection) || !strings.Contains(err.Error(), "expected Hello") {
-			t.Fatalf("got %v", err)
-		}
-	})
 }
 
 // refusing is a codec registered as "refusing", which decodes nothing.

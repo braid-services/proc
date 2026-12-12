@@ -53,8 +53,7 @@ func frameSeeds(t testing.TB) [][]byte {
 	full := &procv1.Envelope{
 		Kind: procv1.Kind_KIND_CALL, FromIncarnation: 1, FromId: 2, ToIncarnation: 3, ToId: 4, ToName: "echo",
 		Ref: 5, Status: procv1.Status_STATUS_TYPE, Reason: "why", BodyType: "braid.proc.v1.Hello",
-		Body: marshal(t, &procv1.Hello{Node: "x"}), Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: protoVersion, Session: 2},
-		TimeoutNanos: -1, Metadata: map[string]string{"k": "v", "": ""},
+		Body: marshal(t, &procv1.Hello{Node: "x"}), TimeoutNanos: -1, Metadata: map[string]string{"k": "v", "": ""},
 	}
 	seeds := [][]byte{
 		nil,
@@ -82,8 +81,6 @@ func frameSeeds(t testing.TB) [][]byte {
 			tag(14, protowire.Fixed32Type), make([]byte, 4), tag(20, protowire.StartGroupType), tag(20, protowire.EndGroupType))),
 		// Varints truncated to their field's type.
 		envs(slices.Concat(varint(1, 1<<40|2), varint(8, 1<<63), varint(13, 1<<63))),
-		// A Hello in two parts, merged.
-		envs(slices.Concat(field(12, marshal(t, &procv1.Hello{Node: "b"})), field(12, marshal(t, &procv1.Hello{Incarnation: 2})))),
 		// Metadata entries with a key or a value missing, repeated, of a
 		// type not theirs, or beside a field they do not know.
 		envs(slices.Concat(field(15, str(1, "k")), field(15, str(2, "v")), field(15, slices.Concat(str(1, "k"), str(2, "w"))),
@@ -209,13 +206,9 @@ func wantSent(fr *procv1.Frame, from, self uint64) bool {
 // roundTrip checks that fr's envelopes, written as a dialer of incarnation
 // from writes them to self, read back as they are, in as many bytes as the
 // writer sized, and in no more than frameOverhead an envelope beyond what
-// protobuf encodes each in. A frame with a Hello, which no dialer sends, it
-// leaves alone.
+// protobuf encodes each in.
 func roundTrip(t *testing.T, fr *procv1.Frame, from, self uint64) {
 	t.Helper()
-	if slices.ContainsFunc(fr.GetEnvelopes(), hasHello) {
-		return
-	}
 	e := frameEncoder{self: from, to: self}
 	f, size := built(&e, fr.GetEnvelopes()...)
 	b, err := e.append(nil, f)

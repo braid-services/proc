@@ -29,8 +29,6 @@ type Kind int32
 
 const (
 	Kind_KIND_UNSPECIFIED Kind = 0
-	// The first envelope on a stream, sent by the server.
-	Kind_KIND_HELLO Kind = 1
 	// An asynchronous message.
 	Kind_KIND_SEND Kind = 2
 	// A request that expects a KIND_REPLY with the same ref.
@@ -50,7 +48,6 @@ const (
 var (
 	Kind_name = map[int32]string{
 		0: "KIND_UNSPECIFIED",
-		1: "KIND_HELLO",
 		2: "KIND_SEND",
 		3: "KIND_CALL",
 		4: "KIND_REPLY",
@@ -61,7 +58,6 @@ var (
 	}
 	Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
-		"KIND_HELLO":       1,
 		"KIND_SEND":        2,
 		"KIND_CALL":        3,
 		"KIND_REPLY":       4,
@@ -316,7 +312,6 @@ type Envelope struct {
 	BodyType      string `protobuf:"bytes,10,opt,name=body_type,json=bodyType,proto3" json:"body_type,omitempty"`
 	BodyTypeIndex uint32 `protobuf:"varint,14,opt,name=body_type_index,json=bodyTypeIndex,proto3" json:"body_type_index,omitempty"`
 	Body          []byte `protobuf:"bytes,11,opt,name=body,proto3" json:"body,omitempty"`
-	Hello         *Hello `protobuf:"bytes,12,opt,name=hello,proto3" json:"hello,omitempty"`
 	// A call's time left, in nanoseconds, when it was written: its caller
 	// waits that long for the reply. 0 for a caller with no deadline. A time
 	// left rather than a deadline, so that clocks need not agree.
@@ -442,13 +437,6 @@ func (x *Envelope) GetBody() []byte {
 	return nil
 }
 
-func (x *Envelope) GetHello() *Hello {
-	if x != nil {
-		return x.Hello
-	}
-	return nil
-}
-
 func (x *Envelope) GetTimeoutNanos() int64 {
 	if x != nil {
 		return x.TimeoutNanos
@@ -463,8 +451,8 @@ func (x *Envelope) GetMetadata() map[string]string {
 	return nil
 }
 
-// Hello is the first envelope on a stream, sent by the server. It names the
-// node the client actually reached.
+// Hello is the server's one message on a Link stream. It names the node the
+// client actually reached.
 type Hello struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Node        string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
@@ -549,7 +537,7 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\x03PID\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\x04R\x02id\"\xee\x04\n" +
+	"\x02id\x18\x03 \x01(\x04R\x02id\"\xa3\x04\n" +
 	"\bEnvelope\x12'\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x13.braid.proc.v1.KindR\x04kind\x12)\n" +
 	"\x10from_incarnation\x18\x02 \x01(\x04R\x0ffromIncarnation\x12\x17\n" +
@@ -563,23 +551,19 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\tbody_type\x18\n" +
 	" \x01(\tR\bbodyType\x12&\n" +
 	"\x0fbody_type_index\x18\x0e \x01(\rR\rbodyTypeIndex\x12\x12\n" +
-	"\x04body\x18\v \x01(\fR\x04body\x12*\n" +
-	"\x05hello\x18\f \x01(\v2\x14.braid.proc.v1.HelloR\x05hello\x12#\n" +
+	"\x04body\x18\v \x01(\fR\x04body\x12#\n" +
 	"\rtimeout_nanos\x18\r \x01(\x03R\ftimeoutNanos\x12A\n" +
 	"\bmetadata\x18\x0f \x03(\v2%.braid.proc.v1.Envelope.MetadataEntryR\bmetadata\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x10\x10\x11J\x04\b\x11\x10\x12R\x05watchR\n" +
-	"watched_id\"q\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"q\n" +
 	"\x05Hello\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\x04R\vincarnation\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\rR\aversion\x12\x18\n" +
-	"\asession\x18\x04 \x01(\x04R\asession*\x9e\x01\n" +
+	"\asession\x18\x04 \x01(\x04R\asession*\x8e\x01\n" +
 	"\x04Kind\x12\x14\n" +
-	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0e\n" +
-	"\n" +
-	"KIND_HELLO\x10\x01\x12\r\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_SEND\x10\x02\x12\r\n" +
 	"\tKIND_CALL\x10\x03\x12\x0e\n" +
 	"\n" +
@@ -596,7 +580,7 @@ const file_braid_proc_v1_proc_proto_rawDesc = "" +
 	"\vSTATUS_TYPE\x10\x04\x12\x17\n" +
 	"\x13STATUS_MAILBOX_FULL\x10\x052>\n" +
 	"\x04Node\x126\n" +
-	"\x04Link\x12\x14.braid.proc.v1.Frame\x1a\x14.braid.proc.v1.Frame(\x010\x01B0Z.braid.services/proc/proto/braid/proc/v1;procv1b\x06proto3"
+	"\x04Link\x12\x14.braid.proc.v1.Frame\x1a\x14.braid.proc.v1.Hello(\x010\x01B0Z.braid.services/proc/proto/braid/proc/v1;procv1b\x06proto3"
 
 var (
 	file_braid_proc_v1_proc_proto_rawDescOnce sync.Once
@@ -625,15 +609,14 @@ var file_braid_proc_v1_proc_proto_depIdxs = []int32{
 	4, // 0: braid.proc.v1.Frame.envelopes:type_name -> braid.proc.v1.Envelope
 	0, // 1: braid.proc.v1.Envelope.kind:type_name -> braid.proc.v1.Kind
 	1, // 2: braid.proc.v1.Envelope.status:type_name -> braid.proc.v1.Status
-	5, // 3: braid.proc.v1.Envelope.hello:type_name -> braid.proc.v1.Hello
-	6, // 4: braid.proc.v1.Envelope.metadata:type_name -> braid.proc.v1.Envelope.MetadataEntry
-	2, // 5: braid.proc.v1.Node.Link:input_type -> braid.proc.v1.Frame
-	2, // 6: braid.proc.v1.Node.Link:output_type -> braid.proc.v1.Frame
-	6, // [6:7] is the sub-list for method output_type
-	5, // [5:6] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	6, // 3: braid.proc.v1.Envelope.metadata:type_name -> braid.proc.v1.Envelope.MetadataEntry
+	2, // 4: braid.proc.v1.Node.Link:input_type -> braid.proc.v1.Frame
+	5, // 5: braid.proc.v1.Node.Link:output_type -> braid.proc.v1.Hello
+	5, // [5:6] is the sub-list for method output_type
+	4, // [4:5] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_braid_proc_v1_proc_proto_init() }

@@ -114,7 +114,7 @@ func (f *fakeStream) end() { f.ended.Do(func() { close(f.recv) }) }
 
 func (f *fakeStream) Context() context.Context { return f.ctx }
 
-func (f *fakeStream) Send(*procv1.Frame) error {
+func (f *fakeStream) Send(*procv1.Hello) error {
 	return f.sendErr
 }
 
@@ -175,7 +175,7 @@ func (f *fakeClientStream) Send(*procv1.Frame) error {
 	return f.sendErr
 }
 
-func (f *fakeClientStream) Recv() (*procv1.Frame, error) { return nil, <-f.recv }
+func (f *fakeClientStream) Recv() (*procv1.Hello, error) { return nil, <-f.recv }
 
 func (f *fakeClientStream) CloseSend() error {
 	if f.onCloseSend != nil {

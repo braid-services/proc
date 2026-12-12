@@ -31,7 +31,7 @@ func (s *frameStream) Send(f *procv1.Frame) error {
 	return nil
 }
 
-func (s *frameStream) Recv() (*procv1.Frame, error) { select {} }
+func (s *frameStream) Recv() (*procv1.Hello, error) { select {} }
 
 func (s *frameStream) CloseSend() error {
 	s.record("CloseSend")

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -141,7 +140,6 @@ func fuzzSeeds() []*procv1.Frame {
 		frame(env(procv1.Kind_KIND_MONITOR, 99, "", 23)),
 		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_DOWN, FromIncarnation: 1, FromId: 7, ToIncarnation: 1, ToId: 2, Ref: 1, Reason: "normal"}),
 		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_EXIT, ToIncarnation: 1, ToId: 1, Reason: "fuzz"}),
-		frame(&procv1.Envelope{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: protoVersion}}),
 		frame(&procv1.Envelope{Kind: 99}, &procv1.Envelope{}),
 	}
 }
@@ -220,24 +218,18 @@ func answeredEmpty(fr *procv1.Frame, ref uint64) bool {
 // Guards I18.
 func FuzzServeLink(f *testing.F) {
 	for _, fr := range fuzzSeeds() {
-		// As b's dialer writes them to a, both of incarnation 1; a Hello,
-		// which no dialer writes, as protobuf does.
-		b, err := proto.Marshal(fr)
+		// As b's dialer writes them to a, both of incarnation 1.
+		e := frameEncoder{self: 1, to: 1}
+		dialed, _ := built(&e, fr.GetEnvelopes()...)
+		b, err := e.append(nil, dialed)
 		if err != nil {
 			f.Fatal(err)
-		}
-		if !slices.ContainsFunc(fr.GetEnvelopes(), hasHello) {
-			e := frameEncoder{self: 1, to: 1}
-			dialed, _ := built(&e, fr.GetEnvelopes()...)
-			if b, err = e.append(nil, dialed); err != nil {
-				f.Fatal(err)
-			}
 		}
 		f.Add("b", "1", strconv.Itoa(protoVersion), b, false)
 	}
 	f.Add("", "", "", []byte{}, true)
 	f.Add("a", "1", strconv.Itoa(protoVersion), []byte{}, false)
-	f.Add("b", "x", "2", []byte{0xff}, true)
+	f.Add("b", "x", strconv.Itoa(protoVersion), []byte{0xff}, true)
 	f.Fuzz(func(t *testing.T, name, incarnation, version string, data []byte, cancelStream bool) {
 		var fr procv1.Frame
 		if proto.Unmarshal(data, &fr) != nil {
@@ -289,5 +281,3 @@ func FuzzServeLink(f *testing.F) {
 		})
 	})
 }
-
-func hasHello(env *procv1.Envelope) bool { return env.GetHello() != nil }

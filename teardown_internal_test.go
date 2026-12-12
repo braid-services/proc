@@ -750,7 +750,7 @@ func (s *cancelledStream) Send(*procv1.Frame) error {
 	return errors.New("cancelled")
 }
 
-func (s *cancelledStream) Recv() (*procv1.Frame, error) {
+func (s *cancelledStream) Recv() (*procv1.Hello, error) {
 	select {
 	case err := <-s.recv:
 		return nil, err

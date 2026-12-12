@@ -21,8 +21,8 @@ type sessionStream struct {
 	hello chan *procv1.Hello
 }
 
-func (s sessionStream) Send(f *procv1.Frame) error {
-	s.hello <- f.GetEnvelopes()[0].GetHello()
+func (s sessionStream) Send(h *procv1.Hello) error {
+	s.hello <- h
 	return nil
 }
 

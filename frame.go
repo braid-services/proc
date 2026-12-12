@@ -339,8 +339,8 @@ func setVarint(env *procv1.Envelope, num protowire.Number, v uint64) {
 	}
 }
 
-// setBytes sets env's length-delimited field num, a message one merged as
-// protobuf does. A field it does not know is unknown, and dropped.
+// setBytes sets env's length-delimited field num. A field it does not know
+// is unknown, and dropped.
 func (f *frameIn) setBytes(env *procv1.Envelope, num protowire.Number, v []byte) (err error) {
 	switch num {
 	case 6:
@@ -353,11 +353,6 @@ func (f *frameIn) setBytes(env *procv1.Envelope, num protowire.Number, v []byte)
 		env.BodyType = t.name
 	case 11:
 		env.Body = v[:len(v):len(v)] // an append copies it
-	case 12:
-		if env.Hello == nil {
-			env.Hello = new(procv1.Hello)
-		}
-		err = proto.UnmarshalOptions{Merge: true, DiscardUnknown: true}.Unmarshal(v, env.Hello)
 	case 15:
 		err = setMetadata(env, v)
 	}

@@ -390,17 +390,10 @@ func (n *Node) dial(peer string) (*outLink, error) {
 
 // handshake waits for the server's Hello and checks it names the peer we
 // meant to reach. The dial's deadline ends the wait by cancelling the stream.
-func handshake(peer string, stream grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]) (*procv1.Hello, error) {
-	f, err := stream.Recv()
+func handshake(peer string, stream grpc.BidiStreamingClient[procv1.Frame, procv1.Hello]) (*procv1.Hello, error) {
+	h, err := stream.Recv()
 	if err != nil {
 		return nil, err
-	}
-	var h *procv1.Hello
-	if envs := f.GetEnvelopes(); len(envs) == 1 && envs[0].GetKind() == procv1.Kind_KIND_HELLO {
-		h = envs[0].GetHello()
-	}
-	if h == nil {
-		return nil, errors.New("proc: handshake: expected Hello")
 	}
 	if h.GetVersion() != protoVersion {
 		return nil, fmt.Errorf("proc: handshake: peer speaks protocol %d, this node %d", h.GetVersion(), protoVersion)

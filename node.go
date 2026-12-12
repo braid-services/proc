@@ -310,7 +310,7 @@ type linkServer struct {
 }
 
 // Link serves one inbound link; see serveLink.
-func (s linkServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
+func (s linkServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Hello]) error {
 	return s.n.serveLink(stream)
 }
 

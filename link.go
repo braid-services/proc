@@ -24,7 +24,7 @@ import (
 // protoVersion is carried in the handshake both ways, and a peer of another
 // version is refused. Any change to what peers send each other bumps it
 // (I27).
-const protoVersion = 2
+const protoVersion = 3
 
 // maxFrame is how large a Frame the writer builds, at most, from many
 // envelopes; one larger than that goes alone. A frame holds at most
@@ -78,7 +78,7 @@ type outLink struct {
 	node    *Node
 	peer    NodeID
 	cc      *grpc.ClientConn
-	stream  grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]
+	stream  grpc.BidiStreamingClient[procv1.Frame, procv1.Hello]
 	cancel  context.CancelFunc
 	enc     *frameEncoder // the stream's codec's
 	q       *linkQueue
@@ -360,7 +360,7 @@ func (n *Node) admit(ctx context.Context, peer NodeID) (Policy, error) {
 // serveLink is the server side of a link: the peer's stream of frames to
 // this node. It checks who dialed, answers with a Hello, puts the link in
 // once its turn comes, and reads it until it ends.
-func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
+func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Hello]) error {
 	ctx := stream.Context()
 	peer, session, err := n.dialerOf(ctx)
 	if err != nil {
@@ -376,9 +376,9 @@ func (n *Node) serveLink(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Fr
 		return n.refuse(peer, err)
 	}
 	no := helloNo{incarnation: peer.Incarnation, n: n.hellos.Add(1)}
-	if err := stream.Send(&procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{
+	if err := stream.Send(&procv1.Hello{
 		Node: n.id.Name, Incarnation: n.id.Incarnation, Version: protoVersion, Session: hello,
-	}}}}); err != nil {
+	}); err != nil {
 		return err
 	}
 	l := &inLink{peer: peer, policy: pol, done: make(chan struct{}), established: time.Now()}
@@ -503,7 +503,7 @@ func (n *Node) putIn(l *inLink, no helloNo) (began bool) {
 // it reads until a read fails, so a stream the peer half-closes ends with EOF
 // after every frame; one the peer cancels may lose frames gRPC had already
 // buffered.
-func (n *Node) readFrames(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame], l *inLink) error {
+func (n *Node) readFrames(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Hello], l *inLink) error {
 	errs := make(chan error, 1)
 	go unlabelled(func() {
 		for {
@@ -537,7 +537,7 @@ func (n *Node) readFrames(stream grpc.BidiStreamingServer[procv1.Frame, procv1.F
 // readFrame reads a frame of l's into l.in and dispatches it. It returns
 // false when the link reads no more: the read failed, the frame does not
 // decode, or the link closed.
-func (n *Node) readFrame(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame], l *inLink) (bool, error) {
+func (n *Node) readFrame(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Hello], l *inLink) (bool, error) {
 	if err := stream.RecvMsg(&l.in); err != nil {
 		return false, err
 	}

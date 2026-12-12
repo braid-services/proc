@@ -416,9 +416,12 @@ func wired(t *testing.T, cfg proc.Config, opts ...grpc.ServerOption) (*proc.Node
 	return n, cc
 }
 
+// wireVersion is the protocol a node speaks, its protoVersion.
+const wireVersion = 3
+
 // peerLink is a link to a opened by hand, as b would open it.
 type peerLink struct {
-	stream grpc.BidiStreamingClient[procv1.Frame, procv1.Frame]
+	stream grpc.BidiStreamingClient[procv1.Frame, procv1.Hello]
 	end    context.CancelFunc // ends it from b's side
 }
 
@@ -437,16 +440,16 @@ func linkAs(t *testing.T, cc *grpc.ClientConn, inc, session uint64) (peerLink, *
 func openLink(t *testing.T, cc *grpc.ClientConn, inc, session uint64) (peerLink, *procv1.Hello, error) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ctx = metadata.AppendToOutgoingContext(ctx, "braid-node", "b", "braid-incarnation", strconv.FormatUint(inc, 10),
-		"braid-version", "2", "braid-session", strconv.FormatUint(session, 10))
+		"braid-version", strconv.Itoa(wireVersion), "braid-session", strconv.FormatUint(session, 10))
 	stream, err := procv1.NewNodeClient(cc).Link(ctx)
 	if err == nil {
-		var f *procv1.Frame
-		if f, err = stream.Recv(); err == nil && len(f.GetEnvelopes()) == 1 {
-			return peerLink{stream, cancel}, f.GetEnvelopes()[0].GetHello(), nil
+		var h *procv1.Hello
+		if h, err = stream.Recv(); err == nil {
+			return peerLink{stream, cancel}, h, nil
 		}
 	}
 	cancel()
-	return peerLink{}, nil, cmp.Or(err, errors.New("not a Hello"))
+	return peerLink{}, nil, err
 }
 
 // code waits for a to end the link and returns its status.
@@ -491,12 +494,12 @@ type peerServer struct {
 	drop   chan struct{}
 }
 
-func (p *peerServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
+func (p *peerServer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Hello]) error {
 	if p.counts != nil {
 		md, _ := metadata.FromIncomingContext(stream.Context())
 		p.counts <- strings.Join(md.Get("braid-session"), ",")
 	}
-	if err := stream.Send(&procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: p.hello}}}); err != nil {
+	if err := stream.Send(p.hello); err != nil {
 		return err
 	}
 	ended := make(chan struct{})

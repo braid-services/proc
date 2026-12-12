@@ -21,7 +21,7 @@ type helloStream struct {
 	hello chan struct{}
 }
 
-func (h helloStream) Send(*procv1.Frame) error {
+func (h helloStream) Send(*procv1.Hello) error {
 	close(h.hello)
 	return nil
 }

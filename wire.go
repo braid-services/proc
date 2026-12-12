@@ -145,18 +145,14 @@ const scalarSlack = 9 * (1 + binary.MaxVarintLen64)
 
 // sizeBound is at least proto.Size(env) for an envelope with no unknown
 // fields, as every one wire builds is, given md, its metadata's size: its
-// text, bytes and Hello as protobuf encodes them, empty or not, each tag
-// one byte as its field number is under 16, and scalarSlack for the rest.
+// text and bytes as protobuf encodes them, empty or not, each tag one byte
+// as its field number is under 16, and scalarSlack for the rest.
 func sizeBound(env *procv1.Envelope, md int) int {
 	size := scalarSlack + md
 	for _, s := range []string{env.GetToName(), env.GetReason(), env.GetBodyType()} {
 		size += 1 + protowire.SizeBytes(len(s))
 	}
-	size += 1 + protowire.SizeBytes(len(env.GetBody()))
-	if h := env.GetHello(); h != nil {
-		size += 1 + protowire.SizeBytes(proto.Size(h))
-	}
-	return size
+	return size + 1 + protowire.SizeBytes(len(env.GetBody()))
 }
 
 // frameCodec is the dialer's codec of a link's stream. A Frame of the
@@ -202,7 +198,7 @@ func (c frameCodec) Marshal(v any) (mem.BufferSlice, error) {
 // frameEncoder writes the frames of one link's writer: each body type once,
 // in the frame's body_types, and incarnations XORed with those of the
 // link's ends (wireFrom, wireTo). It writes envelopes as encode and wire
-// built them, their text UTF-8 and with no Hello, so the peer reads them.
+// built them, their text UTF-8, so the peer reads them.
 type frameEncoder struct {
 	self, to uint64 // the dialer's incarnation, and its peer's from the Hello
 	types    []string

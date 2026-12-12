@@ -396,7 +396,7 @@ gap, and is where restarts belong.
 ### One service, one method, flat envelopes
 
 ```proto
-service Node { rpc Link(stream Frame) returns (stream Frame); }
+service Node { rpc Link(stream Frame) returns (stream Hello); }
 
 message Frame {                                      // everything queued since the last write
   repeated Envelope envelopes = 1;
@@ -404,17 +404,15 @@ message Frame {                                      // everything queued since 
 }
 
 message Envelope {                                   // one flat message, decoded cheaply
-  Kind kind = 1;                                     // hello, send, call, reply, monitor, demonitor, down, exit
+  Kind kind = 1;                                     // send, call, reply, monitor, demonitor, down, exit
   uint64 from_incarnation = 2; uint64 from_id = 3;   // on the node that opened the link; a reply sends neither
   uint64 to_incarnation = 4;   uint64 to_id = 5;     // on the node that accepted it; incarnations XORed (below)
   string to_name = 6;
   uint64 ref = 7; Status status = 8; string reason = 9;
   string body_type = 10; uint32 body_type_index = 14; // the message's full name, or its place in body_types,
   bytes body = 11;                                    // and its encoding
-  Hello hello = 12;
   int64 timeout_nanos = 13;                          // a call's time left, not its deadline
   map<string, string> metadata = 15;                 // trace context, tenant ...
-  reserved 16, 17;                                   // never reused
 }
 
 message Hello { string node = 1; uint64 incarnation = 2; uint32 version = 3; uint64 session = 4; }
@@ -451,7 +449,7 @@ What an envelope carries, and why:
   a PID from a process takes 16 bytes in a frame of many, rather than 59,
   and 41 alone; from the node itself, 14 rather than 57. The encoder
   writes envelopes as `encode` and `wire` built them, their text UTF-8,
-  which the peer reads, and with no Hello, which a dialer never sends. A
+  which the peer reads. A
   frame's table is
   its own: two frames concatenated, as protobuf merges them, are one
   frame, whose second half names the first's types.
@@ -541,13 +539,13 @@ it answers, in this order:
 | `Config.Admit` admits it, and gives the `Policy` for the link | `PermissionDenied` |
 | it is not an incarnation older than the newest the server has seen (I09) | `FailedPrecondition` |
 
-Then the server sends one frame holding a `Hello`: its name, incarnation,
+Then the server sends its one message, a `Hello`: its name, incarnation,
 version, and the larger of its own count of ended sessions and the dialer's,
 its own taken as 0 for an incarnation it has not met before. After that it
-only reads. The dialer checks that the frame holds exactly one `Hello`, of
-its version, naming the node it dialed, with a count no larger than
-`MaxUint64/2`. It takes the server's word for its name: that the server is
-that node is for the dial's credentials (see [Admission](#admission)).
+only reads. The dialer checks that the `Hello` is of its version, naming
+the node it dialed, with a count no larger than `MaxUint64/2`. It takes
+the server's word for its name: that the server is that node is for the
+dial's credentials (see [Admission](#admission)).
 
 ### Nothing goes on a link that its peer would refuse
 

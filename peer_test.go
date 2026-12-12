@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,14 +33,14 @@ import (
 // fakePeer is a braid.proc.v1.Node server that misbehaves in a chosen way.
 type fakePeer struct {
 	procv1.UnimplementedNodeServer
-	hello *procv1.Frame
+	hello *procv1.Hello
 	err   error
 	hang  bool
 	held  chan struct{} // if set, the Hello waits until it is closed
 	drop  chan struct{} // if set, the stream ends once it is closed
 }
 
-func (f *fakePeer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Frame]) error {
+func (f *fakePeer) Link(stream grpc.BidiStreamingServer[procv1.Frame, procv1.Hello]) error {
 	if f.err != nil {
 		return f.err
 	}
@@ -91,9 +92,8 @@ func nodeAgainst(t *testing.T, peer *fakePeer, dialTimeout time.Duration) *proc.
 }
 
 func TestHandshakeFailures(t *testing.T) {
-	frame := func(envs ...*procv1.Envelope) *procv1.Frame { return &procv1.Frame{Envelopes: envs} }
-	hello := func(node string, version uint32) *procv1.Frame {
-		return frame(&procv1.Envelope{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: node, Incarnation: 1, Version: version}})
+	hello := func(node string, version uint32) *procv1.Hello {
+		return &procv1.Hello{Node: node, Incarnation: 1, Version: version}
 	}
 	cases := []struct {
 		name string
@@ -101,10 +101,9 @@ func TestHandshakeFailures(t *testing.T) {
 		want string
 	}{
 		{"server error", &fakePeer{err: status.Error(codes.PermissionDenied, "no")}, "PermissionDenied"},
-		{"not a hello", &fakePeer{hello: frame(&procv1.Envelope{Kind: procv1.Kind_KIND_EXIT})}, "expected Hello"},
-		{"empty frame", &fakePeer{hello: frame()}, "expected Hello"},
+		{"empty hello", &fakePeer{hello: &procv1.Hello{}}, "protocol 0"},
 		{"wrong version", &fakePeer{hello: hello("b", 99)}, "protocol 99"},
-		{"wrong node", &fakePeer{hello: hello("c", 2)}, `reached "c"`},
+		{"wrong node", &fakePeer{hello: hello("c", wireVersion)}, `reached "c"`},
 		{"no hello", &fakePeer{hang: true}, "no Hello within DialTimeout (200ms): context canceled"},
 	}
 	for _, tc := range cases {
@@ -126,7 +125,7 @@ func TestHandshakeFailures(t *testing.T) {
 func TestDisconnectDropsADialUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		held := make(chan struct{})
-		hello := &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2}}}}
+		hello := &procv1.Hello{Node: "b", Incarnation: 1, Version: wireVersion}
 		n := nodeAgainst(t, &fakePeer{hello: hello, held: held}, time.Minute)
 		sent := make(chan error, 1)
 		go func() { sent <- proc.Named[*testpb.Ping]("b", "x").Send(t.Context(), n, &testpb.Ping{}) }()
@@ -146,8 +145,8 @@ func TestDisconnectDropsADialUnderWay(t *testing.T) {
 }
 
 // sessionHello is b's Hello, counting ended sessions as given.
-func sessionHello(session uint64) *procv1.Frame {
-	return &procv1.Frame{Envelopes: []*procv1.Envelope{{Kind: procv1.Kind_KIND_HELLO, Hello: &procv1.Hello{Node: "b", Incarnation: 1, Version: 2, Session: session}}}}
+func sessionHello(session uint64) *procv1.Hello {
+	return &procv1.Hello{Node: "b", Incarnation: 1, Version: wireVersion, Session: session}
 }
 
 // A Hello that counts more ended sessions than the node does tells it the
@@ -386,17 +385,17 @@ func TestInboundRejections(t *testing.T) {
 		if err := open("braid-version", "9", "braid-node", "other"); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "protocol version 9") {
 			t.Fatalf("protocol 9: %v", err)
 		}
-		if err := open("braid-version", "2"); status.Code(err) != codes.InvalidArgument {
+		if err := open("braid-version", strconv.Itoa(wireVersion)); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("no name: %v", err)
 		}
-		if err := open("braid-version", "2", "braid-node", "a"); status.Code(err) != codes.InvalidArgument {
+		if err := open("braid-version", strconv.Itoa(wireVersion), "braid-node", "a"); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("own name: %v", err)
 		}
-		if err := open("braid-version", "2", "braid-node", "z", "braid-incarnation", "5"); err != nil {
+		if err := open("braid-version", strconv.Itoa(wireVersion), "braid-node", "z", "braid-incarnation", "5"); err != nil {
 			t.Fatalf("good hello: %v", err)
 		}
 		// A second link from the same peer replaces the first, which is still open.
-		if err := open("braid-version", "2", "braid-node", "z", "braid-incarnation", "6"); err != nil {
+		if err := open("braid-version", strconv.Itoa(wireVersion), "braid-node", "z", "braid-incarnation", "6"); err != nil {
 			t.Fatalf("replacement: %v", err)
 		}
 		eventually(t, "the replacement link", func() bool {

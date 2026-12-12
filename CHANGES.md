@@ -6,10 +6,18 @@ new one can share a cluster.
 
 ## Unreleased
 
-The wire is unchanged: nodes of v0.4.3 and of this release share a
-cluster.
+The wire changed, to protocol 3: nodes of v0.4.3 and of this release
+cannot share a cluster. Each refuses the other's links for their
+protocol version, so a cluster moves to this release all at once.
 
 ### Breaking
+
+- A link's server answers with a `Hello` of its own,
+  `rpc Link(stream Frame) returns (stream Hello)`, rather than a `Frame`
+  holding an envelope of kind `KIND_HELLO`. `procv1.Kind_KIND_HELLO` and
+  `Envelope.Hello` are gone, as are the reserved field numbers and names
+  of `Envelope`; code that serves or dials the `Node` service itself
+  sends or receives a `*procv1.Hello`.
 
 - `ReceiveInfo.Waited` is the wait of the batch a message was taken in,
   from when the batch's first item was queued until the process took that

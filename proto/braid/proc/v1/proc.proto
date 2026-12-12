@@ -12,9 +12,9 @@ service Node {
   // Link is opened by the sending node. The client sends its identity in the
   // request metadata (braid-node, braid-incarnation, braid-version) with its
   // count of the sessions with the server that ended (braid-session); the
-  // server answers with one Frame holding a Hello and then only reads.
-  // Application envelopes flow client -> server only.
-  rpc Link(stream Frame) returns (stream Frame);
+  // server answers with one Hello and then only reads. Application
+  // envelopes flow client -> server only.
+  rpc Link(stream Frame) returns (stream Hello);
 }
 
 // Frame is what a link writes at once: every envelope queued since its last
@@ -70,7 +70,6 @@ message Envelope {
   string body_type = 10;
   uint32 body_type_index = 14;
   bytes body = 11;
-  Hello hello = 12;
   // A call's time left, in nanoseconds, when it was written: its caller
   // waits that long for the reply. 0 for a caller with no deadline. A time
   // left rather than a deadline, so that clocks need not agree.
@@ -78,15 +77,10 @@ message Envelope {
   // Propagated context: trace headers, tenant. Never interpreted by
   // proc itself.
   map<string, string> metadata = 15;
-  // Reserved: never reused.
-  reserved 16, 17;
-  reserved "watch", "watched_id";
 }
 
 enum Kind {
   KIND_UNSPECIFIED = 0;
-  // The first envelope on a stream, sent by the server.
-  KIND_HELLO = 1;
   // An asynchronous message.
   KIND_SEND = 2;
   // A request that expects a KIND_REPLY with the same ref.
@@ -102,8 +96,8 @@ enum Kind {
   KIND_EXIT = 8;
 }
 
-// Hello is the first envelope on a stream, sent by the server. It names the
-// node the client actually reached.
+// Hello is the server's one message on a Link stream. It names the node the
+// client actually reached.
 message Hello {
   string node = 1;
   uint64 incarnation = 2;
