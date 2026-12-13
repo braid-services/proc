@@ -3,6 +3,7 @@ package proc
 import (
 	"cmp"
 	"context"
+	"iter"
 	"slices"
 	"strconv"
 	"time"
@@ -161,6 +162,28 @@ func (n *Node) Processes() []Info {
 		out[i] = p.info()
 	}
 	return out
+}
+
+// All ranges over the processes of this node that run as the range begins,
+// ordered by PID. It snapshots each as it reaches it, as Process does, and
+// leaves out one that has exited by then. So it holds no more than their IDs,
+// however long the range takes, where Processes holds a snapshot of each.
+func (n *Node) All() iter.Seq[Info] {
+	return func(yield func(Info) bool) {
+		n.mu.RLock()
+		procs := n.procs.all()
+		n.mu.RUnlock()
+		ids := make([]uint64, len(procs)) // the range keeps these alone: procs would keep what exits meanwhile
+		for i, p := range procs {
+			ids[i] = p.pid.ID
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			if p := n.procs.load(id); p != nil && !yield(p.info()) {
+				return
+			}
+		}
+	}
 }
 
 // Process snapshots one process of this node, without waiting for it, or

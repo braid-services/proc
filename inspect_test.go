@@ -809,6 +809,55 @@ func TestCallsFromOtherGoroutinesLeaveTheStateAsItWas(t *testing.T) {
 	})
 }
 
+// All ranges over the processes that ran as it began, by PID, each read as
+// the range reaches it: one that has exited by then is not among them.
+func TestAllProcesses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		for range n.All() {
+			t.Fatal("a process of a node with none")
+		}
+		var addrs []proc.Addr[*testpb.Ping]
+		for range 5 {
+			a, err := n.Spawn(echo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			addrs = append(addrs, a)
+		}
+		all := n.All()
+		for range 2 { // a range begins anew each time
+			var got []proc.PID
+			for i := range all {
+				got = append(got, i.PID)
+			}
+			if !slices.EqualFunc(got, addrs, func(p proc.PID, a proc.Addr[*testpb.Ping]) bool { return p == a.PID() }) {
+				t.Fatalf("ranged over %v, want %v", got, addrs)
+			}
+		}
+		var got []proc.Info
+		for i := range all {
+			if len(got) == 0 {
+				_ = addrs[1].Send(t.Context(), n, &testpb.Ping{N: 0}) // exits
+				_, _ = addrs[2].Call[*testpb.Pong](t.Context(), n, &testpb.Ping{N: 1})
+				if _, err := n.Spawn(echo); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+			}
+			if got = append(got, i); len(got) == 3 {
+				break
+			}
+		}
+		if len(got) != 3 || got[0].PID != addrs[0].PID() || got[1].PID != addrs[2].PID() || got[2].PID != addrs[3].PID() {
+			t.Fatalf("ranged over %+v", got)
+		}
+		if got[1].Received != 1 {
+			t.Fatalf("a process has received %d as the range reached it, want 1", got[1].Received)
+		}
+	})
+}
+
 // A process shows the calls it waits on, oldest first: whom each is to, the
 // type of its request and since when, until it returns, however it does.
 // Guards I47.

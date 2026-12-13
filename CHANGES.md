@@ -23,6 +23,9 @@ The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
   answered. A local call made by a process takes up to 6% longer for it, 43
   ns, and one made by a node no longer. A snapshot takes about 80 ns longer
   for each process that waits on a call.
+- `Node.All` ranges over a node's processes, by PID, snapshotting each as the
+  range reaches it: for a node of many, where `Processes` would hold a
+  snapshot of every one.
 
 ## v0.5.0 (2026-12-12)
 

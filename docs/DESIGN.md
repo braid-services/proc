@@ -1299,6 +1299,7 @@ type Info struct { // one process: Node.Process, Node.Processes, Hooks.OnSpawn a
 }
 
 func (n *Node) Processes() []Info // ordered by PID
+func (n *Node) All() iter.Seq[Info] // the same processes, each read as the range reaches it
 func (n *Node) Process(pid PID) (Info, bool)
 func (n *Node) Info() NodeInfo    // ID, StartedAt, counts, dead letters, Links []LinkInfo
 ```
@@ -1310,6 +1311,15 @@ history. Only a wait in `Receive` is not busy. The clock is read as a wait
 starts and ends, and once per batch of queued messages rather than per
 message. `BusyFor` counts from the later of the last wait's end and the last
 batch: at least as long as the current message has taken.
+
+**`All` is for a node of many processes.** `Processes` holds a snapshot of
+each at once, 305 bytes a process; `All` holds their IDs, 8 bytes, for as
+long as the range takes, and what it yields is the caller's to keep or not:
+an Inspector sends a list as its client reads it, or keeps the ten deepest
+mailboxes. The snapshots are then of different moments, as `Processes`' are,
+only further apart, and a process that has exited before its turn is left
+out. Of 10,000 processes, on an M3 Max, a range took 0.75 ms and 164 KB,
+`Processes` 1.5 ms and 3 MB.
 
 **A stuck process says whom it waits on.** Each process lists the calls made
 as it (`madeCalls`), under its lock, from `callBegins` to `callEnds`, and a

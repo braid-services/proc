@@ -141,12 +141,7 @@ func waitOn(b *testing.B, p, silent *proc.Process[*testpb.Ping], k int) {
 func BenchmarkProcesses(b *testing.B) {
 	for _, calls := range []int{0, 1} {
 		b.Run(fmt.Sprintf("calls=%d", calls), func(b *testing.B) {
-			n := lone(b, proc.Config{})
-			silent := acting(b, n)
-			waitOn(b, silent, silent, calls)
-			for range 9_999 {
-				waitOn(b, acting(b, n), silent, calls)
-			}
+			n := crowded(b, calls)
 			b.ReportAllocs()
 			for b.Loop() {
 				if len(n.Processes()) != 10_000 {
@@ -155,6 +150,36 @@ func BenchmarkProcesses(b *testing.B) {
 			}
 		})
 	}
+}
+
+// BenchmarkAll is a range over the same.
+func BenchmarkAll(b *testing.B) {
+	for _, calls := range []int{0, 1} {
+		b.Run(fmt.Sprintf("calls=%d", calls), func(b *testing.B) {
+			n := crowded(b, calls)
+			b.ReportAllocs()
+			for b.Loop() {
+				seen := 0
+				for range n.All() {
+					seen++
+				}
+				if seen != 10_000 {
+					b.Fatal("a process is gone")
+				}
+			}
+		})
+	}
+}
+
+// crowded is a node of 10,000 processes, each with calls calls in flight.
+func crowded(b *testing.B, calls int) *proc.Node {
+	n := lone(b, proc.Config{})
+	silent := acting(b, n)
+	waitOn(b, silent, silent, calls)
+	for range 9_999 {
+		waitOn(b, acting(b, n), silent, calls)
+	}
+	return n
 }
 
 // overTCP is nodes a and b, configured by cfg, which procserver serves over
