@@ -150,6 +150,28 @@ type NodeInfo struct {
 	Links       []LinkInfo // ordered by peer name, outbound before inbound
 }
 
+// MailboxesInfo says how the processes of a node keep up with what they are
+// sent.
+type MailboxesInfo struct {
+	Holding int // processes whose mailbox is not empty
+	Queued  int // items in all their mailboxes
+	// Deepest is the process with the most items queued, and Oldest the one
+	// with the greatest Mailbox.OldestAge. Fullest is the one nearest its
+	// WithMailboxLimit, of those with 10 items or more, or an OldestAge of
+	// 100ms or more: a mailbox of one item is full whenever it has mail, if
+	// only in passing. Of those alike it is the first by PID. Each is a
+	// snapshot with the Depth and the OldestAge it was picked for, and zero if
+	// no process was so.
+	Deepest, Fullest, Oldest Info
+}
+
+// Mail is in passing while it is fewer items than manyItems, and the oldest
+// younger than inPassing.
+const (
+	manyItems = 10
+	inPassing = 100 * time.Millisecond
+)
+
 // Processes snapshots every process of this node, ordered by PID. Each is
 // read as it runs, without waiting for it.
 func (n *Node) Processes() []Info {
@@ -184,6 +206,69 @@ func (n *Node) All() iter.Seq[Info] {
 			}
 		}
 	}
+}
+
+// Mailboxes looks at each mailbox of this node once, and snapshots no process
+// but the three it names: it is for asking often, of a node of many.
+func (n *Node) Mailboxes() MailboxesInfo {
+	var info MailboxesInfo
+	var deepest, fullest, oldest most
+	now := time.Now()
+	// No lock: a table replaced meanwhile still has the processes that ran as
+	// this began, and the mailbox of one that has exited is empty.
+	slots := *n.procs.slots.Load()
+	for i := range slots {
+		p := slots[i].Load()
+		if p == nil || p == gone {
+			continue
+		}
+		depth := p.mbox.len()
+		if depth == 0 {
+			continue
+		}
+		var age time.Duration
+		if at := p.mbox.oldestStamp(); at != 0 { // it may have been taken since
+			age = max(now.Sub(p.mbox.born)+1-time.Duration(at), 0) // a stamp is from 1 (mailbox.now)
+		}
+		info.Holding++
+		info.Queued += depth
+		seen := most{p: p, depth: depth, age: age}
+		deepest.see(seen, float64(depth))
+		oldest.see(seen, float64(age))
+		if p.limit > 0 && (depth >= manyItems || age >= inPassing) {
+			fullest.see(seen, float64(depth)/float64(p.limit))
+		}
+	}
+	info.Deepest, info.Fullest, info.Oldest = deepest.info(), fullest.info(), oldest.info()
+	return info
+}
+
+// most is the process seen that has the most of something, the first by PID
+// of those with as much, and its mailbox then; its p is nil until one is seen.
+type most struct {
+	p     *proc
+	depth int
+	age   time.Duration
+	much  float64
+}
+
+func (m *most) see(seen most, much float64) {
+	if m.p == nil || much > m.much || much == m.much && seen.p.pid.ID < m.p.pid.ID {
+		*m = seen
+		m.much = much
+	}
+}
+
+// info is the process as it is now, even if it has exited, with its mailbox
+// as it was seen.
+func (m *most) info() Info {
+	if m.p == nil {
+		return Info{}
+	}
+	info := m.p.info()
+	info.Mailbox.Depth, info.Mailbox.OldestAge = m.depth, m.age
+	info.Mailbox.Peak = max(info.Mailbox.Peak, m.depth)
+	return info
 }
 
 // Process snapshots one process of this node, without waiting for it, or

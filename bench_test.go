@@ -171,6 +171,33 @@ func BenchmarkAll(b *testing.B) {
 	}
 }
 
+// BenchmarkMailboxes looks at the mailboxes of a node of n processes, each
+// with items queued.
+func BenchmarkMailboxes(b *testing.B) {
+	for _, n := range []int{1000, 10_000, 100_000} {
+		for _, items := range []int{0, 3} {
+			b.Run(fmt.Sprintf("n=%d/items=%d", n, items), func(b *testing.B) {
+				node := lone(b, proc.Config{})
+				for range n {
+					a, err := node.Spawn(func(p *proc.Process[*testpb.Ping]) error { <-p.Context().Done(); return nil }, proc.WithMailboxLimit(100))
+					if err != nil {
+						b.Fatal(err)
+					}
+					for range items {
+						_ = a.Send(b.Context(), node, &testpb.Ping{})
+					}
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					if node.Mailboxes().Queued != n*items {
+						b.Fatal("an item is gone")
+					}
+				}
+			})
+		}
+	}
+}
+
 // crowded is a node of 10,000 processes, each with calls calls in flight.
 func crowded(b *testing.B, calls int) *proc.Node {
 	n := lone(b, proc.Config{})

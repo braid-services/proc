@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -856,6 +857,182 @@ func TestAllProcesses(t *testing.T) {
 			t.Fatalf("a process has received %d as the range reached it, want 1", got[1].Received)
 		}
 	})
+}
+
+// The mailboxes of a node as the snapshots of its processes have them: how
+// many hold items, how many items, and whose are the most, the nearest a limit
+// and the oldest, the first by PID of those alike.
+func TestMailboxes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		if got := n.Mailboxes(); !reflect.DeepEqual(got, proc.MailboxesInfo{}) {
+			t.Fatalf("a node with no process: %+v", got)
+		}
+		gates := map[proc.PID]chan struct{}{}
+		var addrs []proc.Addr[*testpb.Ping]
+		spawn := func(limit int) proc.Addr[*testpb.Ping] {
+			gate := make(chan struct{})
+			a, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				for {
+					select {
+					case <-gate:
+					case <-p.Context().Done():
+						return nil
+					}
+					if _, err := p.Receive(); err != nil {
+						return err
+					}
+				}
+			}, proc.WithMailboxLimit(limit))
+			if err != nil {
+				t.Fatal(err)
+			}
+			gates[a.PID()], addrs = gate, append(addrs, a)
+			return a
+		}
+		check := func(when string) {
+			t.Helper()
+			synctest.Wait()
+			var want proc.MailboxesInfo
+			share := func(i proc.Info) float64 { return float64(i.Mailbox.Depth) / float64(max(i.Mailbox.Limit, 1)) }
+			for _, i := range n.Processes() {
+				if i.Mailbox.Depth == 0 {
+					continue
+				}
+				want.Holding++
+				want.Queued += i.Mailbox.Depth
+				if i.Mailbox.Depth > want.Deepest.Mailbox.Depth {
+					want.Deepest = i
+				}
+				if i.Mailbox.Limit > 0 && (i.Mailbox.Depth >= 10 || i.Mailbox.OldestAge >= 100*time.Millisecond) && share(i) > share(want.Fullest) {
+					want.Fullest = i
+				}
+				if i.Mailbox.OldestAge > want.Oldest.Mailbox.OldestAge || want.Oldest.PID.ID == 0 {
+					want.Oldest = i
+				}
+			}
+			if got := n.Mailboxes(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s:\n%+v, want\n%+v", when, got, want)
+			}
+		}
+		send := func(a proc.Addr[*testpb.Ping], k int) {
+			for range k {
+				if err := a.Send(t.Context(), n, &testpb.Ping{}); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+			}
+		}
+		for i := range 200 {
+			spawn([]int{0, 10, 40}[i%3])
+		}
+		check("with no mail")
+		old, full, deep, late := addrs[150], addrs[100], addrs[60], addrs[120]
+		send(old, 1)
+		check("with one item")
+		send(full, 9)      // of 10
+		send(deep, 30)     // of no limit
+		send(late, 30)     // as deep, and after it
+		send(addrs[10], 9) // as full
+		send(addrs[2], 20) // of 40
+		check("with mail")
+		if got := n.Mailboxes(); got.Holding != 6 || got.Queued != 99 || got.Deepest.PID != deep.PID() || got.Fullest.PID != addrs[10].PID() || got.Oldest.PID != old.PID() {
+			t.Fatalf("%+v", got)
+		}
+		send(spawn(0), 1) // its item came sooner after it than any other
+		check("with a process that started late")
+		// One that is full for a moment does not hide one that is nearly so,
+		// unless it is so with many items.
+		atOnce := func(a proc.Addr[*testpb.Ping], k int) {
+			for range k {
+				if err := a.Send(t.Context(), n, &testpb.Ping{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		flooded := spawn(9)
+		atOnce(flooded, 9)
+		check("with one full of nine in passing")
+		if got := n.Mailboxes(); got.Fullest.PID != addrs[10].PID() {
+			t.Fatalf("%+v", got.Fullest)
+		}
+		if err := n.Exit(t.Context(), flooded.PID(), "done"); err != nil {
+			t.Fatal(err)
+		}
+		flooded = spawn(10)
+		atOnce(flooded, 10)
+		check("with one full of ten")
+		if got := n.Mailboxes(); got.Fullest.PID != flooded.PID() {
+			t.Fatalf("%+v", got.Fullest)
+		}
+		if err := n.Exit(t.Context(), flooded.PID(), "done"); err != nil {
+			t.Fatal(err)
+		}
+		brief := spawn(1)
+		atOnce(brief, 1)
+		time.Sleep(100*time.Millisecond - 1)
+		check("with one full in passing")
+		if got := n.Mailboxes(); got.Fullest.PID != addrs[10].PID() {
+			t.Fatalf("%+v", got.Fullest)
+		}
+		time.Sleep(time.Nanosecond)
+		check("with one full that stays so")
+		if got := n.Mailboxes(); got.Fullest.PID != brief.PID() {
+			t.Fatalf("%+v", got.Fullest)
+		}
+		for range 30 {
+			gates[deep.PID()] <- struct{}{}
+		}
+		gates[old.PID()] <- struct{}{}
+		check("with the deepest and the oldest taken")
+		if err := n.Exit(t.Context(), late.PID(), "done"); err != nil {
+			t.Fatal(err)
+		}
+		check("with the next deepest gone")
+	})
+}
+
+// What exits while a node's mailboxes are looked at is not counted once it
+// has, and the process named runs, or none is.
+func TestMailboxesWhileTheNodeRuns(t *testing.T) {
+	n := lone(t, proc.Config{})
+	var churn sync.WaitGroup
+	for range 4 {
+		churn.Go(func() {
+			for range 500 {
+				a, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error { <-p.Context().Done(); return nil }, proc.WithMailboxLimit(4))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for range 3 {
+					_ = a.Send(t.Context(), n, &testpb.Ping{})
+				}
+				if err := n.Exit(t.Context(), a.PID(), "done"); err != nil {
+					t.Error(err)
+				}
+				_, _ = n.Wait(t.Context(), a.PID())
+			}
+		})
+	}
+	ended := make(chan struct{})
+	go func() { churn.Wait(); close(ended) }()
+	for running := true; running; {
+		select {
+		case <-ended:
+			running = false
+		default:
+		}
+		got := n.Mailboxes()
+		// What is named is as it was picked, whatever became of it since.
+		if deep, old := got.Deepest.Mailbox.Depth, got.Oldest.Mailbox.Depth; got.Queued > 3*got.Holding || deep > 3 ||
+			(deep > 0) != (got.Holding > 0) || (old > 0) != (got.Holding > 0) || got.Deepest.Mailbox.Peak < deep {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if got := n.Mailboxes(); !reflect.DeepEqual(got, proc.MailboxesInfo{}) {
+		t.Fatalf("once each has exited: %+v", got)
+	}
 }
 
 // A process shows the calls it waits on, oldest first: whom each is to, the

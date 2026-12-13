@@ -1301,6 +1301,7 @@ type Info struct { // one process: Node.Process, Node.Processes, Hooks.OnSpawn a
 func (n *Node) Processes() []Info // ordered by PID
 func (n *Node) All() iter.Seq[Info] // the same processes, each read as the range reaches it
 func (n *Node) Process(pid PID) (Info, bool)
+func (n *Node) Mailboxes() MailboxesInfo // how many processes hold mail, how much, and the three worst
 func (n *Node) Info() NodeInfo    // ID, StartedAt, counts, dead letters, Links []LinkInfo
 ```
 
@@ -1320,6 +1321,26 @@ mailboxes. The snapshots are then of different moments, as `Processes`' are,
 only further apart, and a process that has exited before its turn is left
 out. Of 10,000 processes, on an M3 Max, a range took 0.75 ms and 164 KB,
 `Processes` 1.5 ms and 3 MB.
+
+**`Mailboxes` is for asking a node often whether it keeps up.** It looks at
+every mailbox once and snapshots only the three processes it names. The
+deepest is the furthest behind; but one of 95 items of the 100 that
+`WithMailboxLimit` lets it have is nearer to refusing one than another of 500
+without a limit, and a stuck process may hold a single item, which is old:
+hence `Fullest` and `Oldest`. A mailbox of one item is full each time it has
+mail, and of a thousand quick workers with one some is at any time: so that
+they do not hide the one that is stuck, a mailbox counts as fullest once its
+mail has waited 100ms, or is 10 items, as that of a quick process that is sent
+more than it can take is full of mail that is young. Each process named has
+the depth and the age that it was picked for, or one that kept up meanwhile
+would show an empty mailbox, as if no process were behind. It takes no lock
+but each mailbox's, as a snapshot does, and reads the process table as it was
+when it began: one that has exited since has an empty mailbox, and is not
+counted. The totals are not kept as messages come and go, which would have
+every send and receive of the node write to one place. On an M3 Max it took 8
+µs of 1,000 processes, 4 ms of 100,000, and 8 ms if each of those held mail,
+and allocated nothing; a process calling another took no longer while it ran
+again and again, the cores not all busy.
 
 **A stuck process says whom it waits on.** Each process lists the calls made
 as it (`madeCalls`), under its lock, from `callBegins` to `callEnds`, and a
