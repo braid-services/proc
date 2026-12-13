@@ -81,6 +81,8 @@ for instance, as `Config`'s mutual-TLS example does.
 
 ## Documentation
 
+- [braid.services/docs](https://braid.services/docs): the guide, from a
+  [quick start](https://braid.services/docs/quickstart) to running a cluster.
 - [pkg.go.dev/braid.services/proc](https://pkg.go.dev/braid.services/proc):
   the API, each identifier with its contract, and runnable examples, two
   nodes among them (`Example_twoNodes`, `Example_nodeDown`), and
