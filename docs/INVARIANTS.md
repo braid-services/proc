@@ -17,7 +17,7 @@ IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
 
 The breaks were made on 2026-12-03, I35's to I37's on 2026-12-07, I46's
-on 2026-12-11, each edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
+on 2026-12-11, I47's on 2026-12-13, each edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
 deadlock panic, which stops the package there. Where nothing failed, the
 test named was written then, and fails with the edit.
 
@@ -67,6 +67,7 @@ test named was written then, and fails with the edit.
 - [I44](#i44-a-node-numbers-its-processes-in-spawn-order): A node numbers its processes in spawn order
 - [I45](#i45-a-frame-is-dispatched-as-its-dialer-sent-it-whole-or-not-at-all): A frame is dispatched as its dialer sent it, whole or not at all
 - [I46](#i46-a-processs-name-and-its-pid-come-and-go-as-one): A process's name and its PID come and go as one
+- [I47](#i47-a-snapshot-shows-the-calls-a-process-waits-on): A snapshot shows the calls a process waits on
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -1012,6 +1013,36 @@ a spawn and an exit write them one after the other.
   2026-12-11, lets a `Whereis` between the two deletes find a name whose
   PID is gone: no test fails, as one that finds the name just before the
   exit gives the same answers.
+
+## I47 A snapshot shows the calls a process waits on
+
+`Info.CallsInFlight` counts the calls made as the process, from any of its
+goroutines, that have not returned, and `Info.Calls` has the 16 oldest of
+them, oldest first: whom each is to, its request's type and when it began. A
+call leaves both however it ends. `Info.Unanswered` counts the calls to the
+process that it has not answered, queued or taken, whether their callers
+still wait or not. A snapshot never reads a request, which is the callee's
+while the call is in flight.
+
+- **Enforced by:** `doCall`, which defers `callEnds` of what `callBegins`
+  listed; both, and `callInfos`, under the process's `mu`, where the call's
+  start is read too; `callBegins` keeping the request's type by name;
+  `info`, which counts `open`
+- **Guards:** TestCallsAProcessWaitsOn, TestManyCallsAProcessWaitsOn,
+  TestCallsNotAnswered, TestSnapshotsWhileAProcessCalls
+- **Broken on purpose:** `callEnds` leaving the newer call linked to the one
+  that ended: TestManyCallsAProcessWaitsOn, TestSnapshotsWhileAProcessCalls;
+  the older one: TestCallsAProcessWaitsOn. `callEnds` only for a call that
+  was answered, or `callInfos` newest first: TestCallsAProcessWaitsOn. Every
+  call in a snapshot: TestManyCallsAProcessWaitsOn. Only what is queued
+  counted as not answered: TestCallsNotAnswered. An entry reused as its last
+  call left it, or the start read before the lock is taken:
+  TestSnapshotsWhileAProcessCalls. A call listed without the lock: the same,
+  TestManyCallsAProcessWaitsOn and three more. The request kept, its type
+  read by the snapshot: TestSnapshotsWhileAProcessCalls has a data race, then
+  hung, as protobuf panicked on the request that the callee reset. A call's
+  start counted from the process's, rather than back from the snapshot's
+  clock: no test fails, as none can set the clock or have the machine sleep.
 
 ## What this map leaves open
 

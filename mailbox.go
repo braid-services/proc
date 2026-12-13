@@ -408,14 +408,14 @@ func (p *proc) nextAsk() *inspectReq {
 	return r
 }
 
-// stateNow is where the process is: waiting on a reply while a call it made
-// is in flight, unless it is exiting, else where its own goroutine is: idle
-// while it waits in receive (see pause).
-func (p *proc) stateNow() State {
+// stateNow is where the process is, with calls calls it made in flight:
+// waiting on a reply if there are any, unless it is exiting, else where its
+// own goroutine is: idle while it waits in receive (see pause).
+func (p *proc) stateNow(calls int) State {
 	switch {
 	case p.exiting.Load():
 		return StateExiting
-	case p.callsInFlight.Load() > 0:
+	case calls > 0:
 		return StateWaitingReply
 	case p.busy.Load() < 0:
 		return StateIdle

@@ -1287,7 +1287,9 @@ type Info struct { // one process: Node.Process, Node.Processes, Hooks.OnSpawn a
 	Received      uint64
 	Sent          uint64
 	CallsInFlight uint32
-	LastMessage   string // the proto full name of the last body taken
+	Calls         []CallInfo // those calls, oldest first, the 16 oldest at most: To, Name, Type, Since
+	Unanswered    int        // calls to it, queued or taken, that it has not answered
+	LastMessage   string     // the proto full name of the last body taken
 	Monitors      int    // held by this process
 	Links         int    // held by this process
 	Watchers      int    // processes monitoring or linked to this one
@@ -1308,6 +1310,24 @@ history. Only a wait in `Receive` is not busy. The clock is read as a wait
 starts and ends, and once per batch of queued messages rather than per
 message. `BusyFor` counts from the later of the last wait's end and the last
 batch: at least as long as the current message has taken.
+
+**A stuck process says whom it waits on.** Each process lists the calls made
+as it (`madeCalls`), under its lock, from `callBegins` to `callEnds`, and a
+snapshot shows the 16 oldest: whom each is to, its request's type and since
+when. From one process to the next that is the chain of who waits on whom,
+which ends at the process that is stuck, or comes back round to the first.
+`Unanswered` is the other side of it. The list is linked, its entries reused
+(`Node.made`), so that a call allocates nothing for it and ends as fast among
+ten thousand as alone. It has the type's name and not the request, which is
+the callee's to change while the call is in flight: protobuf panics on a
+message read while another goroutine resets it. In two runs of 10 rounds
+against the build before, on an M3 Max and under Linux on it, a process's
+local call took 9 to 43 ns longer than its 760 to 780, and 64 at once from
+one process, which share its lock, 5 to 8% longer. Over TCP one call at a
+time took no longer, and 64 at once 6% longer in one run on the M3 alone. A
+snapshot of 10,000 processes that each wait on a call took 2.3 to 2.5 ms
+rather than 1.5 to 1.7, about 80 ns and an allocation for each; one of as
+many that wait on none, up to 10% longer under Linux.
 
 **Taking a queued message makes one atomic write**, to the mailbox's count
 of what its process kept, which `Received` reads, as `tryPop` takes it.

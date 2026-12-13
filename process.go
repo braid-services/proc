@@ -41,11 +41,10 @@ type proc struct {
 	started  time.Time
 	log      *slog.Logger
 
-	sent          atomic.Uint64
-	callsInFlight atomic.Int32
-	exiting       atomic.Bool // its function has returned
-	lastMsg       atomic.Pointer[string]
-	trapExit      atomic.Bool
+	sent     atomic.Uint64
+	exiting  atomic.Bool // its function has returned
+	lastMsg  atomic.Pointer[string]
+	trapExit atomic.Bool
 
 	// busy is the time not spent waiting in receive, by sinceStart: while
 	// waiting, -1 less the total; otherwise when the current stretch began
@@ -67,6 +66,7 @@ type proc struct {
 	downs    map[Ref]struct{}      // monitors whose Down is due and not yet taken (I37)
 	links    map[Ref]monitorTarget // whom I am linked to: one per target
 	open     map[openCall]answerTo // calls queued or taken, not yet answered
+	calls    madeCalls             // calls it waits on
 	asks     []*inspectReq         // Inspects waiting to be served, oldest first
 	asked    atomic.Int32          // len(asks), which receive reads without mu
 }

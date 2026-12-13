@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -805,6 +807,258 @@ func TestCallsFromOtherGoroutinesLeaveTheStateAsItWas(t *testing.T) {
 		close(answers[1])
 		check(proc.StateIdle, 0)
 	})
+}
+
+// A process shows the calls it waits on, oldest first: whom each is to, the
+// type of its request and since when, until it returns, however it does.
+// Guards I47.
+func TestCallsAProcessWaitsOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		type call struct {
+			to     proc.Addr[proto.Message]
+			req    proto.Message
+			answer chan struct{}
+			cancel context.CancelFunc
+			want   proc.CallInfo
+		}
+		silent := func(n *proc.Node, opts ...proc.SpawnOption) (proc.Addr[proto.Message], chan struct{}) {
+			answer := make(chan struct{})
+			to, err := n.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				<-answer
+				return m.Reply(&testpb.Pong{}, nil)
+			}, opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return to, answer
+		}
+		var planned, calls []*call
+		add := func(to proc.Addr[proto.Message], answer chan struct{}, req proto.Message, want proc.CallInfo) {
+			planned = append(planned, &call{to: to, req: req, answer: answer, want: want})
+		}
+		here, answer := silent(a)
+		add(here, answer, &testpb.Ping{}, proc.CallInfo{To: here.PID(), Type: "braid.proc.test.v1.Ping"})
+		_, answer = silent(a, proc.WithName("db"))
+		add(proc.AddrOf[proto.Message](proc.Name{Name: "db", Node: "a"}), answer, &testpb.Pong{}, proc.CallInfo{To: proc.PID{Node: "a"}, Name: "db", Type: "braid.proc.test.v1.Pong"})
+		there, answer := silent(c.Node("b"))
+		add(there, answer, wrapperspb.String("x"), proc.CallInfo{To: there.PID(), Type: "google.protobuf.StringValue"})
+		last, answer := silent(a)
+		add(last, answer, &testpb.Ping{}, proc.CallInfo{To: last.PID(), Type: "braid.proc.test.v1.Ping"})
+
+		caller := make(chan *proc.Process[proto.Message])
+		if _, err := a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+			caller <- p
+			_, err := p.Receive()
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p := <-caller
+		check := func(when string) {
+			t.Helper()
+			synctest.Wait()
+			info, _ := a.Process(p.PID())
+			same := func(got proc.CallInfo, want *call) bool {
+				since := got.Since
+				got.Since = want.want.Since
+				return got == want.want && since.Equal(want.want.Since)
+			}
+			if int(info.CallsInFlight) != len(calls) || !slices.EqualFunc(info.Calls, calls, same) {
+				t.Fatalf("%s, %d calls are in flight: %+v", when, info.CallsInFlight, info.Calls)
+			}
+		}
+		check("with no call made")
+		for _, c := range planned {
+			time.Sleep(time.Second)
+			ctx, cancel := context.WithCancel(t.Context())
+			c.cancel, c.want.Since = cancel, time.Now()
+			go func() { _, _ = c.to.Call[*testpb.Pong](ctx, p, c.req) }()
+			calls = append(calls, c)
+			check("with one more call made")
+		}
+		end := func(i int, how func(*call)) {
+			t.Helper()
+			how(calls[i])
+			calls = slices.Delete(calls, i, i+1)
+			check("after one ended")
+		}
+		answered := func(c *call) { close(c.answer) }
+		end(1, answered)
+		end(2, answered)
+		end(0, func(c *call) { c.cancel(); defer close(c.answer) })
+		end(0, answered)
+	})
+}
+
+// A snapshot has the 16 oldest of the calls a process waits on, and says how
+// many there are.
+// Guards I47.
+func TestManyCallsAProcessWaitsOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		silent, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-p.Context().Done()
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		began := time.Now()
+		ctx, cancel := context.WithCancel(t.Context())
+		caller, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for i := range 20 {
+				ctx := ctx
+				if i > 0 {
+					ctx = p.Context()
+				}
+				go func() { _, _ = silent.Call[*testpb.Pong](ctx, p, &testpb.Ping{}) }()
+				time.Sleep(time.Second)
+			}
+			_, err := p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Second)
+		check := func(first, inFlight int) {
+			t.Helper()
+			info, _ := n.Process(caller.PID())
+			if int(info.CallsInFlight) != inFlight || len(info.Calls) != 16 {
+				t.Fatalf("%d of %d calls in flight, want 16 of %d", len(info.Calls), info.CallsInFlight, inFlight)
+			}
+			for i, c := range info.Calls {
+				if want := began.Add(time.Duration(first+i) * time.Second); !c.Since.Equal(want) {
+					t.Fatalf("call %d began at %v, want %v", i, c.Since, want)
+				}
+			}
+		}
+		check(0, 20)
+		cancel()
+		synctest.Wait()
+		check(1, 19)
+	})
+}
+
+// A process shows how many calls to it have no answer: queued, taken, and
+// those whose caller has given up.
+// Guards I47.
+func TestCallsNotAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		answer := make(chan struct{})
+		callee, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			for {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				<-answer
+				_ = m.Reply(&testpb.Pong{}, nil)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(want int) {
+			t.Helper()
+			synctest.Wait()
+			if info, _ := a.Process(callee.PID()); info.Unanswered != want {
+				t.Fatalf("%d calls are not answered, want %d", info.Unanswered, want)
+			}
+		}
+		check(0)
+		_ = callee.Send(t.Context(), a, &testpb.Ping{})
+		check(0)
+		ctx, cancel := context.WithCancel(t.Context())
+		for _, from := range []*proc.Node{a, a, c.Node("b")} {
+			go func() { _, _ = callee.Call[*testpb.Pong](ctx, from, &testpb.Ping{}) }()
+		}
+		check(3)
+		cancel()
+		check(3)
+		answer <- struct{}{} // the message, and takes the first call
+		check(3)
+		answer <- struct{}{}
+		check(2)
+		close(answer)
+		check(0)
+	})
+}
+
+// Snapshots are taken while a process's goroutines call, oldest first in
+// each. A request is the callee's while it has it and the caller's again
+// after, and either may change it: the race detector sees that no snapshot
+// reads it.
+// Guards I47.
+func TestSnapshotsWhileAProcessCalls(t *testing.T) {
+	n := lone(t, proc.Config{})
+	e, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		for {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			proto.Reset(m.Body)
+			_ = m.Reply(&testpb.Pong{}, nil)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	caller, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		var calls sync.WaitGroup
+		for range 8 {
+			calls.Go(func() {
+				req := &testpb.Ping{}
+				for range 200 {
+					proto.Reset(req)
+					req.N = 1
+					if _, err := e.Call[*testpb.Pong](p.Context(), p, req); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			})
+		}
+		calls.Wait()
+		close(done)
+		_, err := p.Receive()
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for seen := 0; ; seen++ {
+		info, _ := n.Process(caller.PID())
+		if len(info.Calls) != int(info.CallsInFlight) || len(info.Calls) > 8 {
+			t.Fatalf("snapshot %d has %d of %d calls", seen, len(info.Calls), info.CallsInFlight)
+		}
+		if !slices.IsSortedFunc(info.Calls, func(a, b proc.CallInfo) int { return a.Since.Compare(b.Since) }) {
+			t.Fatalf("snapshot %d is out of order: %+v", seen, info.Calls)
+		}
+		for _, c := range info.Calls {
+			if c.To != e.PID() || c.Type != "braid.proc.test.v1.Ping" {
+				t.Fatalf("snapshot %d has the call %+v", seen, c)
+			}
+		}
+		select {
+		case <-done:
+			if info, _ := n.Process(caller.PID()); info.CallsInFlight != 0 || info.Calls != nil {
+				t.Fatalf("with every call returned, %+v are in flight", info.Calls)
+			}
+			return
+		default:
+		}
+	}
 }
 
 type stateHooks struct {

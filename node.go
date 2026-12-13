@@ -178,6 +178,7 @@ type Node struct {
 	nextID   atomic.Uint64
 	nextRef  atomic.Uint64
 	replies  sync.Pool     // chan callResult, capacity 1 and empty: what callLocal waits on
+	made     sync.Pool     // *madeCall, zero
 	started  atomic.Int64  // unix nanos, 0 before Start succeeds
 	starting chan struct{} // holds the one Start under way; capacity 1
 

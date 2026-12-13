@@ -56,11 +56,17 @@ type Info struct {
 	Received      uint64 // items taken from the mailbox: messages, calls, Downs, Exiteds; not a Down Demonitor took back
 	Sent          uint64 // messages and calls it sent, failed ones included, but not a call whose ctx was done already
 	CallsInFlight uint32 // calls it is waiting on
-	LastMessage   string // proto full name of the last body taken from the mailbox
-	Monitors      int    // held by this process
-	Links         int    // process links held by this one: whose exits end it, or reach it as an Exited
-	Watchers      int    // processes monitoring or linked to this one
-	TrapExit      bool   // see Process.SetTrapExit
+	// Calls are the calls it is waiting on, oldest first, and no more than
+	// the 16 oldest.
+	Calls []CallInfo
+	// Unanswered is how many calls to it, queued or taken, it has not
+	// answered, those whose callers have given up among them.
+	Unanswered  int
+	LastMessage string // proto full name of the last body taken from the mailbox
+	Monitors    int    // held by this process
+	Links       int    // process links held by this one: whose exits end it, or reach it as an Exited
+	Watchers    int    // processes monitoring or linked to this one
+	TrapExit    bool   // see Process.SetTrapExit
 	// Busy is the time it has not spent waiting in Receive since it started,
 	// waits in Call included: its growth between two snapshots over the time
 	// between them is the share of that time it was busy, near 1 for a
@@ -71,6 +77,14 @@ type Info struct {
 	// its current message, or on what woke it, such as a timeout. 0 while it
 	// waits.
 	BusyFor time.Duration
+}
+
+// CallInfo is a call a process is waiting on.
+type CallInfo struct {
+	To    PID       // the process it called; its Node alone for a call by name
+	Name  string    // the name it called; "" for a call to a PID
+	Type  string    // the proto full name of the request
+	Since time.Time // when the call began
 }
 
 // LinkState is the state of a link to a peer.
@@ -215,7 +229,8 @@ func (n *Node) Info() NodeInfo {
 
 func (p *proc) info() Info {
 	p.mu.Lock()
-	monitors, links, watchers := len(p.monitors), len(p.links), len(p.watchers)
+	monitors, links, watchers, unanswered := len(p.monitors), len(p.links), len(p.watchers), len(p.open)
+	inFlight, calls := p.calls.len, p.callInfos()
 	p.mu.Unlock()
 	info := Info{
 		PID:           p.pid,
@@ -223,11 +238,13 @@ func (p *proc) info() Info {
 		Label:         p.label,
 		Type:          p.typ,
 		Parent:        p.parent,
-		State:         p.stateNow(),
+		State:         p.stateNow(inFlight),
 		StartedAt:     p.started,
 		Received:      p.mbox.received(),
 		Sent:          p.sent.Load(),
-		CallsInFlight: uint32(p.callsInFlight.Load()),
+		CallsInFlight: uint32(inFlight),
+		Calls:         calls,
+		Unanswered:    unanswered,
 		Monitors:      monitors,
 		Links:         links,
 		Watchers:      watchers,
@@ -246,4 +263,23 @@ func (p *proc) info() Info {
 	// its peak right now.
 	info.Mailbox.Peak = max(int(p.mbox.peak.Load()), info.Mailbox.Depth)
 	return info
+}
+
+// maxCallInfos bounds what a snapshot takes of a process.
+const maxCallInfos = 16
+
+// callInfos are Info.Calls. Under p.mu. When a call began is counted back
+// from the clock now: p.started plus c.at would miss what the clock has been
+// set by since, and the time the machine slept.
+func (p *proc) callInfos() []CallInfo {
+	if p.calls.len == 0 {
+		return nil
+	}
+	now := time.Now()
+	ran := now.Sub(p.started)
+	out := make([]CallInfo, 0, min(p.calls.len, maxCallInfos))
+	for c := p.calls.oldest; c != nil && len(out) < cap(out); c = c.newer {
+		out = append(out, CallInfo{To: c.to, Name: c.name, Type: c.typ, Since: now.Add(time.Duration(c.at) - ran)})
+	}
+	return out
 }

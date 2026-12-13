@@ -4,6 +4,26 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## Unreleased
+
+The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
+
+### Breaking
+
+- `Info` holds a slice, `Calls`, so two of them no longer compare with `==`,
+  nor is one a map's key. Compare the fields that matter, its `PID` say, or
+  both whole with `reflect.DeepEqual`.
+
+### Added
+
+- A snapshot of a process says whom it waits on: `Info.Calls` has the calls
+  it is waiting on, oldest first and the 16 oldest at most, each a `CallInfo`
+  with the process or the name called, the request's type and when the call
+  began. `Info.Unanswered` is how many calls to the process it has not
+  answered. A local call made by a process takes up to 6% longer for it, 43
+  ns, and one made by a node no longer. A snapshot takes about 80 ns longer
+  for each process that waits on a call.
+
 ## v0.5.0 (2026-12-12)
 
 The wire changed, to protocol 3: nodes of v0.4.3 and v0.5.0 cannot share a

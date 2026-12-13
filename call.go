@@ -118,6 +118,63 @@ func (m Msg[M]) Reply(resp proto.Message, err error) error {
 	return t.n.reply(m.From, m.ref, a, resp, procv1.Status_STATUS_OK, "", false)
 }
 
+// madeCall is a call a process waits on. It has the name of the request's
+// type, not the request, which is the caller's again once the call returns.
+type madeCall struct {
+	to           PID
+	name, typ    string
+	at           int64 // by sinceStart
+	older, newer *madeCall
+}
+
+// madeCalls lists them, oldest first. One of many ends in no more time than
+// one alone.
+type madeCalls struct {
+	oldest, newest *madeCall
+	len            int
+}
+
+// callBegins lists a call by p, until callEnds.
+func (p *proc) callBegins(to dest, req proto.Message) *madeCall {
+	c, _ := p.n.made.Get().(*madeCall)
+	if c == nil {
+		c = &madeCall{}
+	}
+	c.to, c.name, c.typ = to.pid, to.name, typeName(req)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c.at = p.sinceStart() // under mu, so that the oldest comes first
+	l := &p.calls
+	c.older = l.newest
+	if l.newest != nil {
+		l.newest.newer = c
+	} else {
+		l.oldest = c
+	}
+	l.newest = c
+	l.len++
+	return c
+}
+
+func (p *proc) callEnds(c *madeCall) {
+	p.mu.Lock()
+	l := &p.calls
+	if c.older != nil {
+		c.older.newer = c.newer
+	} else {
+		l.oldest = c.newer
+	}
+	if c.newer != nil {
+		c.newer.older = c.older
+	} else {
+		l.newest = c.older
+	}
+	l.len--
+	p.mu.Unlock()
+	*c = madeCall{}
+	p.n.made.Put(c)
+}
+
 // doCall calls to and waits for the answer.
 func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata) (r callResult) {
 	to = n.resolveDest(to)
@@ -134,8 +191,7 @@ func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req 
 	}
 	if caller != nil {
 		caller.sent.Add(1)
-		caller.callsInFlight.Add(1)
-		defer caller.callsInFlight.Add(-1)
+		defer caller.callEnds(caller.callBegins(to, req))
 	}
 	if pid.Node == n.id.Name {
 		return n.callLocal(ctx, from, pid, name, req, md)

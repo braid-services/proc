@@ -25,7 +25,8 @@ the per-peer record under `n.mu`, with `record`, `known` and `prune`; `stale`,
 `linkUp`, `linkDown`), `send.go` (`send`, `exit`, `route`, `routeOrCut`),
 `dispatch.go` (`deliver`, `dispatch` and the `dispatchSend`,
 `dispatchCall`, `dispatchReply` it hands envelopes to), `call.go` (calls both ways: a pending
-call, an open call, `reply`, `replyEnv`), `watch.go` (monitors and links,
+call, an open call, a made call, which its caller's snapshot shows, `reply`,
+`replyEnv`), `watch.go` (monitors and links,
 their `Down`s and exit signals, `Wait`), `wire.go` (an envelope's
 limits and encoding, the text that travels: `wireName`, `wireText`, `encode`,
 `fits`, `frameCodec`, the dialer's codec of a link's stream, and

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -68,6 +69,91 @@ func BenchmarkRemoteCallTCP(b *testing.B) {
 		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkProcessCall is calls a process makes, which its snapshot shows:
+// k at once, from k goroutines, while waiting others of its are in flight.
+func BenchmarkProcessCall(b *testing.B) {
+	for _, where := range places {
+		for _, c := range []struct{ k, waiting int }{{1, 0}, {64, 0}, {1, 10_000}} {
+			b.Run(fmt.Sprintf("%s/k=%d/waiting=%d", where, c.k, c.waiting), func(b *testing.B) {
+				from, to := nodes(b, where, proc.Config{})
+				warm(b, from, to)
+				p := acting(b, from)
+				e, err := to.Spawn(echo)
+				if err != nil {
+					b.Fatal(err)
+				}
+				waitOn(b, p, acting(b, from), c.waiting)
+				b.ReportAllocs()
+				b.ResetTimer()
+				var callers sync.WaitGroup
+				for i := range c.k {
+					callers.Go(func() {
+						for n := i; n < b.N; n += c.k {
+							if _, err := e.Call[*testpb.Pong](b.Context(), p, &testpb.Ping{N: 1}); err != nil {
+								b.Error(err)
+								return
+							}
+						}
+					})
+				}
+				callers.Wait()
+				b.StopTimer()
+			})
+		}
+	}
+}
+
+// acting is a process of n that a benchmark calls as.
+func acting(b *testing.B, n *proc.Node) *proc.Process[*testpb.Ping] {
+	out := make(chan *proc.Process[*testpb.Ping])
+	if _, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+		out <- p
+		<-p.Context().Done()
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	return <-out
+}
+
+// waitOn leaves k calls by p to silent, which answers none, in flight until
+// the benchmark ends.
+func waitOn(b *testing.B, p, silent *proc.Process[*testpb.Ping], k int) {
+	var calls sync.WaitGroup
+	b.Cleanup(calls.Wait)
+	for range k {
+		calls.Go(func() { _, _ = silent.Addr().Call[*testpb.Pong](b.Context(), p, &testpb.Ping{}) })
+	}
+	for {
+		info, _ := p.Node().Process(p.PID())
+		if int(info.CallsInFlight) == k {
+			return
+		}
+		runtime.Gosched()
+	}
+}
+
+// BenchmarkProcesses is a snapshot of every process of a node, 10,000 of
+// them, each with calls calls in flight.
+func BenchmarkProcesses(b *testing.B) {
+	for _, calls := range []int{0, 1} {
+		b.Run(fmt.Sprintf("calls=%d", calls), func(b *testing.B) {
+			n := lone(b, proc.Config{})
+			silent := acting(b, n)
+			waitOn(b, silent, silent, calls)
+			for range 9_999 {
+				waitOn(b, acting(b, n), silent, calls)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if len(n.Processes()) != 10_000 {
+					b.Fatal("a process is gone")
+				}
+			}
+		})
 	}
 }
 
