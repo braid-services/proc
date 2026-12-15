@@ -1713,14 +1713,22 @@ branch with no test is a branch nobody has read.
 - calls, one at a time and in parallel, in memory and over loopback TCP;
 - streams whose sender stays at most 1, 16 or 256 messages ahead of its
   receiver (`LocalSendWindow`, `RemoteSendWindow`);
-- a traced program's traffic, events of 256 bytes carrying a trace
-  context between nodes whose send and receive hooks run (`Traced`);
+- events with 256 bytes of data, with and without a trace context and
+  with and without no-op send and receive hooks (`Traced`);
 - eight senders to one process (`FanIn`), and 8 or 64 senders to a
-  process each, which between two nodes share one link (`Pairs`);
+  process each, sharing one link between nodes and a total of 128 or
+  1,024 messages in flight (`Pairs`);
 - how long a message takes from `Send` to `Receive` and from its scheduled
-  time to `Receive`, in bursts of 1, 16 or 256 at 160,000 messages/s
-  (`Latency`);
+  time to `Receive`, in bursts of 1, 16 or 256 scheduled at 160,000
+  messages/s, with the actual gaps and lateness of the bursts (`Latency`);
 - floods (`LocalSend`, `RemoteSend`), and a backlog received (`Receive`).
+
+The [Linux baseline](PERFORMANCE.md) adds four workloads in
+`workload_test.go`: a call behind a burst to another process, recovery
+after a mailbox fills, a bounded receiver driven past capacity and a peer
+lost while local calls run. Read `ns/op` as elapsed time per operation,
+not CPU time. On Linux and Darwin `cpu-ns/op` charges the whole process,
+including the driver and both nodes, user and system time.
 
 **A flood is a guard, not a judge.** Its sender outruns its receiver, whose
 queue grows as long as it runs: overload, which a program in production
@@ -1732,7 +1740,16 @@ windows, `Traced`, `FanIn`, `Pairs` or `Latency` under Linux, where
 programs run; a flood may not grow more than a tenth slower, nor allocate
 more. `scripts/bench.sh OLD NEW` runs the two builds in turn, under the
 host's OS and under Linux in a container on it, and prints benchstat's
-comparison of each.
+comparison of each. Each round reverses the order. Set `BENCH_OUT`
+to a new directory to keep the samples.
+
+Before changing the runtime, name the workload, the useful work and the
+cost to reduce. Measure the same build repeatedly and run a control without
+the suspected constraint. For added complexity, look for a gain of at least
+10% beyond the run-to-run noise, or a specific resource or latency problem
+resolved. Check it on a fresh run and check a workload not used to choose
+the change. Count refusals, queued work and memory left after the drain:
+moving the wait or throwing work away is not a speedup.
 
 ## What was rejected, and why
 
