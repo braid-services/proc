@@ -305,6 +305,49 @@ func TestReceiveTimeoutTakesAMessageQueuedBeforeAnExit(t *testing.T) {
 	})
 }
 
+// Mail already queued can precede an exit; a process sending to itself
+// cannot put off the exit with more, nor can a second exit move the boundary.
+// Guards I48.
+func TestNewMailCannotDelayAnExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, stop := range []bool{false, true} {
+			n := lone(t, proc.Config{})
+			addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				<-p.Context().Done()
+				_ = p.SendTo(p.PID(), &testpb.Ping{N: 2})
+				if !stop {
+					_ = p.Exit(p.PID(), "again")
+				}
+				if m, err := p.Receive(); err != nil || m.Body.GetN() != 1 {
+					t.Errorf("stop %v: before exit: %v, %v", stop, m.Body, err)
+				}
+				if m, err := p.Receive(); err != context.Cause(p.Context()) {
+					t.Errorf("stop %v: want exit, got %v, %v", stop, m.Body, err)
+				}
+				if m, err := p.Receive(); err != nil || m.Body.GetN() != 2 {
+					t.Errorf("stop %v: after exit: %v, %v", stop, m.Body, err)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := addr.Send(t.Context(), n, &testpb.Ping{N: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if stop {
+				err = n.Stop(ctx(t))
+			} else {
+				err = n.Exit(t.Context(), addr, "bye")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+	})
+}
+
 // A process told to exit while ReceiveTimeout waits hears of the exit, even
 // when the deadline passed first: here an inspect function, which runs
 // inside the wait, outlasts the deadline, and the exit comes after it.

@@ -175,6 +175,19 @@ func TestStartAfterStop(t *testing.T) {
 	})
 }
 
+func TestFirstStartWithItsContextDone(t *testing.T) {
+	n := lone(t, proc.Config{})
+	done, cancel := context.WithCancelCause(t.Context())
+	want := errors.New("too late")
+	cancel(want)
+	if err := n.Start(done); !errors.Is(err, want) || !n.Info().StartedAt.IsZero() {
+		t.Fatalf("Start: %v, started at %v", err, n.Info().StartedAt)
+	}
+	if err := n.Start(t.Context()); err != nil || n.Info().StartedAt.IsZero() {
+		t.Fatalf("retry: %v, started at %v", err, n.Info().StartedAt)
+	}
+}
+
 // A Start after one that succeeded does nothing, even with its ctx done: it
 // takes the free slot rather than pick at random between the two. Repeated,
 // since a select of both would succeed half the time.

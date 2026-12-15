@@ -150,6 +150,24 @@ func TestMetadataFlowsThroughProcesses(t *testing.T) {
 	})
 }
 
+func TestDoneSeesTheWrongReplyType(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var got error
+		h := proc.Hooks{OnSend: func(_ proc.SendInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+			return md, func(err error) { got = err }
+		}}
+		c := proctest.NewWith(t, []proctest.Option{hooksOn("a", h)}, "a", "b")
+		for _, target := range []string{"a", "b"} {
+			got = nil
+			e := spawnEcho(t, c.Node(target)) // replies Pong
+			_, err := e.Call[*testpb.Ping](ctx(t), c.Node("a"), &testpb.Ping{N: 1})
+			if err != proc.ErrType || got != err {
+				t.Fatalf("target %s: Call %v, Done %v, want ErrType for both", target, err, got)
+			}
+		}
+	})
+}
+
 func TestDoneReportsOutcomes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tr := &tracer{name: "d"}

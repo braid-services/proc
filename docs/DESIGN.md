@@ -1420,8 +1420,11 @@ v0.4.3 in the same rounds.
 cost 100 to 130 ns a message to a goroutine that waits for each, on an M3
 Max, in a harness of bare channels. Whatever ends the process's ctx
 signals it (`end`): an exit, an exit signal, and `Stop`, which ends each
-process's ctx itself rather than count on the node's reaching it. An
-`Inspect` queues its request on the process (`asks`, counted in `asked`,
+process's ctx itself rather than count on the node's reaching it. Before
+cancelling, each marks the end of the mail already queued (`markExit`).
+`Receive` can still take that mail, but reports the exit before taking
+any more, even on a mailbox that never empties (I48). An `Inspect` queues
+its request on the process (`asks`, counted in `asked`,
 which `Receive` reads without the lock) and signals. `Receive` looks for
 requests after each wake, and at the ctx before each wait: a signal wakes
 one wait, and a `Receive` called after its ctx ended must not wait for

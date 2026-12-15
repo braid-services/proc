@@ -220,7 +220,6 @@ func spawn[M proto.Message](n *Node, fn func(*Process[M]) error, o spawnOpts, op
 		p.cancel(nil)
 		return Addr[M]{}, Ref{}, err
 	}
-	n.spawned.Add(1)
 	// It runs once the hooks have heard of it, even if one panics: it is
 	// registered and counted, and Stop waits for it.
 	defer func() { go p.run(func() error { return fn(&Process[M]{p}) }) }()
@@ -299,6 +298,7 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts) (Ref, error) {
 		n.names.store(o.name, p)
 	}
 	n.procs.store(p)
+	n.spawned.Add(1)
 	n.wg.Add(1)
 	return ref, nil
 }
@@ -400,15 +400,20 @@ func typeString[M proto.Message]() string {
 func (p *proc) run(fn func() error) {
 	defer p.n.wg.Done()
 	pprof.SetGoroutineLabels(p.ctx)
-	err := errGoexit // what fn leaves when it neither returns nor panics
-	defer func() { p.terminate(p.exitReason(err)) }()
+	reason := ReasonGoexit // what fn leaves when it neither returns nor panics
+	defer func() {
+		if asked, ok := exitReasonOf(p.ctx); ok {
+			reason = asked
+		}
+		p.terminate(reason)
+	}()
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
+			reason = fmt.Sprintf("panic: %v", r)
 			p.log.Error("process panicked", "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
-	err = fn()
+	reason = p.exitReason(fn()) // an error's methods are process code too
 }
 
 // profileLabels are a process's pprof labels: its label, PID and name.
@@ -428,14 +433,14 @@ func unlabelled(f func()) func() {
 	}
 }
 
-// errGoexit is the exit of a process whose function called runtime.Goexit.
-var errGoexit = errors.New(ReasonGoexit)
-
 func (p *proc) exitReason(err error) string {
 	if reason, ok := exitReasonOf(p.ctx); ok {
 		return reason
 	}
 	if ee, ok := errors.AsType[*ExitError](err); ok {
+		if ee == nil {
+			return "proc: nil *ExitError"
+		}
 		return ee.Reason
 	}
 	switch {

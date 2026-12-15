@@ -16,8 +16,8 @@ import (
 // nothing.
 //
 // It also knows how long its oldest item has waited, reading the clock once
-// per batch rather than per item: when in goes from empty to holding
-// something, which stamps the oldest item of that batch exactly. Its stamps
+// per batch rather than per item: when the first of a batch arrives, which
+// stamps the oldest item of that batch exactly. Its stamps
 // count from born, which is also the process's start, on the monotonic
 // clock.
 type mailbox struct {
@@ -29,7 +29,7 @@ type mailbox struct {
 	closed  bool
 	notify  chan struct{} // capacity 1; single consumer
 	pushed  int64         // see kept
-	inSince int64         // when in stopped being empty (now)
+	inSince int64         // the first arrival in the batch being filled (now)
 
 	out  []item // consumer only
 	head int    // consumer only
@@ -43,10 +43,13 @@ type mailbox struct {
 	outSince atomic.Int64
 	peak     atomic.Int64 // the most queued at a batch swap
 	born     time.Time
+
+	beforeExit  int   // under mu: how many of in precede the exit, -1 if none pending
+	beforeSince int64 // their batch stamp
 }
 
 func newMailbox() *mailbox {
-	return &mailbox{notify: make(chan struct{}, 1), born: time.Now()}
+	return &mailbox{notify: make(chan struct{}, 1), born: time.Now(), beforeExit: -1}
 }
 
 // now is the time since born, from 1: a stamp is never 0, which says none.
@@ -70,7 +73,7 @@ func (q *mailbox) offer(v item, limit int64, quiet bool) (ok, full bool) {
 		q.mu.Unlock()
 		return false, true
 	}
-	if len(q.in) == 0 {
+	if q.inSince == 0 {
 		q.inSince = q.now()
 	}
 	q.in = append(q.in, v)
@@ -171,18 +174,47 @@ func (q *mailbox) received() uint64 { return uint64(q.kept.Load()) }
 // Consumer only.
 func (q *mailbox) tookBatch() bool { return q.head == 1 }
 
+// markExit leaves the consumer its current batch and what is queued now.
+// Later arrivals wait until Receive reports the exit, even on a busy mailbox.
+func (q *mailbox) markExit() {
+	q.mu.Lock()
+	if q.beforeExit < 0 {
+		q.beforeExit = len(q.in)
+		q.beforeSince, q.inSince = q.inSince, 0
+	}
+	q.mu.Unlock()
+}
+
+// reportedExit lets a process that keeps receiving take the rest.
+func (q *mailbox) reportedExit() {
+	q.mu.Lock()
+	if q.beforeExit > 0 { // reported before another refill: still one batch
+		q.inSince = q.beforeSince
+	}
+	q.beforeExit = -1
+	q.mu.Unlock()
+}
+
 // refill swaps the producers' buffer for the consumer's used-up one, whose
 // slots tryPop has already cleared. Consumer only.
 func (q *mailbox) refill() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.out, q.in = q.in, q.out[:0]
-	q.head = 0
-	if n := int64(len(q.out)); n > q.peak.Load() { //nomutant:conditionals-boundary storing an equal peak changes nothing
+	if n := int64(len(q.in)); n > q.peak.Load() { //nomutant:conditionals-boundary storing an equal peak changes nothing
 		q.peak.Store(n)
 	}
+	q.head = 0
+	stamp := q.inSince
+	if n := q.beforeExit; n >= 0 {
+		q.out, q.in = q.in[:n:n], q.in[n:]
+		stamp = q.beforeSince
+		q.beforeExit = 0 // the next refill finds nothing until reportedExit
+	} else {
+		q.out, q.in = q.in, q.out[:0]
+		q.inSince = 0
+	}
 	if len(q.out) > 0 {
-		q.outSince.Store(q.inSince)
+		q.outSince.Store(stamp)
 	}
 	return len(q.out) > 0
 }
@@ -205,6 +237,9 @@ func (q *mailbox) oldestStamp() int64 {
 		return o
 	}
 	if len(q.in) > 0 {
+		if q.beforeExit > 0 {
+			return q.beforeSince
+		}
 		return q.inSince
 	}
 	return 0
@@ -218,6 +253,7 @@ func (q *mailbox) close() []item {
 	q.closed = true
 	rest := q.in
 	q.in = nil
+	q.beforeExit = -1
 	q.pushed -= int64(len(rest))
 	return rest
 }

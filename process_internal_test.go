@@ -152,6 +152,20 @@ func watchers() int {
 	return bytes.Count(all.Bytes(), []byte("created by context.(*cancelCtx).propagateCancel in goroutine "+string(id)+"\n"))
 }
 
+// A snapshot can run as soon as admitChild releases the node's lock.
+func TestInfoCountsASpawnAtAdmission(t *testing.T) {
+	n := newTestNode(t, "a")
+	p := newProc[*testpb.Ping](n, spawnOpts{}, nil)
+	if _, err := n.admitChild(p, nil, spawnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	i := n.Info()
+	go p.run(func() error { return nil })
+	if i.Processes != 1 || i.Spawned != 1 || i.Exited != 0 {
+		t.Fatalf("at admission: %d running, %d spawned, %d exited", i.Processes, i.Spawned, i.Exited)
+	}
+}
+
 // A spawn that fails ends the ctx it made for the process, which nothing
 // then waits on until Stop.
 func TestAFailedSpawnEndsItsContext(t *testing.T) {

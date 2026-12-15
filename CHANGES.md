@@ -31,6 +31,20 @@ The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
   waited longest, each as it was when it was picked. It is cheap enough to ask for every few seconds: 4 ms for
   100,000 processes, and no allocation.
 
+### Fixed
+
+- A panic reading a process's returned error ends the process, not the
+  program. A panic or `runtime.Goexit` preparing a reply no longer leaves
+  the caller waiting: it gets `ErrNoProc`.
+- New mail cannot keep `Receive` from reporting an exit or node stop.
+  Mail already queued may still come first.
+- A call answered with the wrong type reports `ErrType` to `OnSend`'s
+  `Done` as well as to its caller.
+- `Node.Info` counts a process as spawned as soon as it counts it as running.
+- A first `Start` with its context already done fails even without a
+  `Membership`.
+- `proctest` honours `MaxMessageSize` above gRPC's 4 MiB default.
+
 ## v0.5.0 (2026-12-12)
 
 The wire changed, to protocol 3: nodes of v0.4.3 and v0.5.0 cannot share a

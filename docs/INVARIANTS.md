@@ -17,7 +17,8 @@ IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
 
 The breaks were made on 2026-12-03, I35's to I37's on 2026-12-07, I46's
-on 2026-12-11, I47's on 2026-12-13, each edit run with `go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
+on 2026-12-11, I47's on 2026-12-13, I48's on 2026-12-15, each edit run with
+`go test -race` and undone. "Hung" is a test that ran out `-timeout`, or ended in synctest's
 deadlock panic, which stops the package there. Where nothing failed, the
 test named was written then, and fails with the edit.
 
@@ -68,6 +69,7 @@ test named was written then, and fails with the edit.
 - [I45](#i45-a-frame-is-dispatched-as-its-dialer-sent-it-whole-or-not-at-all): A frame is dispatched as its dialer sent it, whole or not at all
 - [I46](#i46-a-processs-name-and-its-pid-come-and-go-as-one): A process's name and its PID come and go as one
 - [I47](#i47-a-snapshot-shows-the-calls-a-process-waits-on): A snapshot shows the calls a process waits on
+- [I48](#i48-new-mail-cannot-delay-an-exit): New mail cannot delay an exit
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -675,7 +677,7 @@ A call is answered once, with the answer to its own request or an error.
 - **Guards:** TestReplyToAnEarlierIncarnationIsDropped,
   TestDispatchMalformed, TestLostEnvelopes, TestSecondLocalAnswerIsDropped,
   TestRemoteByPIDAndName, TestASecondReplyIsDropped,
-  TestAnAnswerCountsOnlyFromItsPeer
+  TestAnAnswerCountsOnlyFromItsPeer, TestAReplyThatPanicsFailsTheCall
 - **FuzzScenario:** a call returns the answer to its own request, or an
   error
 - **Model:** NoLostCall (`calls`): never lost while the session stays up;
@@ -689,7 +691,9 @@ A call is answered once, with the answer to its own request or an error.
   answered a call it found taken: a peer's caller got the second of two
   Replies when the first, which took the call, was slower to send;
   TestASecondReplyIsDropped was written. `dispatch` took a reply from any
-  peer: TestAnAnswerCountsOnlyFromItsPeer was written.
+  peer: TestAnAnswerCountsOnlyFromItsPeer was written. `Reply` taking a call
+  but sending nothing on panic: TestAReplyThatPanicsFailsTheCall timed out
+  waiting for the answer.
 
 ## I31 A link fires once, when it is due
 
@@ -809,14 +813,16 @@ one that answered for another with `errors.AsType`.
   its text; what no handler answers goes out with a status of its own
   (`terminate`, `refuseCall`, `undelivered`), and `outcome` turns each
   status but `STATUS_ERROR` into its sentinel
-- **Guards:** TestAnUnansweredCallFailsWithTheSentinel
+- **Guards:** TestAnUnansweredCallFailsWithTheSentinel,
+  TestAReplyThatPanicsFailsTheCall
 - **Broken on purpose:** `outcome` turned `STATUS_NOPROC` into a
   `RemoteError` with `ErrNoProc`'s text:
   TestAnUnansweredCallFailsWithTheSentinel. `outcome` turned
   `STATUS_TYPE` and `STATUS_MAILBOX_FULL` into a `RemoteError` with their
   sentinel's text: TestAnUnansweredCallFailsWithTheSentinel. `Reply` sent a
   handler's `ErrNoProc` as `STATUS_NOPROC`:
-  TestAnUnansweredCallFailsWithTheSentinel.
+  TestAnUnansweredCallFailsWithTheSentinel. No `STATUS_NOPROC` on a panic in
+  `Reply`: TestAReplyThatPanicsFailsTheCall (I30).
 
 ## I37 No Down is received once demonitored
 
@@ -1043,6 +1049,19 @@ while the call is in flight.
   hung, as protobuf panicked on the request that the callee reset. A call's
   start counted from the process's, rather than back from the snapshot's
   clock: no test fails, as none can set the clock or have the machine sleep.
+
+## I48 New mail cannot delay an exit
+
+What a process had queued when asked to exit may reach it first. What
+arrives later cannot keep `Receive` from reporting the exit, even if the
+mailbox never empties. This holds for `Exit`, a link ending it and `Stop`.
+
+- **Enforced by:** `end` and `Stop` call `markExit` before cancellation;
+  `refill` takes only the part of the queue that precedes the first such
+  mark until `receive` reports the exit (`reportedExit`)
+- **Guards:** TestNewMailCannotDelayAnExit
+- **Broken on purpose:** without the mark, TestNewMailCannotDelayAnExit
+  received a message sent after cancellation ahead of both `Exit` and `Stop`.
 
 ## What this map leaves open
 

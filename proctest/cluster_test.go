@@ -20,11 +20,35 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"braid.services/proc"
 	"braid.services/proc/internal/testpb"
 	"braid.services/proc/proctest"
 )
+
+// A cluster can carry more than gRPC's 4 MiB default when configured to.
+func TestClusterTakesMaxMessageSize(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		size := proctest.WithConfig(func(_ string, cfg *proc.Config) { cfg.MaxMessageSize = 8 << 20 })
+		c := proctest.NewWith(t, []proctest.Option{size}, "a", "b")
+		addr, err := c.Node("b").Spawn(func(p *proc.Process[*wrapperspb.BytesValue]) error {
+			m, err := p.Receive()
+			if err != nil {
+				return err
+			}
+			return m.Reply(wrapperspb.Int64(int64(len(m.Body.GetValue()))), nil)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		big := wrapperspb.Bytes(make([]byte, 6<<20))
+		r, err := addr.Call[*wrapperspb.Int64Value](t.Context(), c.Node("a"), big)
+		if err != nil || r.GetValue() != 6<<20 {
+			t.Fatalf("a 6 MiB call: %v, %v", r, err)
+		}
+	})
+}
 
 // Partition and Stop may run at once, over links in use: the race detector
 // watches the state they share, and the watcher still hears the process go.
