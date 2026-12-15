@@ -352,6 +352,9 @@ func (n *Node) Start(ctx context.Context) error {
 	if n.started.Load() != 0 {
 		return nil
 	}
+	if err := context.Cause(ctx); err != nil {
+		return fmt.Errorf("proc: start: %w", err)
+	}
 	now := time.Now()
 	if m := n.cfg.Membership; m != nil {
 		if err := n.watchMembership(ctx, m); err != nil {
@@ -406,15 +409,18 @@ func (n *Node) Stop(ctx context.Context) error {
 		}
 	} else {
 		defer close(n.stop.halted)
-		n.cancel()
-		// Every process's ctx ends with the node's, and is ended here too, so
-		// that its wait in receive wakes however the node's reaches it (see
-		// end). None is admitted any more (phase).
+		// Mark the mail each process may take before its ctx ends. None is
+		// admitted any more (phase).
 		n.mu.RLock()
 		procs := n.procs.all()
 		n.mu.RUnlock()
 		for _, p := range procs {
-			p.end(context.Canceled)
+			p.mbox.markExit()
+		}
+		n.cancel()
+		for _, p := range procs {
+			p.cancel(context.Canceled) // even if the node's cancellation has yet to reach it
+			p.mbox.signal()
 		}
 		// Only once this Stop gives up are tearDown's waits cut short, so
 		// one that returns nil has seen each part done.

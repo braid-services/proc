@@ -392,13 +392,9 @@ func (c *Cluster) Restart(name string) *proc.Node {
 
 func (c *Cluster) start(name string) *proc.Node {
 	c.t.Helper()
-	ln := bufconn.Listen(1 << 20)
-	// A fixed window: gRPC's estimate of the link's bandwidth, which grows the
-	// window otherwise, pings the dialer as data arrives (docs/DESIGN.md).
-	srv := grpc.NewServer(grpc.InitialWindowSize(1<<20), grpc.InitialConnWindowSize(1<<20)) // as procserver's
 	// The member exists before its node, so the node's dialer is bound to
 	// this start of it, not to whatever runs under its name later.
-	m := &member{ln: ln, srv: srv, downs: map[string][]chan struct{}{}}
+	m := &member{downs: map[string][]chan struct{}{}}
 	cfg := proc.Config{
 		Admit:       proc.AdmitAll,
 		Name:        name,
@@ -416,16 +412,20 @@ func (c *Cluster) start(name string) *proc.Node {
 	cfg.Hooks = append(cfg.Hooks, linkDowns{c: c, m: m}.hooks())
 	node, err := proc.NewNode(cfg)
 	if err != nil {
-		srv.Stop()
-		_ = ln.Close()
 		c.t.Fatal(err)
 	}
-	node.Register(srv)
-	for _, register := range c.services {
-		register(node, srv)
-	}
-	go func() { _ = srv.Serve(ln) }()
 	m.node = node
+	m.ln = bufconn.Listen(1 << 20)
+	// The same receive limit and fixed windows as procserver's.
+	m.srv = grpc.NewServer(
+		grpc.MaxRecvMsgSize(max(cfg.MaxMessageSize, 4<<20)),
+		grpc.InitialWindowSize(1<<20), grpc.InitialConnWindowSize(1<<20),
+	)
+	node.Register(m.srv)
+	for _, register := range c.services {
+		register(node, m.srv)
+	}
+	go func() { _ = m.srv.Serve(m.ln) }()
 	if err := node.Start(context.Background()); err != nil {
 		stopMember(m, stopTimeout) // it is in no list Cleanup stops
 		c.t.Fatal(err)

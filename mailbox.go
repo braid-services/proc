@@ -125,9 +125,9 @@ func Sender(ctx context.Context) PID {
 // Receive blocks until a message, a Down or an Exited arrives, or the process
 // is told to exit. The error is then context.Canceled (node stop) or an
 // *ExitError: after Exit, or the exit of a process it is linked to. What was
-// queued before may still come first. Between two items it runs the
-// WithInspect function for a Node.Inspect waiting on it. Call it only from
-// the process's own goroutine.
+// queued before may still come first. Later arrivals wait until Receive
+// reports the exit. Between two items it runs the WithInspect function for
+// a Node.Inspect waiting on it. Call it only from the process's own goroutine.
 func (p *Process[M]) Receive() (Msg[M], error) {
 	it, err := p.receive(p.ctx)
 	return toMsg[M](p.proc, it), err
@@ -139,9 +139,6 @@ func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
 	ctx, cancel := context.WithTimeout(p.ctx, d)
 	defer cancel()
 	it, err := p.receive(ctx)
-	if err != nil && p.ctx.Err() != nil {
-		err = context.Cause(p.ctx)
-	}
 	return toMsg[M](p.proc, it), err
 }
 
@@ -229,6 +226,10 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		// Receive after its ctx ended must not wait for another.
 		if ctx.Err() != nil {
 			p.woke()
+			if p.ctx.Err() != nil { // the exit wins over a timeout
+				p.mbox.reportedExit()
+				return item{}, context.Cause(p.ctx)
+			}
 			return item{}, context.Cause(ctx)
 		}
 		if done == nil {

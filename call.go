@@ -87,7 +87,8 @@ type answerTo struct {
 // A call is answered once. A Reply that finds it answered already is dropped
 // and returns nil: answered by an earlier Reply, by the exit of the process
 // that received m (ErrNoProc), or, for a caller of this node, by Stop
-// (ErrNodeStopped).
+// (ErrNodeStopped). If formatting the error or encoding the answer panics
+// or calls runtime.Goexit, the caller gets ErrNoProc.
 //
 // The Reply that answers returns what became of the answer; the caller gets
 // one either way:
@@ -112,10 +113,20 @@ func (m Msg[M]) Reply(resp proto.Message, err error) error {
 	if !open {
 		return nil // answered already: by a Reply, the process's exit, or Stop
 	}
+	// Formatting the error or encoding the body may panic or call Goexit.
+	answered := false
+	defer func() {
+		if !answered {
+			t.n.refuseCall(c.from, c.ref, a, procv1.Status_STATUS_NOPROC)
+		}
+	}()
+	status, text := procv1.Status_STATUS_OK, ""
 	if err != nil {
-		return t.n.reply(m.From, m.ref, a, resp, procv1.Status_STATUS_ERROR, err.Error(), false)
+		status, text = procv1.Status_STATUS_ERROR, err.Error()
 	}
-	return t.n.reply(m.From, m.ref, a, resp, procv1.Status_STATUS_OK, "", false)
+	err = t.n.reply(c.from, c.ref, a, resp, status, text, false)
+	answered = true
+	return err
 }
 
 // madeCall is a call a process waits on. It has the name of the request's
@@ -176,27 +187,27 @@ func (p *proc) callEnds(c *madeCall) {
 }
 
 // doCall calls to and waits for the answer.
-func (n *Node) doCall(ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata) (r callResult) {
+func (n *Node) doCall[R proto.Message](ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata) (r R, err error) {
 	to = n.resolveDest(to)
 	pid, name := to.pid, to.name
 	if pid.Node == "" {
-		return callResult{err: noNode(pid, name)}
+		return r, noNode(pid, name)
 	}
 	md, done := n.hookSend(from, caller, pid, name, req, md, true)
 	if done != nil {
-		defer func() { done(r.err) }()
+		defer func() { done(err) }()
 	}
 	if err := ctx.Err(); err != nil {
-		return callResult{err: err} // sends nothing: a ctx error from a call is otherwise ambiguous
+		return r, err // sends nothing: a ctx error from a call is otherwise ambiguous
 	}
 	if caller != nil {
 		caller.sent.Add(1)
 		defer caller.callEnds(caller.callBegins(to, req))
 	}
 	if pid.Node == n.id.Name {
-		return n.callLocal(ctx, from, pid, name, req, md)
+		return typed[R](n.callLocal(ctx, from, pid, name, req, md))
 	}
-	return n.callRemote(ctx, from, pid, name, req, md)
+	return typed[R](n.callRemote(ctx, from, pid, name, req, md))
 }
 
 // callLocal calls a process of this node. Its caller waits on a channel of
@@ -306,8 +317,7 @@ func (n *Node) reply(to PID, ref uint64, a answerTo, body proto.Message, status 
 	return cmp.Or(n.routeOrCut(to.Node, env, a.via, dispatching), failed)
 }
 
-// refuseCall answers a call this node did not hand to a process with status
-// alone, as dispatch does: it never waits for a dial (see routeOrCut).
+// refuseCall answers with status alone, without waiting for a dial (see routeOrCut).
 func (n *Node) refuseCall(to PID, ref uint64, a answerTo, status procv1.Status) {
 	_ = n.reply(to, ref, a, nil, status, "", true)
 }

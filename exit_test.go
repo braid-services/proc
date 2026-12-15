@@ -98,6 +98,35 @@ func TestShutdownIsForAStoppingNode(t *testing.T) {
 	})
 }
 
+type panickingError struct{}
+
+func (panickingError) Error() string { panic("bad error") }
+
+// Reading the returned error is part of the process, even for a typed nil.
+func TestAnExitReasonCannotPanicTheNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exits := make(chan string, 1)
+		n := lone(t, proc.Config{
+			Logger: slog.New(slog.DiscardHandler),
+			Hooks:  []proc.Hooks{{OnExit: func(_ proc.Info, reason string) { exits <- reason }}},
+		})
+		for _, tc := range []struct {
+			err  error
+			want string
+		}{
+			{(*proc.ExitError)(nil), "proc: nil *ExitError"},
+			{panickingError{}, "panic: bad error"},
+		} {
+			if _, err := n.Spawn(func(*proc.Process[*testpb.Ping]) error { return tc.err }); err != nil {
+				t.Fatal(err)
+			}
+			if got := within(t, exits, "the exit"); got != tc.want {
+				t.Errorf("returned %T: exit %q, want %q", tc.err, got, tc.want)
+			}
+		}
+	})
+}
+
 // A panic in a process is logged, with its value and its stack.
 func TestAPanicIsLoggedWithItsStack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

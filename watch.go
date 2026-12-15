@@ -301,6 +301,7 @@ func (p *proc) exitSignal(from PID, name, reason string) {
 // end ends the process's ctx with cause and wakes its wait in receive, which
 // waits on its mailbox alone.
 func (p *proc) end(cause error) {
+	p.mbox.markExit()
 	p.cancel(cause)
 	p.mbox.signal()
 }

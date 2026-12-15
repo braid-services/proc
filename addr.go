@@ -115,7 +115,7 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 		var zero R
 		return zero, errNoSender
 	}
-	return typed[R](o.n.doCall(ctx, o.from, o.p, a.dest(), req, o.md))
+	return o.n.doCall[R](ctx, o.from, o.p, a.dest(), req, o.md)
 }
 
 // Send delivers m to the address, from the [Node] or a [Process], and

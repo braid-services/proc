@@ -220,6 +220,29 @@ func TestCallFailsWhenCalleeExitsMidCall(t *testing.T) {
 	})
 }
 
+// A panic after Reply takes the call must not leave the caller waiting.
+// Guards I30, I36.
+func TestAReplyThatPanicsFailsTheCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		for _, caller := range []string{"a", "b"} {
+			callee, err := c.Node("a").Spawn(func(p *proc.Process[*testpb.Ping]) error {
+				m, err := p.Receive()
+				if err != nil {
+					return err
+				}
+				return m.Reply(nil, panickingError{})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := callee.Call[*testpb.Pong](ctx(t), c.Node(caller), &testpb.Ping{}); err != proc.ErrNoProc {
+				t.Fatalf("caller %s: %v, want ErrNoProc", caller, err)
+			}
+		}
+	})
+}
+
 // A process can hand a call to another to answer, on its node or another:
 // the answer leaves from the node that took the call.
 func TestReplyThroughAnotherProcess(t *testing.T) {
