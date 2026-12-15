@@ -107,3 +107,32 @@ At the last step, doubling offered work bought only 13% more completions.
   idle processes without watches. The node scans them for relationships
   with the lost peer. The disconnect timer excludes reconnection; the
   whole iteration includes it. Each sample has only 30 disconnects.
+
+## Trimming at the end of a burst
+
+A separate [paired run](benchmarks/trim-linux-arm64.txt) uses the code
+in this revision, not f66b28c, on the same VM. Both cases reuse the
+buffers across the entire run. Only `BenchmarkTrimMailbox` asks the
+process to call `TrimMailbox` once, after its final follow-up reply.
+The receiver stays alive. Median change in live Go heap after two GCs:
+
+| Bursts of 100,000 | Keep buffers | Trim once |
+|---:|---:|---:|
+| 1 | 11,183,168 B | 976 B |
+| 10 | 22,365,472 B | 1,312 B |
+
+The small residual includes the rest of the test process. `trim-ns`
+includes signalling the receiver and waiting for confirmation; it is
+outside the burst timer. The next send must grow a buffer again. Trim
+after a known exceptional load, not on every empty receive: automatic
+discard and reuse experiments either raised flood costs or made recurring
+bursts allocate more. Neither sending nor receiving checks for trimming.
+
+```sh
+export CGO_ENABLED=0 GOMAXPROCS=8
+go test -c -o proc.test .
+for n in 1 10; do
+  ./proc.test -test.run='^$' -test.bench='^Benchmark(BurstRecovery|TrimMailbox)$' \
+    -test.benchtime="${n}x" -test.benchmem -test.count=5
+done
+```

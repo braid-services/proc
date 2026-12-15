@@ -142,6 +142,11 @@ func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
 	return toMsg[M](p.proc, it), err
 }
 
+// TrimMailbox reports whether the mailbox was empty and, if so, releases
+// its buffers. Call it only from the process's own goroutine, after an
+// exceptional burst. The next delivery will have to allocate again.
+func (p *Process[M]) TrimMailbox() bool { return p.mbox.trim() }
+
 func toMsg[M proto.Message](taker *proc, it item) Msg[M] {
 	m := Msg[M]{From: it.from, Down: it.down, Exited: it.exited, Metadata: it.md, ref: it.ref, deadline: it.deadline, n: taker.n}
 	if it.ref != 0 {

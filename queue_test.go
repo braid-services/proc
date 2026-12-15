@@ -175,6 +175,47 @@ func TestMailbox(t *testing.T) {
 	})
 }
 
+// Guards I49.
+func TestTrimWhileSending(t *testing.T) {
+	q := newMailbox()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range uint64(100) {
+			q.push(it(i))
+		}
+	}()
+	for range 100 {
+		q.trim()
+	}
+	<-done
+	for i := range uint64(100) {
+		if v, ok := q.tryPop(); !ok || v.ref != i {
+			t.Fatalf("want %d, got %d, %t", i, v.ref, ok)
+		}
+	}
+}
+
+// Guards I49.
+func TestTrimReleasesBothBuffers(t *testing.T) {
+	q := newMailbox()
+	q.push(it(1))
+	q.push(it(2))
+	q.tryPop()
+	q.push(it(3))
+	q.tryPop()
+	q.tryPop()
+	if cap(q.in) == 0 || cap(q.out) == 0 {
+		t.Fatal("need both buffers")
+	}
+	if !q.trim() || q.in != nil || q.out != nil || q.head != 0 {
+		t.Fatal("kept a buffer or its cursor")
+	}
+	if q.received() != 3 || q.peak.Load() != 2 || q.oldestStamp() != 0 {
+		t.Fatal("trim changed the mailbox statistics")
+	}
+}
+
 // A link's queue hands over batches, each in a buffer that is its
 // consumer's alone until it gives it back.
 func TestLinkQueueDrains(t *testing.T) {

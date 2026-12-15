@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"runtime"
 	"runtime/metrics"
@@ -92,16 +93,30 @@ func BenchmarkMixedTraffic(b *testing.B) {
 
 // BenchmarkBurstRecovery pauses a consumer for each burst, then drains
 // its mailbox. Use -benchtime=1x for one burst and e.g. 10x for ten.
-func BenchmarkBurstRecovery(b *testing.B) {
+func BenchmarkBurstRecovery(b *testing.B) { burstRecovery(b, false) }
+
+// BenchmarkTrimMailbox releases the buffers once, after the last burst.
+// trim-ns includes the round trip to the process, outside the burst timer.
+func BenchmarkTrimMailbox(b *testing.B) { burstRecovery(b, true) }
+
+func burstRecovery(b *testing.B, trim bool) {
 	for _, size := range []int{256, 100_000} {
 		b.Run(fmt.Sprintf("items=%d", size), func(b *testing.B) {
 			n := lone(b, proc.Config{})
 			start, drained := make(chan struct{}), make(chan error, 1)
+			trimNow := make(chan struct{})
 			dst, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 				for {
 					select {
 					case <-p.Context().Done():
 						return nil
+					case <-trimNow:
+						if !p.TrimMailbox() {
+							drained <- errors.New("mailbox not empty after drain")
+							return nil
+						}
+						drained <- nil
+						continue
 					case <-start:
 					}
 					for range size {
@@ -154,6 +169,14 @@ func BenchmarkBurstRecovery(b *testing.B) {
 			b.ReportMetric(float64(drain)/float64(b.N), "drain-ns/op")
 			if info, ok := n.Process(dst.PID()); !ok || info.Mailbox.Depth != 0 || info.Mailbox.Peak != size {
 				b.Fatalf("after drain: %+v", info.Mailbox)
+			}
+			if trim {
+				t := time.Now()
+				trimNow <- struct{}{}
+				if err := <-drained; err != nil {
+					b.Fatal(err)
+				}
+				b.ReportMetric(float64(time.Since(t)), "trim-ns")
 			}
 			after, scanned := heapBytes()
 			b.ReportMetric(float64(after-before), "live-delta-B")

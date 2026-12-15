@@ -119,6 +119,17 @@ func (q *mailbox) signal() {
 	}
 }
 
+// trim releases both buffers only if neither has mail. Consumer only.
+func (q *mailbox) trim() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.in) != 0 || q.head != len(q.out) {
+		return false
+	}
+	q.in, q.out, q.head = nil, nil, 0
+	return true
+}
+
 // len is how many items are queued, not yet kept or passed over.
 func (q *mailbox) len() int {
 	q.mu.Lock()

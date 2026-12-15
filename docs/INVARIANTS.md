@@ -1065,6 +1065,20 @@ mailbox never empties. This holds for `Exit`, a link ending it and `Stop`.
 - **Broken on purpose:** without the mark, TestNewMailCannotDelayAnExit
   received a message sent after cancellation ahead of both `Exit` and `Stop`.
 
+## I49 Trimming a mailbox never discards mail
+
+`Process.TrimMailbox`, called on the process's goroutine, releases both
+buffers and reports true if the mailbox is empty. Otherwise it leaves the
+mailbox alone and reports false.
+
+- **Enforced by:** `mailbox.trim` checks the producers' batch under the
+  queue lock and the consumer's unread items before resetting both buffers
+  and the cursor
+- **Guards:** TestTrimMailbox, TestTrimReleasesBothBuffers, TestTrimWhileSending
+- **Broken on purpose:** ignoring either batch: TestTrimMailbox. Keeping
+  either buffer: TestTrimReleasesBothBuffers. Without the lock:
+  TestTrimWhileSending reports a data race.
+
 ## What this map leaves open
 
 - Breaks that change nothing a test can see, for mutation testing to mark

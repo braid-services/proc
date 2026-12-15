@@ -15,6 +15,46 @@ import (
 	"braid.services/proc/proctest"
 )
 
+// Guards I49.
+func TestTrimMailbox(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := lone(t, proc.Config{})
+		done := make(chan bool, 1)
+		_, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			defer close(done)
+			for range 2 {
+				for i := range int64(2) {
+					if err := p.Addr().Send(t.Context(), p, &testpb.Ping{N: i}); err != nil {
+						return err
+					}
+				}
+				for i := range int64(2) {
+					if p.TrimMailbox() {
+						return fmt.Errorf("trimmed with %d queued", 2-i)
+					}
+					m, err := p.ReceiveTimeout(0)
+					if err != nil || m.Body.N != i {
+						return fmt.Errorf("want %d, got %v, %v", i, m.Body, err)
+					}
+				}
+				for range 2 { // already empty the second time
+					if !p.TrimMailbox() {
+						return errors.New("empty mailbox not trimmed")
+					}
+				}
+			}
+			done <- true
+			return nil
+		}, proc.WithMailboxLimit(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !<-done {
+			t.Fatal("trim changed delivery or misreported the queue")
+		}
+	})
+}
+
 // Guards I16.
 func TestMailboxLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

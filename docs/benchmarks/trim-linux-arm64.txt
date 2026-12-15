@@ -1,0 +1,50 @@
+benchtime: 1x
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkBurstRecovery/items=256-8         	       1	    149294 ns/op	    295000 cpu-ns/op	     89835 drain-ns/op	      9709 followup-ns/op	     48592 live-delta-B	     36208 scan-delta-B	   67432 B/op	      23 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	    125585 ns/op	    264000 cpu-ns/op	     60959 drain-ns/op	     19001 followup-ns/op	     11984 live-delta-B	     33552 scan-delta-B	   67320 B/op	      22 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	     51709 ns/op	    183000 cpu-ns/op	     24376 drain-ns/op	      5959 followup-ns/op	     33632 live-delta-B	     33448 scan-delta-B	   67208 B/op	      21 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	    142044 ns/op	    279000 cpu-ns/op	     59292 drain-ns/op	     13083 followup-ns/op	     33632 live-delta-B	     33448 scan-delta-B	   67208 B/op	      21 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	    148085 ns/op	    313000 cpu-ns/op	     60417 drain-ns/op	     20417 followup-ns/op	     33744 live-delta-B	     33544 scan-delta-B	   67320 B/op	      22 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  36654626 ns/op	  63230000 cpu-ns/op	   5594243 drain-ns/op	     15584 followup-ns/op	  11188264 live-delta-B	  11184648 scan-delta-B	53959504 B/op	      47 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  36682211 ns/op	  65298000 cpu-ns/op	   6774718 drain-ns/op	     15584 followup-ns/op	  11183184 live-delta-B	  11182104 scan-delta-B	53954424 B/op	      44 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  37422762 ns/op	  67179000 cpu-ns/op	   4417019 drain-ns/op	     15625 followup-ns/op	  11182944 live-delta-B	  11181904 scan-delta-B	53954184 B/op	      41 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  39984964 ns/op	  72163000 cpu-ns/op	   5430783 drain-ns/op	     22834 followup-ns/op	  11183168 live-delta-B	  11182192 scan-delta-B	53954408 B/op	      43 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  43986977 ns/op	  70321000 cpu-ns/op	   5544035 drain-ns/op	     16708 followup-ns/op	  11183168 live-delta-B	  11182096 scan-delta-B	53954408 B/op	      43 allocs/op
+BenchmarkTrimMailbox/items=256-8           	       1	    142085 ns/op	    295000 cpu-ns/op	     30209 drain-ns/op	     39042 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      2416 trim-ns	   67208 B/op	      21 allocs/op
+BenchmarkTrimMailbox/items=256-8           	       1	     69543 ns/op	    121000 cpu-ns/op	     29417 drain-ns/op	      6875 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      1917 trim-ns	   67208 B/op	      21 allocs/op
+BenchmarkTrimMailbox/items=256-8           	       1	     81293 ns/op	    169000 cpu-ns/op	     28834 drain-ns/op	     10250 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      1458 trim-ns	   67208 B/op	      21 allocs/op
+BenchmarkTrimMailbox/items=256-8           	       1	     88043 ns/op	    220000 cpu-ns/op	     39292 drain-ns/op	      8583 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      2666 trim-ns	   67208 B/op	      21 allocs/op
+BenchmarkTrimMailbox/items=256-8           	       1	    179086 ns/op	    311000 cpu-ns/op	     70042 drain-ns/op	     16875 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      2042 trim-ns	   67208 B/op	      21 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	       1	  40525596 ns/op	  69153000 cpu-ns/op	   7707064 drain-ns/op	     16458 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	     54293 trim-ns	53954184 B/op	      41 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	       1	  49914266 ns/op	  84020000 cpu-ns/op	   4584937 drain-ns/op	     37167 followup-ns/op	      1088 live-delta-B	       872.0 scan-delta-B	     36001 trim-ns	53954408 B/op	      43 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	       1	  36293913 ns/op	  59123000 cpu-ns/op	   7073597 drain-ns/op	     23917 followup-ns/op	       880.0 live-delta-B	       680.0 scan-delta-B	      1709 trim-ns	53954184 B/op	      41 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	       1	  44916060 ns/op	  79425000 cpu-ns/op	   5179084 drain-ns/op	     14209 followup-ns/op	      1312 live-delta-B	      1064 scan-delta-B	      3084 trim-ns	53954520 B/op	      44 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	       1	  35664187 ns/op	  62310000 cpu-ns/op	   4730149 drain-ns/op	     15293 followup-ns/op	       976.0 live-delta-B	       776.0 scan-delta-B	      6292 trim-ns	53954296 B/op	      42 allocs/op
+PASS
+benchtime: 10x
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkBurstRecovery/items=256-8         	      10	     32264 ns/op	     42500 cpu-ns/op	     15655 drain-ns/op	      1367 followup-ns/op	     81488 live-delta-B	     66224 scan-delta-B	   13344 B/op	       5 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     34576 ns/op	     54200 cpu-ns/op	     16626 drain-ns/op	      1750 followup-ns/op	     66624 live-delta-B	     66408 scan-delta-B	   13344 B/op	       5 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     30168 ns/op	     41700 cpu-ns/op	     13884 drain-ns/op	      1517 followup-ns/op	     66400 live-delta-B	     66216 scan-delta-B	   13322 B/op	       4 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     71861 ns/op	     98100 cpu-ns/op	     36093 drain-ns/op	      2684 followup-ns/op	     66400 live-delta-B	     66216 scan-delta-B	   13322 B/op	       4 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     76524 ns/op	    115700 cpu-ns/op	     39422 drain-ns/op	      3854 followup-ns/op	     66400 live-delta-B	     66216 scan-delta-B	   13322 B/op	       4 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  18351589 ns/op	  24612100 cpu-ns/op	   6403208 drain-ns/op	     10450 followup-ns/op	  22380552 live-delta-B	  22370568 scan-delta-B	10792504 B/op	      11 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  21687066 ns/op	  27175800 cpu-ns/op	   9274665 drain-ns/op	     13613 followup-ns/op	  22365024 live-delta-B	  22363128 scan-delta-B	10790848 B/op	       9 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  18930788 ns/op	  25512500 cpu-ns/op	   6382566 drain-ns/op	     16538 followup-ns/op	  22365472 live-delta-B	  22363520 scan-delta-B	10790921 B/op	      10 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  19172648 ns/op	  24671400 cpu-ns/op	   7627299 drain-ns/op	     16055 followup-ns/op	  22365472 live-delta-B	  22363512 scan-delta-B	10790907 B/op	       9 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  18050300 ns/op	  22575900 cpu-ns/op	   7447924 drain-ns/op	     12863 followup-ns/op	  22365248 live-delta-B	  22363320 scan-delta-B	10790884 B/op	       9 allocs/op
+BenchmarkTrimMailbox/items=256-8           	      10	     29835 ns/op	     36300 cpu-ns/op	     14351 drain-ns/op	      1521 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      2833 trim-ns	   13322 B/op	       4 allocs/op
+BenchmarkTrimMailbox/items=256-8           	      10	     75972 ns/op	    105700 cpu-ns/op	     40453 drain-ns/op	      3034 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      6251 trim-ns	   13322 B/op	       4 allocs/op
+BenchmarkTrimMailbox/items=256-8           	      10	     74205 ns/op	     91300 cpu-ns/op	     36906 drain-ns/op	     11026 followup-ns/op	       864.0 live-delta-B	       680.0 scan-delta-B	      5209 trim-ns	   13322 B/op	       4 allocs/op
+BenchmarkTrimMailbox/items=256-8           	      10	     67250 ns/op	     89800 cpu-ns/op	     33273 drain-ns/op	      3617 followup-ns/op	      1088 live-delta-B	       776.0 scan-delta-B	      6375 trim-ns	   13322 B/op	       4 allocs/op
+BenchmarkTrimMailbox/items=256-8           	      10	     80143 ns/op	    106300 cpu-ns/op	     43065 drain-ns/op	      3463 followup-ns/op	       864.0 live-delta-B	       776.0 scan-delta-B	      7709 trim-ns	   13322 B/op	       4 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	      10	  19579277 ns/op	  25869600 cpu-ns/op	   7017554 drain-ns/op	     12826 followup-ns/op	      1312 live-delta-B	      1064 scan-delta-B	      3459 trim-ns	10790921 B/op	      10 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	      10	  19327369 ns/op	  24928500 cpu-ns/op	   6887066 drain-ns/op	     11380 followup-ns/op	      1104 live-delta-B	       872.0 scan-delta-B	      6917 trim-ns	10790884 B/op	       9 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	      10	  22117355 ns/op	  27443200 cpu-ns/op	   9014013 drain-ns/op	     20635 followup-ns/op	      1648 live-delta-B	      1352 scan-delta-B	      6376 trim-ns	10790955 B/op	      10 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	      10	  23426278 ns/op	  28988400 cpu-ns/op	   9395170 drain-ns/op	     14289 followup-ns/op	      1328 live-delta-B	       976.0 scan-delta-B	      4667 trim-ns	10790897 B/op	       9 allocs/op
+BenchmarkTrimMailbox/items=100000-8        	      10	  22115960 ns/op	  28262000 cpu-ns/op	   9065132 drain-ns/op	     12514 followup-ns/op	      1088 live-delta-B	       872.0 scan-delta-B	      4125 trim-ns	10790870 B/op	       9 allocs/op
+PASS

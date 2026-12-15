@@ -12,6 +12,6 @@ bench '^Benchmark(LocalCall|RemoteCallTCP|LocalSendWindow|Latency|FanIn|Pairs)$'
 bench '^BenchmarkTraced$/^tcp$/^send$/^w=16$' 300ms
 bench '^BenchmarkMixedTraffic$' 1000x
 bench '^BenchmarkLoadCurve$' 500ms
-bench '^BenchmarkBurstRecovery$' 1x
-bench '^BenchmarkBurstRecovery$' 10x
+bench '^Benchmark(BurstRecovery|TrimMailbox)$' 1x
+bench '^Benchmark(BurstRecovery|TrimMailbox)$' 10x
 bench '^BenchmarkPeerFailure$' 30x
