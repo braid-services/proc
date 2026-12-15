@@ -404,7 +404,12 @@ func (p *proc) nextAsk() *inspectReq {
 		return nil
 	}
 	r := p.asks[0]
-	p.asks = slices.Delete(p.asks, 0, 1)
+	p.asks[0] = nil
+	if len(p.asks) == 1 {
+		p.asks = p.asks[:0] // reuse the slot for the next lone Inspect
+	} else {
+		p.asks = p.asks[1:]
+	}
 	p.asked.Add(-1)
 	return r
 }

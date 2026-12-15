@@ -207,6 +207,7 @@ type Node struct {
 	// which take no lock to read.
 	mu      sync.RWMutex
 	procs   procTable             // this node's processes, by ID
+	exited  uint64                // processes removed from procs
 	names   registry              // this node's processes, by name (WithName)
 	peers   map[string]*peerState // per peer name, its links, its dial and its sessions (see peerState)
 	hellos  atomic.Uint64         // numbers the Hellos of inbound links
@@ -226,7 +227,7 @@ type Node struct {
 	// with no lock.
 	outs atomic.Pointer[map[string]*outLink]
 
-	spawned, exited, deadLetters atomic.Uint64
+	deadLetters atomic.Uint64
 }
 
 // NewNode validates cfg and returns a node that is not yet started. It

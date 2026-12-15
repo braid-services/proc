@@ -186,7 +186,7 @@ func (p *proc) callEnds(c *madeCall) {
 	p.n.made.Put(c)
 }
 
-// doCall calls to and waits for the answer.
+// doCall waits for the answer and checks its type before Done sees the result.
 func (n *Node) doCall[R proto.Message](ctx context.Context, from PID, caller *proc, to dest, req proto.Message, md Metadata) (r R, err error) {
 	to = n.resolveDest(to)
 	pid, name := to.pid, to.name
@@ -204,10 +204,20 @@ func (n *Node) doCall[R proto.Message](ctx context.Context, from PID, caller *pr
 		caller.sent.Add(1)
 		defer caller.callEnds(caller.callBegins(to, req))
 	}
+	var res callResult
 	if pid.Node == n.id.Name {
-		return typed[R](n.callLocal(ctx, from, pid, name, req, md))
+		res = n.callLocal(ctx, from, pid, name, req, md)
+	} else {
+		res = n.callRemote(ctx, from, pid, name, req, md)
 	}
-	return typed[R](n.callRemote(ctx, from, pid, name, req, md))
+	if res.err != nil {
+		return r, res.err
+	}
+	r, ok := res.body.(R)
+	if !ok {
+		return r, ErrType
+	}
+	return r, nil
 }
 
 // callLocal calls a process of this node. Its caller waits on a channel of

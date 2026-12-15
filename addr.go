@@ -206,21 +206,6 @@ func destOf(t Target) dest {
 	return d
 }
 
-// typed asserts a reply to the type the caller asked for. A reply of another
-// type is ErrType, the same error a caller gets when the callee rejects the
-// request's type.
-func typed[R proto.Message](res callResult) (R, error) {
-	var zero R
-	if res.err != nil {
-		return zero, res.err
-	}
-	r, ok := res.body.(R)
-	if !ok {
-		return zero, ErrType
-	}
-	return r, nil
-}
-
 type (
 	mdKey     struct{}
 	onlyKey   struct{}

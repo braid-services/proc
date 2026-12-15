@@ -302,8 +302,8 @@ func (n *Node) Info() NodeInfo {
 	info := NodeInfo{
 		ID:          n.id,
 		Processes:   n.procs.len,
-		Spawned:     n.spawned.Load(),
-		Exited:      n.exited.Load(),
+		Spawned:     n.exited + uint64(n.procs.len),
+		Exited:      n.exited,
 		DeadLetters: n.deadLetters.Load(),
 	}
 	if s := n.started.Load(); s != 0 {

@@ -298,7 +298,6 @@ func (n *Node) admitChild(p, parent *proc, o spawnOpts) (Ref, error) {
 		n.names.store(o.name, p)
 	}
 	n.procs.store(p)
-	n.spawned.Add(1)
 	n.wg.Add(1)
 	return ref, nil
 }
@@ -470,7 +469,7 @@ func (p *proc) terminate(reason string) {
 	p.watchers, p.monitors, p.links, p.open = nil, nil, nil, nil
 	n.names.delete(p.name) // only its holder's exit frees a name; before its PID (I46)
 	n.procs.delete(p.pid.ID)
-	n.exited.Add(1) // with the delete, so Info's counts add up
+	n.exited++
 	p.mu.Unlock()
 	n.mu.Unlock()
 	p.cancel(nil)
