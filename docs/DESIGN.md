@@ -1717,8 +1717,8 @@ branch with no test is a branch nobody has read.
   context between nodes whose send and receive hooks run (`Traced`);
 - eight senders to one process (`FanIn`), and 8 or 64 senders to a
   process each, which between two nodes share one link (`Pairs`);
-- how long a message takes from `Send` to `Receive` at a set pace, a burst
-  of 1, 16 or 256 every 100µs: its median, 99th and 99.9th percentiles
+- how long a message takes from `Send` to `Receive` and from its scheduled
+  time to `Receive`, in bursts of 1, 16 or 256 at 160,000 messages/s
   (`Latency`);
 - floods (`LocalSend`, `RemoteSend`), and a backlog received (`Receive`).
 
