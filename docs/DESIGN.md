@@ -256,6 +256,7 @@ func (a Addr[M]) Call[R proto.Message](ctx context.Context, from Caller, req M) 
 
 func (p *Process[M]) Receive() (Msg[M], error)
 func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error)
+func (p *Process[M]) TrimMailbox() bool
 func (p *Process[M]) SendTo(to Target, m proto.Message) error          // untyped; no ctx
 func (p *Process[M]) Monitor(to Target) Ref
 func (p *Process[M]) Demonitor(ref Ref)
@@ -341,7 +342,7 @@ programs want.
 messages, so "a process's last message is seen before its `Down`" (I02)
 holds for typed processes too.
 
-**`Receive` belongs to the process's goroutine.** Other goroutines may send
+**`Receive` and `TrimMailbox` belong to the process's goroutine.** Other goroutines may send
 and call as the process, and use its PID, address, node, context and
 logger; a message's `Reply` works from anywhere, and a call may be answered
 later, after the handler returned. A send from another goroutine inherits
@@ -1375,6 +1376,14 @@ times as long. Counting every item as the process keeps it rather than
 as `tryPop` takes it, so that a `Down` is counted as any other, makes the
 same write later: with `procs` a `sync.Map`, a local flood took 31% longer
 under Linux, and twice as long under macOS.
+
+**A process can give back the buffers of an exceptional burst.**
+`TrimMailbox` runs on the receiving goroutine. With the producers locked
+out it drops both buffers if empty, neither otherwise (I49). It leaves
+the counters, exit mark and wake-ups alone. Another delivery may follow
+immediately. A process expecting another burst can keep the buffers for
+reuse instead. The [burst test](PERFORMANCE.md#two-costs-that-outlast-the-send)
+measures the cost of keeping them.
 
 **A stream's speed depends on which side is ahead.** A sender ahead of its
 receiver fills the producers' buffer while the receiver works through the

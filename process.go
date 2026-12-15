@@ -141,9 +141,9 @@ func parentPID(p *proc) PID {
 
 // Process is a goroutine with a mailbox of M and a cluster-wide PID.
 //
-// Receive and ReceiveTimeout belong to the process's own goroutine; its
-// other methods may be called from any goroutine, and a message's Reply from
-// anywhere. A goroutine that sends or calls as the process acts as it,
+// Receive, ReceiveTimeout and TrimMailbox belong to the process's own
+// goroutine. Its other methods and a message's Reply may be called from
+// any goroutine. A goroutine that sends or calls as the process acts as it,
 // though: a send inherits the metadata of the message the process is
 // handling at that moment, unless made with [WithOnlyMetadata], and a call shows the process as waiting on a
 // reply. So a goroutine that feeds a process, one blocked on a read say,

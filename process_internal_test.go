@@ -98,6 +98,23 @@ func TestWatchPlacedAsTheWatcherExits(t *testing.T) {
 	}()
 }
 
+// An Unlink can take the watch back before its MONITOR reaches the peer.
+func TestRemoteWatchTakenBackInFlight(t *testing.T) {
+	n := newTestNode(t, "a")
+	l := queuedLink(t, n, NodeID{Name: "b", Incarnation: 1})
+	p := &proc{n: n, pid: PID{Node: "a", Incarnation: 1, ID: 5}}
+	target := monitorTarget{pid: PID{Node: "b", Incarnation: 1, ID: 6}}
+	ref := n.newRef()
+	p.placeWatch(target, ref, func() bool { return true }) // placed but no longer held
+
+	sent := l.q.drain()
+	if len(sent) != 2 || sent[0].GetKind() != procv1.Kind_KIND_MONITOR ||
+		sent[1].GetKind() != procv1.Kind_KIND_DEMONITOR ||
+		sent[1].GetToId() != target.pid.ID || sent[1].GetRef() != ref.ID {
+		t.Fatalf("want monitor then demonitor for %v, got %v", ref, sent)
+	}
+}
+
 // Demonitor sends one DEMONITOR, addressed as the monitor was: by PID or by
 // name. It used to send a second, addressed by an empty name.
 func TestDemonitorSendsOneEnvelope(t *testing.T) {

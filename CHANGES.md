@@ -16,6 +16,9 @@ The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
 
 ### Added
 
+- `Process.TrimMailbox()` releases an empty mailbox's buffers after a burst.
+  Call it on the process's own goroutine. It returns false and leaves the
+  mailbox alone if anything is queued.
 - A snapshot of a process says whom it waits on: `Info.Calls` has the calls
   it is waiting on, oldest first and the 16 oldest at most, each a `CallInfo`
   with the process or the name called, the request's type and when the call
