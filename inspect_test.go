@@ -928,7 +928,11 @@ func TestMailboxes(t *testing.T) {
 		}
 		check("with no mail")
 		old, full, deep, late := addrs[150], addrs[100], addrs[60], addrs[120]
-		send(old, 1)
+		if err := old.Send(t.Context(), n, &testpb.Ping{}); err != nil {
+			t.Fatal(err)
+		}
+		check("with one item of age zero")
+		time.Sleep(time.Second)
 		check("with one item")
 		send(full, 9)      // of 10
 		send(deep, 30)     // of no limit
