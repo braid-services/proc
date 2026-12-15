@@ -330,6 +330,10 @@ func (p *proc) Node() *Node { return p.n }
 // Addr returns the process's typed address.
 func (p *Process[M]) Addr() Addr[M] { return Addr[M]{pid: p.pid} }
 
+// Accepts reports whether m has a type the mailbox takes, even through
+// [Self]. It does not check whether the process is alive or has room.
+func (p *proc) Accepts(m proto.Message) bool { return p.accept(m) }
+
 // Context is cancelled when the process is asked to exit, a process it is
 // linked to ends it (it does not trap exits), its node stops, or it ends.
 // context.Cause is then an *ExitError for the first two, or

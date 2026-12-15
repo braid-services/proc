@@ -15,7 +15,7 @@ import (
 	"braid.services/proc/proctest"
 )
 
-// Guards I42.
+// Guards I14, I42.
 func TestAContextCarriesItsProcessAndSender(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -54,6 +54,9 @@ func TestAContextCarriesItsProcessAndSender(t *testing.T) {
 		s := within(t, seenCh, "handler")
 		if s.self == nil || s.self.PID() != s.pid || s.viaMsg != s.self {
 			t.Fatalf("Self: %v and %v, of process %v", s.self, s.viaMsg, s.pid)
+		}
+		if !s.self.Accepts(&testpb.Ping{}) || s.self.Accepts(&testpb.Pong{}) {
+			t.Fatal("Self of a Ping process must accept Ping but not Pong")
 		}
 		if s.sender != from.PID() {
 			t.Fatalf("Sender is %v, not %v", s.sender, from.PID())
