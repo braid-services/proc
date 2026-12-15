@@ -1,0 +1,300 @@
+kernel: Linux 6.8.0-90-generic aarch64 Linux
+GOMAXPROCS: 8
+filter: ^Benchmark(LocalCall|RemoteCallTCP|LocalSendWindow|Latency|FanIn|Pairs)$
+benchtime: 300ms
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkLocalCall-8         	  530622	       731.6 ns/op	       830.5 cpu-ns/op	      96 B/op	       2 allocs/op
+BenchmarkLocalCall-8         	  534072	       683.5 ns/op	       761.8 cpu-ns/op	      96 B/op	       2 allocs/op
+BenchmarkLocalCall-8         	  534759	       676.8 ns/op	       753.8 cpu-ns/op	      96 B/op	       2 allocs/op
+BenchmarkLocalCall-8         	  535534	       745.9 ns/op	       865.4 cpu-ns/op	      96 B/op	       2 allocs/op
+BenchmarkLocalCall-8         	  422541	       730.7 ns/op	       839.9 cpu-ns/op	      96 B/op	       2 allocs/op
+BenchmarkRemoteCallTCP-8     	   10000	     30372 ns/op	     35484 cpu-ns/op	    1660 B/op	      37 allocs/op
+BenchmarkRemoteCallTCP-8     	   12822	     28063 ns/op	     31711 cpu-ns/op	    1658 B/op	      37 allocs/op
+BenchmarkRemoteCallTCP-8     	   12856	     27850 ns/op	     31793 cpu-ns/op	    1663 B/op	      37 allocs/op
+BenchmarkRemoteCallTCP-8     	   12336	     28873 ns/op	     33965 cpu-ns/op	    1656 B/op	      37 allocs/op
+BenchmarkRemoteCallTCP-8     	   12513	     28390 ns/op	     32605 cpu-ns/op	    1658 B/op	      37 allocs/op
+BenchmarkLocalSendWindow/w=1-8         	  872379	       410.4 ns/op	       452.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=1-8         	  884744	       405.4 ns/op	       446.7 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=1-8         	  863436	       405.4 ns/op	       446.5 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=1-8         	  876538	       406.8 ns/op	       447.5 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=1-8         	  899625	       406.0 ns/op	       447.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=16-8        	 3013291	       120.8 ns/op	       130.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=16-8        	 2988752	       120.2 ns/op	       129.4 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=16-8        	 2716870	       120.0 ns/op	       128.8 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=16-8        	 3006116	       119.9 ns/op	       129.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=16-8        	 2998638	       119.4 ns/op	       128.4 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=256-8       	 2166573	       163.5 ns/op	       273.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=256-8       	 1954279	       168.3 ns/op	       292.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=256-8       	 2020104	       166.6 ns/op	       285.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=256-8       	 2051203	       167.9 ns/op	       287.8 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkLocalSendWindow/w=256-8       	 2060478	       176.3 ns/op	       310.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkFanIn/local/k=8-8             	 1836924	       213.8 ns/op	       544.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkFanIn/local/k=8-8             	 1903921	       190.3 ns/op	       513.5 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkFanIn/local/k=8-8             	 1898971	       187.5 ns/op	       505.8 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkFanIn/local/k=8-8             	 1909186	       187.8 ns/op	       510.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkFanIn/local/k=8-8             	 1914436	       190.4 ns/op	       513.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkFanIn/tcp/k=8-8               	  446718	       761.9 ns/op	      1318 cpu-ns/op	     348 B/op	       3 allocs/op
+BenchmarkFanIn/tcp/k=8-8               	  477739	       764.3 ns/op	      1330 cpu-ns/op	     348 B/op	       3 allocs/op
+BenchmarkFanIn/tcp/k=8-8               	  455235	       759.2 ns/op	      1309 cpu-ns/op	     349 B/op	       3 allocs/op
+BenchmarkFanIn/tcp/k=8-8               	  432074	       772.2 ns/op	      1364 cpu-ns/op	     351 B/op	       3 allocs/op
+BenchmarkFanIn/tcp/k=8-8               	  447652	       763.6 ns/op	      1359 cpu-ns/op	     350 B/op	       3 allocs/op
+BenchmarkPairs/local/total=128/k=8-8   	 7263860	        45.87 ns/op	       320.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=8-8   	 8211759	        46.54 ns/op	       316.5 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=8-8   	 7921039	        47.55 ns/op	       337.2 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=8-8   	 6845540	        46.76 ns/op	       333.3 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=8-8   	 7738928	        46.93 ns/op	       330.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=64-8  	 4303021	        89.87 ns/op	       706.8 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=64-8  	 4293982	        83.99 ns/op	       646.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=64-8  	 4186266	        90.75 ns/op	       691.2 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=64-8  	 3966024	        91.44 ns/op	       711.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=128/k=64-8  	 4019073	        84.85 ns/op	       659.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=8-8  	 7207342	        43.13 ns/op	       305.5 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=8-8  	 7576375	        48.80 ns/op	       325.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=8-8  	 7183136	        50.35 ns/op	       351.8 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=8-8  	 7668039	        47.49 ns/op	       324.3 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=8-8  	 7759767	        47.55 ns/op	       327.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=64-8 	11640915	        31.20 ns/op	       236.4 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=64-8 	11254292	        30.21 ns/op	       227.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=64-8 	13242421	        31.72 ns/op	       237.4 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=64-8 	12803792	        29.29 ns/op	       217.7 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/local/total=1024/k=64-8 	11415682	        31.49 ns/op	       241.7 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8     	  460014	       893.1 ns/op	      2061 cpu-ns/op	     378 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8     	  310614	      1408 ns/op	      2853 cpu-ns/op	     369 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8     	  292773	      1454 ns/op	      2271 cpu-ns/op	     346 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8     	  251236	      1412 ns/op	      2255 cpu-ns/op	     344 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8     	  282466	      1415 ns/op	      2186 cpu-ns/op	     346 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8    	  134383	      2935 ns/op	      4230 cpu-ns/op	     520 B/op	       8 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8    	  148318	      2420 ns/op	      5386 cpu-ns/op	     522 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8    	  165208	      2778 ns/op	      5914 cpu-ns/op	     539 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8    	  172911	      2534 ns/op	      4991 cpu-ns/op	     536 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8    	  161128	      2321 ns/op	      4873 cpu-ns/op	     525 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=1024/k=8-8    	  377025	       956.3 ns/op	      1946 cpu-ns/op	     385 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=8-8    	  289795	      1329 ns/op	      2478 cpu-ns/op	     349 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=8-8    	  246426	      1255 ns/op	      2589 cpu-ns/op	     382 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=8-8    	  349474	      1084 ns/op	      2192 cpu-ns/op	     356 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=8-8    	  335528	      1280 ns/op	      2321 cpu-ns/op	     357 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=64-8   	  291344	      1237 ns/op	      2650 cpu-ns/op	     446 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=64-8   	  354752	      1420 ns/op	      3109 cpu-ns/op	     446 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=64-8   	  318331	      1245 ns/op	      2824 cpu-ns/op	     445 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=64-8   	  262453	      1168 ns/op	      2370 cpu-ns/op	     428 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=1024/k=64-8   	  369984	      1202 ns/op	      2524 cpu-ns/op	     442 B/op	       3 allocs/op
+BenchmarkLatency/local/burst=1-8       	   57577	      6253 ns/op	      1643 cpu-ns/op	       210.0 gap-p50-ns	     30992 gap-p99-ns	    474499 lag-p50-ns	   1407014 lag-p99-ns	        92.97 late-%	    518555 scheduled-p50-ns	   1478109 scheduled-p99-ns	     39433 send-p50-ns	    106582 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=1-8       	   57423	      6254 ns/op	      2283 cpu-ns/op	       210.0 gap-p50-ns	     31173 gap-p99-ns	    308375 lag-p50-ns	   1419225 lag-p99-ns	        87.66 late-%	    355283 scheduled-p50-ns	   1494270 scheduled-p99-ns	     44390 send-p50-ns	     94065 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=1-8       	   57028	      6274 ns/op	      2111 cpu-ns/op	       210.0 gap-p50-ns	     30670 gap-p99-ns	    380574 lag-p50-ns	   1406706 lag-p99-ns	        89.60 late-%	    430543 scheduled-p50-ns	   1507840 scheduled-p99-ns	     46110 send-p50-ns	    129476 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=1-8       	   57100	      6258 ns/op	      1400 cpu-ns/op	       168.0 gap-p50-ns	     29429 gap-p99-ns	    522662 lag-p50-ns	   1410840 lag-p99-ns	        93.99 late-%	    566102 scheduled-p50-ns	   1487655 scheduled-p99-ns	     37437 send-p50-ns	    118358 send-p99-ns	      52 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=1-8       	   57360	      6253 ns/op	      1940 cpu-ns/op	       209.0 gap-p50-ns	     30519 gap-p99-ns	    437329 lag-p50-ns	   2741801 lag-p99-ns	        91.12 late-%	    479878 scheduled-p50-ns	   3036073 scheduled-p99-ns	     40036 send-p50-ns	    131384 send-p99-ns	      51 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=16-8      	   56974	      6250 ns/op	       815.0 cpu-ns/op	      2346 gap-p50-ns	   1477359 gap-p99-ns	    666294 lag-p50-ns	   1416204 lag-p99-ns	        89.89 late-%	    719649 scheduled-p50-ns	   1494139 scheduled-p99-ns	     42898 send-p50-ns	    131763 send-p99-ns	      51 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=16-8      	   56937	      6271 ns/op	       875.6 cpu-ns/op	      2388 gap-p50-ns	   1485695 gap-p99-ns	    670517 lag-p50-ns	   1421464 lag-p99-ns	        89.91 late-%	    721576 scheduled-p50-ns	   1502334 scheduled-p99-ns	     42982 send-p50-ns	    118851 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=16-8      	   56653	      6264 ns/op	       914.1 cpu-ns/op	      2388 gap-p50-ns	   1478630 gap-p99-ns	    670559 lag-p50-ns	   1425000 lag-p99-ns	        89.16 late-%	    723095 scheduled-p50-ns	   1530877 scheduled-p99-ns	     44072 send-p50-ns	    153873 send-p99-ns	      51 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=16-8      	   56017	      6261 ns/op	       892.7 cpu-ns/op	      2387 gap-p50-ns	   1476495 gap-p99-ns	    674780 lag-p50-ns	   1410808 lag-p99-ns	        89.55 late-%	    731475 scheduled-p50-ns	   1488492 scheduled-p99-ns	     45803 send-p50-ns	    117941 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=16-8      	   57642	      6268 ns/op	       875.9 cpu-ns/op	      2387 gap-p50-ns	   1475616 gap-p99-ns	    680639 lag-p50-ns	   1411534 lag-p99-ns	        89.87 late-%	    731548 scheduled-p50-ns	   1488465 scheduled-p99-ns	     45217 send-p50-ns	     94369 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=256-8     	   56503	      6239 ns/op	       818.3 cpu-ns/op	   1524869 gap-p50-ns	   2940649 gap-p99-ns	    687108 lag-p50-ns	   1401919 lag-p99-ns	         0 late-%	    781852 scheduled-p50-ns	   1513929 scheduled-p99-ns	     46657 send-p50-ns	    114906 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=256-8     	   56680	      6242 ns/op	       835.5 cpu-ns/op	   1522233 gap-p50-ns	   2928179 gap-p99-ns	    656210 lag-p50-ns	   1405044 lag-p99-ns	         0 late-%	    745716 scheduled-p50-ns	   1542634 scheduled-p99-ns	     46908 send-p50-ns	    143151 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=256-8     	   57348	      6254 ns/op	       860.7 cpu-ns/op	   1536700 gap-p50-ns	   2942281 gap-p99-ns	    734296 lag-p50-ns	   1404713 lag-p99-ns	         0 late-%	    827390 scheduled-p50-ns	   1513552 scheduled-p99-ns	     47430 send-p50-ns	    111757 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=256-8     	   56476	      6260 ns/op	       852.5 cpu-ns/op	   1525491 gap-p50-ns	   2964069 gap-p99-ns	    831419 lag-p50-ns	   1425619 lag-p99-ns	         0 late-%	    907714 scheduled-p50-ns	   1533779 scheduled-p99-ns	     47179 send-p50-ns	     97076 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/local/burst=256-8     	   57436	      6247 ns/op	       877.3 cpu-ns/op	   1534525 gap-p50-ns	   2931738 gap-p99-ns	    710839 lag-p50-ns	   1416959 lag-p99-ns	         0 late-%	    799232 scheduled-p50-ns	   1532115 scheduled-p99-ns	     48748 send-p50-ns	    106905 send-p99-ns	      50 B/op	       1 allocs/op
+BenchmarkLatency/tcp/burst=1-8         	   56580	      6261 ns/op	      6227 cpu-ns/op	       335.0 gap-p50-ns	     70280 gap-p99-ns	     50197 lag-p50-ns	   1351180 lag-p99-ns	        73.30 late-%	    169222 scheduled-p50-ns	   1750735 scheduled-p99-ns	    113843 send-p50-ns	    679672 send-p99-ns	     545 B/op	       7 allocs/op
+BenchmarkLatency/tcp/burst=1-8         	   56730	      6269 ns/op	      7142 cpu-ns/op	       501.0 gap-p50-ns	     73081 gap-p99-ns	     15529 lag-p50-ns	   1340963 lag-p99-ns	        62.94 late-%	    107592 scheduled-p50-ns	   1685263 scheduled-p99-ns	     77345 send-p50-ns	    669806 send-p99-ns	     560 B/op	       8 allocs/op
+BenchmarkLatency/tcp/burst=1-8         	   57549	      6250 ns/op	      6303 cpu-ns/op	       376.0 gap-p50-ns	     80451 gap-p99-ns	     42946 lag-p50-ns	   1347650 lag-p99-ns	        72.36 late-%	    157239 scheduled-p50-ns	   1773607 scheduled-p99-ns	    104357 send-p50-ns	    733884 send-p99-ns	     566 B/op	       7 allocs/op
+BenchmarkLatency/tcp/burst=1-8         	   57559	      6262 ns/op	      5934 cpu-ns/op	       376.0 gap-p50-ns	     82081 gap-p99-ns	     28882 lag-p50-ns	   1338910 lag-p99-ns	        69.58 late-%	    164980 scheduled-p50-ns	   1794553 scheduled-p99-ns	    105318 send-p50-ns	   1005079 send-p99-ns	     554 B/op	       7 allocs/op
+BenchmarkLatency/tcp/burst=1-8         	   57564	      6252 ns/op	      6229 cpu-ns/op	       334.0 gap-p50-ns	     73323 gap-p99-ns	     56358 lag-p50-ns	   1352294 lag-p99-ns	        75.09 late-%	    194293 scheduled-p50-ns	   1766708 scheduled-p99-ns	    130687 send-p50-ns	    740796 send-p99-ns	     544 B/op	       7 allocs/op
+BenchmarkLatency/tcp/burst=16-8        	   56659	      6279 ns/op	      2572 cpu-ns/op	      4889 gap-p50-ns	   1441611 gap-p99-ns	    513687 lag-p50-ns	   1371009 lag-p99-ns	        75.83 late-%	    746408 scheduled-p50-ns	   1844928 scheduled-p99-ns	    181700 send-p50-ns	    685229 send-p99-ns	     406 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=16-8        	   57583	      6267 ns/op	      2732 cpu-ns/op	      5221 gap-p50-ns	   1455774 gap-p99-ns	    485377 lag-p50-ns	   1380008 lag-p99-ns	        74.19 late-%	    749200 scheduled-p50-ns	   1969155 scheduled-p99-ns	    188291 send-p50-ns	   1034306 send-p99-ns	     412 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=16-8        	   56628	      6261 ns/op	      2956 cpu-ns/op	      5263 gap-p50-ns	   1466565 gap-p99-ns	    468924 lag-p50-ns	   1387215 lag-p99-ns	        72.26 late-%	    745855 scheduled-p50-ns	   1872615 scheduled-p99-ns	    211180 send-p50-ns	    805542 send-p99-ns	     401 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=16-8        	   57085	      6272 ns/op	      2709 cpu-ns/op	      5096 gap-p50-ns	   1450945 gap-p99-ns	    492862 lag-p50-ns	   1374207 lag-p99-ns	        74.94 late-%	    743482 scheduled-p50-ns	   1870658 scheduled-p99-ns	    190379 send-p50-ns	    920697 send-p99-ns	     415 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=16-8        	   57362	      6258 ns/op	      2733 cpu-ns/op	      5220 gap-p50-ns	   1454729 gap-p99-ns	    487012 lag-p50-ns	   1394743 lag-p99-ns	        74.29 late-%	    737969 scheduled-p50-ns	   1942794 scheduled-p99-ns	    179978 send-p50-ns	    833827 send-p99-ns	     420 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=256-8       	   57344	      6235 ns/op	      2190 cpu-ns/op	   1601549 gap-p50-ns	   2883357 gap-p99-ns	    501453 lag-p50-ns	   1344716 lag-p99-ns	         0 late-%	    900743 scheduled-p50-ns	   1846989 scheduled-p99-ns	    296399 send-p50-ns	    859048 send-p99-ns	     375 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=256-8       	   56902	      6248 ns/op	      2504 cpu-ns/op	   1657322 gap-p50-ns	   2877696 gap-p99-ns	    561312 lag-p50-ns	   1361416 lag-p99-ns	         0 late-%	   1000570 scheduled-p50-ns	   1816094 scheduled-p99-ns	    342803 send-p50-ns	    782924 send-p99-ns	     367 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=256-8       	   57474	      6253 ns/op	      2687 cpu-ns/op	   1660746 gap-p50-ns	   2947626 gap-p99-ns	    513034 lag-p50-ns	   1412146 lag-p99-ns	         0 late-%	    956746 scheduled-p50-ns	   2078443 scheduled-p99-ns	    356372 send-p50-ns	    968125 send-p99-ns	     372 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=256-8       	   56834	      6273 ns/op	      2345 cpu-ns/op	   1628756 gap-p50-ns	   2856988 gap-p99-ns	    430664 lag-p50-ns	   1294690 lag-p99-ns	         0 late-%	    839114 scheduled-p50-ns	   1680779 scheduled-p99-ns	    326502 send-p50-ns	    768546 send-p99-ns	     347 B/op	       4 allocs/op
+BenchmarkLatency/tcp/burst=256-8       	   56601	      6260 ns/op	      2570 cpu-ns/op	   1657725 gap-p50-ns	   2841766 gap-p99-ns	    451062 lag-p50-ns	   1364726 lag-p99-ns	         0 late-%	    878523 scheduled-p50-ns	   1933138 scheduled-p99-ns	    342322 send-p50-ns	    952167 send-p99-ns	     385 B/op	       4 allocs/op
+PASS
+filter: ^BenchmarkTraced$/^tcp$/^send$/^w=16$
+benchtime: 300ms
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkTraced/tcp/send/w=16/plain-8         	  183956	      2594 ns/op	      2621 cpu-ns/op	     862 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/plain-8         	  163888	      2150 ns/op	      2212 cpu-ns/op	     865 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/plain-8         	  143533	      2741 ns/op	      2733 cpu-ns/op	     862 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/plain-8         	  168358	      2778 ns/op	      2919 cpu-ns/op	     870 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/plain-8         	  135103	      2949 ns/op	      3028 cpu-ns/op	     862 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/hooks-8         	  146289	      2898 ns/op	      2845 cpu-ns/op	     855 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/hooks-8         	  156760	      2492 ns/op	      2640 cpu-ns/op	     861 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/hooks-8         	  139987	      2300 ns/op	      2572 cpu-ns/op	     864 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/hooks-8         	  179680	      2997 ns/op	      3094 cpu-ns/op	     870 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/hooks-8         	  145414	      3524 ns/op	      3489 cpu-ns/op	     864 B/op	       4 allocs/op
+BenchmarkTraced/tcp/send/w=16/metadata-8      	   74798	      4031 ns/op	      4111 cpu-ns/op	    1678 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/metadata-8      	   72438	      4632 ns/op	      5081 cpu-ns/op	    1679 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/metadata-8      	   89461	      4222 ns/op	      4489 cpu-ns/op	    1687 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/metadata-8      	  107275	      3821 ns/op	      4042 cpu-ns/op	    1688 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/metadata-8      	  106484	      3832 ns/op	      3964 cpu-ns/op	    1675 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/both-8          	  123132	      4189 ns/op	      4563 cpu-ns/op	    1686 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/both-8          	   86534	      3628 ns/op	      3973 cpu-ns/op	    1681 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/both-8          	   98821	      4633 ns/op	      4783 cpu-ns/op	    1692 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/both-8          	  105043	      4614 ns/op	      4979 cpu-ns/op	    1689 B/op	      11 allocs/op
+BenchmarkTraced/tcp/send/w=16/both-8          	   84564	      4062 ns/op	      4272 cpu-ns/op	    1682 B/op	      11 allocs/op
+PASS
+filter: ^BenchmarkMixedTraffic$
+benchtime: 1000x
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkMixedTraffic/idle-8         	    1000	     27057 ns/op	     12317 call-p50-ns	    263885 call-p99-ns	     22996 cpu-ns/op	    1633 B/op	      37 allocs/op
+BenchmarkMixedTraffic/idle-8         	    1000	     22142 ns/op	     11730 call-p50-ns	    316713 call-p99-ns	     17801 cpu-ns/op	    1632 B/op	      37 allocs/op
+BenchmarkMixedTraffic/idle-8         	    1000	     31182 ns/op	     11772 call-p50-ns	    381856 call-p99-ns	     24712 cpu-ns/op	    1632 B/op	      37 allocs/op
+BenchmarkMixedTraffic/idle-8         	    1000	     25811 ns/op	     11730 call-p50-ns	    284538 call-p99-ns	     21429 cpu-ns/op	    1665 B/op	      37 allocs/op
+BenchmarkMixedTraffic/idle-8         	    1000	     30934 ns/op	     12861 call-p50-ns	    281354 call-p99-ns	     28976 cpu-ns/op	    1633 B/op	      37 allocs/op
+BenchmarkMixedTraffic/shared-8       	    1000	    948841 ns/op	 276.28 MB/s	    614698 call-p50-ns	   2337723 call-p99-ns	   1344939 cpu-ns/op	 1633401 B/op	    1354 allocs/op
+BenchmarkMixedTraffic/shared-8       	    1000	   1263420 ns/op	 207.49 MB/s	    831501 call-p50-ns	   2954464 call-p99-ns	   1793522 cpu-ns/op	 1664550 B/op	    1355 allocs/op
+BenchmarkMixedTraffic/shared-8       	    1000	   1295308 ns/op	 202.38 MB/s	    844327 call-p50-ns	   3587898 call-p99-ns	   1884779 cpu-ns/op	 1690023 B/op	    1357 allocs/op
+BenchmarkMixedTraffic/shared-8       	    1000	   1003134 ns/op	 261.33 MB/s	    616794 call-p50-ns	   2965380 call-p99-ns	   1446355 cpu-ns/op	 1677750 B/op	    1354 allocs/op
+BenchmarkMixedTraffic/shared-8       	    1000	   1403565 ns/op	 186.77 MB/s	    911714 call-p50-ns	   3350754 call-p99-ns	   2026204 cpu-ns/op	 1712304 B/op	    1357 allocs/op
+BenchmarkMixedTraffic/separate-8     	    1000	   1269539 ns/op	 206.49 MB/s	    309419 call-p50-ns	   2382797 call-p99-ns	   1964494 cpu-ns/op	 1710585 B/op	    1369 allocs/op
+BenchmarkMixedTraffic/separate-8     	    1000	   1266253 ns/op	 207.02 MB/s	    335486 call-p50-ns	   1977208 call-p99-ns	   1905081 cpu-ns/op	 1667261 B/op	    1367 allocs/op
+BenchmarkMixedTraffic/separate-8     	    1000	   1417487 ns/op	 184.94 MB/s	    365348 call-p50-ns	   3295359 call-p99-ns	   2104270 cpu-ns/op	 1615303 B/op	    1366 allocs/op
+BenchmarkMixedTraffic/separate-8     	    1000	    967903 ns/op	 270.84 MB/s	    192537 call-p50-ns	   2035676 call-p99-ns	   1652736 cpu-ns/op	 1743050 B/op	    1370 allocs/op
+BenchmarkMixedTraffic/separate-8     	    1000	    812656 ns/op	 322.58 MB/s	    180209 call-p50-ns	    718591 call-p99-ns	   1598977 cpu-ns/op	 1795461 B/op	    1372 allocs/op
+BenchmarkMixedTraffic/paced-8        	    1000	   1309108 ns/op	 200.25 MB/s	     80906 call-p50-ns	    513634 call-p99-ns	   2161564 cpu-ns/op	 1058335 B/op	    1533 allocs/op
+BenchmarkMixedTraffic/paced-8        	    1000	   1325572 ns/op	 197.76 MB/s	     79180 call-p50-ns	    573477 call-p99-ns	   2219492 cpu-ns/op	 1059239 B/op	    1534 allocs/op
+BenchmarkMixedTraffic/paced-8        	    1000	   1247041 ns/op	 210.21 MB/s	     74357 call-p50-ns	    401893 call-p99-ns	   2120946 cpu-ns/op	 1058311 B/op	    1535 allocs/op
+BenchmarkMixedTraffic/paced-8        	    1000	   1046831 ns/op	 250.42 MB/s	     64497 call-p50-ns	    390282 call-p99-ns	   1662725 cpu-ns/op	 1050860 B/op	    1531 allocs/op
+BenchmarkMixedTraffic/paced-8        	    1000	   1163453 ns/op	 225.32 MB/s	     70144 call-p50-ns	    477713 call-p99-ns	   1896040 cpu-ns/op	 1060643 B/op	    1536 allocs/op
+PASS
+filter: ^BenchmarkLoadCurve$
+benchtime: 500ms
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkLoadCurve/rate=100000-8         	   59558	     10006 ns/op	     99940 completed/s	      3090 cpu-ns/op	     99972 offered/s	       192.0 peak-items	         0 rejected-%	    690680 scheduled-p50-ns	   1574795 scheduled-p99-ns	     322 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=100000-8         	   59774	     10000 ns/op	    100004 completed/s	      3621 cpu-ns/op	    100014 offered/s	       192.0 peak-items	         0 rejected-%	    669976 scheduled-p50-ns	   1568302 scheduled-p99-ns	     322 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=100000-8         	   59760	     10005 ns/op	     99949 completed/s	      3179 cpu-ns/op	    100002 offered/s	       192.0 peak-items	         0 rejected-%	    671707 scheduled-p50-ns	   1530127 scheduled-p99-ns	     322 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=100000-8         	   59998	     10006 ns/op	     99939 completed/s	      3907 cpu-ns/op	     99992 offered/s	       661.0 peak-items	         0 rejected-%	    686678 scheduled-p50-ns	   3384963 scheduled-p99-ns	     325 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=100000-8         	   59356	     10008 ns/op	     99918 completed/s	      4322 cpu-ns/op	     99966 offered/s	       195.0 peak-items	         0 rejected-%	    686981 scheduled-p50-ns	   1735314 scheduled-p99-ns	     322 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=500000-8         	  295512	      2003 ns/op	    499298 completed/s	      1556 cpu-ns/op	    499835 offered/s	       805.0 peak-items	         0 rejected-%	    536356 scheduled-p50-ns	   1603881 scheduled-p99-ns	   1936997 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=500000-8         	  291835	      2002 ns/op	    498742 completed/s	      1766 cpu-ns/op	    499770 offered/s	      1002 peak-items	         0.1302 rejected-%	    557410 scheduled-p50-ns	   2055435 scheduled-p99-ns	   2791932 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=500000-8         	  291901	      2001 ns/op	    499809 completed/s	      1730 cpu-ns/op	    500093 offered/s	       770.0 peak-items	         0 rejected-%	    527223 scheduled-p50-ns	   1467519 scheduled-p99-ns	   1601399 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=500000-8         	  282488	      2001 ns/op	    499670 completed/s	      1741 cpu-ns/op	    500002 offered/s	      1014 peak-items	         0.005664 rejected-%	    501934 scheduled-p50-ns	   1530866 scheduled-p99-ns	   2109622 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=500000-8         	  299806	      2002 ns/op	    499070 completed/s	      1304 cpu-ns/op	    499743 offered/s	      1024 peak-items	         0.1071 rejected-%	    527552 scheduled-p50-ns	   1509254 scheduled-p99-ns	   2657651 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=1000000-8        	  563703	      1000 ns/op	    989884 completed/s	       701.5 cpu-ns/op	   1000039 offered/s	      1024 peak-items	         1.007 rejected-%	    404980 scheduled-p50-ns	   1266116 scheduled-p99-ns	   1439287 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=1000000-8        	  576045	      1000 ns/op	    988527 completed/s	       715.8 cpu-ns/op	    999963 offered/s	      1024 peak-items	         1.106 rejected-%	    393497 scheduled-p50-ns	   1267678 scheduled-p99-ns	   1486847 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=1000000-8        	  581026	      1001 ns/op	    992124 completed/s	       704.3 cpu-ns/op	    999939 offered/s	      1024 peak-items	         0.7351 rejected-%	    403914 scheduled-p50-ns	   1210570 scheduled-p99-ns	   1408308 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=1000000-8        	  578438	      1000 ns/op	    993069 completed/s	       708.2 cpu-ns/op	    999859 offered/s	      1024 peak-items	         0.6766 rejected-%	    400160 scheduled-p50-ns	   1230991 scheduled-p99-ns	   1495781 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=1000000-8        	  547768	      1000 ns/op	    988982 completed/s	       685.5 cpu-ns/op	    999901 offered/s	      1024 peak-items	         1.071 rejected-%	    398503 scheduled-p50-ns	   1288220 scheduled-p99-ns	   1425883 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=2000000-8        	 1000000	       500.2 ns/op	   1949656 completed/s	       596.3 cpu-ns/op	   1999466 offered/s	      1024 peak-items	         2.484 rejected-%	    243818 scheduled-p50-ns	   1288551 scheduled-p99-ns	   2978287 scheduled-p99.9-ns	     322 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=2000000-8        	 1000000	       500.3 ns/op	   1948258 completed/s	       617.1 cpu-ns/op	   1999295 offered/s	      1024 peak-items	         2.528 rejected-%	    299099 scheduled-p50-ns	   1037050 scheduled-p99-ns	   1802550 scheduled-p99.9-ns	     322 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=2000000-8        	 1000000	       500.3 ns/op	   1967255 completed/s	       604.5 cpu-ns/op	   2000055 offered/s	      1024 peak-items	         1.577 rejected-%	    323538 scheduled-p50-ns	    859812 scheduled-p99-ns	   1514903 scheduled-p99.9-ns	     321 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=2000000-8        	 1000000	       500.3 ns/op	   1901747 completed/s	       621.4 cpu-ns/op	   1999349 offered/s	      1024 peak-items	         4.859 rejected-%	    246244 scheduled-p50-ns	   2278903 scheduled-p99-ns	   9122614 scheduled-p99.9-ns	     325 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=2000000-8        	 1000000	       500.1 ns/op	   1916816 completed/s	       635.4 cpu-ns/op	   1999866 offered/s	      1024 peak-items	         4.134 rejected-%	    290758 scheduled-p50-ns	   1406233 scheduled-p99-ns	   1783130 scheduled-p99.9-ns	     324 B/op	       2 allocs/op
+BenchmarkLoadCurve/rate=4000000-8        	 2395287	       250.2 ns/op	   2005965 completed/s	       469.2 cpu-ns/op	   3999456 offered/s	      1024 peak-items	        49.81 rejected-%	    651622 scheduled-p50-ns	   6250595 scheduled-p99-ns	   7443786 scheduled-p99.9-ns	     368 B/op	       3 allocs/op
+BenchmarkLoadCurve/rate=4000000-8        	 2394676	       250.2 ns/op	   2221212 completed/s	       441.0 cpu-ns/op	   3998746 offered/s	      1024 peak-items	        44.41 rejected-%	    568973 scheduled-p50-ns	   1364893 scheduled-p99-ns	   2171972 scheduled-p99.9-ns	     362 B/op	       3 allocs/op
+BenchmarkLoadCurve/rate=4000000-8        	 2395258	       250.2 ns/op	   2210508 completed/s	       443.3 cpu-ns/op	   3999650 offered/s	      1024 peak-items	        44.69 rejected-%	    567212 scheduled-p50-ns	   1540049 scheduled-p99-ns	   1967605 scheduled-p99.9-ns	     363 B/op	       3 allocs/op
+BenchmarkLoadCurve/rate=4000000-8        	 2395652	       250.2 ns/op	   2187846 completed/s	       446.9 cpu-ns/op	   3999897 offered/s	      1024 peak-items	        45.26 rejected-%	    578111 scheduled-p50-ns	   1772036 scheduled-p99-ns	   2806691 scheduled-p99.9-ns	     363 B/op	       3 allocs/op
+BenchmarkLoadCurve/rate=4000000-8        	 2393630	       250.3 ns/op	   2247765 completed/s	       442.5 cpu-ns/op	   3997294 offered/s	      1024 peak-items	        43.73 rejected-%	    566678 scheduled-p50-ns	   1732727 scheduled-p99-ns	   2366812 scheduled-p99.9-ns	     362 B/op	       3 allocs/op
+PASS
+filter: ^BenchmarkBurstRecovery$
+benchtime: 1x
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkBurstRecovery/items=256-8         	       1	     55678 ns/op	    124000 cpu-ns/op	     30680 drain-ns/op	      5093 followup-ns/op	     48592 live-delta-B	     36208 scan-delta-B	   67432 B/op	      23 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	     91745 ns/op	    147000 cpu-ns/op	     40149 drain-ns/op	      5639 followup-ns/op	     33856 live-delta-B	     33640 scan-delta-B	   67432 B/op	      23 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	     45452 ns/op	    106000 cpu-ns/op	     21674 drain-ns/op	      4293 followup-ns/op	     33856 live-delta-B	     33640 scan-delta-B	   67432 B/op	      23 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	     62286 ns/op	    145000 cpu-ns/op	     24830 drain-ns/op	      4756 followup-ns/op	     33632 live-delta-B	     33448 scan-delta-B	   67208 B/op	      21 allocs/op
+BenchmarkBurstRecovery/items=256-8         	       1	     45326 ns/op	    130000 cpu-ns/op	     24788 drain-ns/op	      3956 followup-ns/op	     32736 live-delta-B	     32552 scan-delta-B	   67208 B/op	      21 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  33458115 ns/op	  62456000 cpu-ns/op	   4606107 drain-ns/op	     11952 followup-ns/op	  11187376 live-delta-B	  11183664 scan-delta-B	53959504 B/op	      47 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  36717884 ns/op	  66805000 cpu-ns/op	   4413316 drain-ns/op	     14183 followup-ns/op	  11182944 live-delta-B	  11181904 scan-delta-B	53954184 B/op	      41 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  28353050 ns/op	  50897000 cpu-ns/op	   4692297 drain-ns/op	     23609 followup-ns/op	  11183056 live-delta-B	  11182000 scan-delta-B	53954296 B/op	      42 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  34510615 ns/op	  62022000 cpu-ns/op	   4798098 drain-ns/op	     28029 followup-ns/op	  11182960 live-delta-B	  11181904 scan-delta-B	53954184 B/op	      41 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	       1	  33886917 ns/op	  62854000 cpu-ns/op	   4946910 drain-ns/op	     13130 followup-ns/op	  11182944 live-delta-B	  11181904 scan-delta-B	53954184 B/op	      41 allocs/op
+PASS
+filter: ^BenchmarkBurstRecovery$
+benchtime: 10x
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkBurstRecovery/items=256-8         	      10	     32014 ns/op	     49500 cpu-ns/op	     16939 drain-ns/op	      1275 followup-ns/op	     81368 live-delta-B	     68984 scan-delta-B	   13344 B/op	       5 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     32889 ns/op	     46000 cpu-ns/op	     18021 drain-ns/op	      1360 followup-ns/op	     66624 live-delta-B	     66408 scan-delta-B	   13344 B/op	       5 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     31997 ns/op	     44100 cpu-ns/op	     18353 drain-ns/op	      1073 followup-ns/op	     66400 live-delta-B	     66224 scan-delta-B	   13322 B/op	       4 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     34838 ns/op	     49800 cpu-ns/op	     18635 drain-ns/op	      3830 followup-ns/op	     66624 live-delta-B	     66408 scan-delta-B	   13344 B/op	       5 allocs/op
+BenchmarkBurstRecovery/items=256-8         	      10	     28605 ns/op	     39600 cpu-ns/op	     15475 drain-ns/op	       883.8 followup-ns/op	     66624 live-delta-B	     66416 scan-delta-B	   13344 B/op	       5 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  12593910 ns/op	  17761700 cpu-ns/op	   4830099 drain-ns/op	      8223 followup-ns/op	  22370792 live-delta-B	  22366160 scan-delta-B	10791424 B/op	      10 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  11561043 ns/op	  15511500 cpu-ns/op	   4565795 drain-ns/op	      7954 followup-ns/op	  22362328 live-delta-B	  22363216 scan-delta-B	10790848 B/op	       9 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  11427508 ns/op	  15042300 cpu-ns/op	   4627207 drain-ns/op	      8840 followup-ns/op	  22370680 live-delta-B	  22366064 scan-delta-B	10790881 B/op	       9 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  11895490 ns/op	  15954700 cpu-ns/op	   4797369 drain-ns/op	      7676 followup-ns/op	  22365040 live-delta-B	  22363128 scan-delta-B	10790862 B/op	       9 allocs/op
+BenchmarkBurstRecovery/items=100000-8      	      10	  17653171 ns/op	  23698400 cpu-ns/op	   6659748 drain-ns/op	      9319 followup-ns/op	  22365024 live-delta-B	  22363128 scan-delta-B	10790848 B/op	       9 allocs/op
+PASS
+filter: ^BenchmarkPeerFailure$
+benchtime: 30x
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkPeerFailure/idle=0-8         	      30	   1588250 ns/op	   3220233 cpu-ns/op	     55108 disconnect-p50-ns	   1012922 disconnect-p99-ns	    862387 local-calls/s	  293782 B/op	    4775 allocs/op
+BenchmarkPeerFailure/idle=0-8         	      30	   2134364 ns/op	   3419033 cpu-ns/op	     57420 disconnect-p50-ns	    657389 disconnect-p99-ns	    883581 local-calls/s	  306525 B/op	    5086 allocs/op
+BenchmarkPeerFailure/idle=0-8         	      30	   2321972 ns/op	   3642467 cpu-ns/op	     48593 disconnect-p50-ns	    283612 disconnect-p99-ns	    942715 local-calls/s	  342377 B/op	    5792 allocs/op
+BenchmarkPeerFailure/idle=0-8         	      30	   1574890 ns/op	   2970700 cpu-ns/op	     60741 disconnect-p50-ns	   1060548 disconnect-p99-ns	    845435 local-calls/s	  278333 B/op	    4534 allocs/op
+BenchmarkPeerFailure/idle=0-8         	      30	   1402576 ns/op	   3344867 cpu-ns/op	     73730 disconnect-p50-ns	    619767 disconnect-p99-ns	   1321120 local-calls/s	  284732 B/op	    4787 allocs/op
+BenchmarkPeerFailure/idle=1000-8      	      30	   2076140 ns/op	   4556000 cpu-ns/op	    202021 disconnect-p50-ns	    787446 disconnect-p99-ns	   1176070 local-calls/s	  375437 B/op	    6431 allocs/op
+BenchmarkPeerFailure/idle=1000-8      	      30	   4179989 ns/op	   7023433 cpu-ns/op	    341999 disconnect-p50-ns	   1939043 disconnect-p99-ns	    579635 local-calls/s	  395376 B/op	    7119 allocs/op
+BenchmarkPeerFailure/idle=1000-8      	      30	   1960688 ns/op	   5173367 cpu-ns/op	    202610 disconnect-p50-ns	    608502 disconnect-p99-ns	   1137460 local-calls/s	  337148 B/op	    5896 allocs/op
+BenchmarkPeerFailure/idle=1000-8      	      30	   2254593 ns/op	   5026033 cpu-ns/op	    275675 disconnect-p50-ns	   2655768 disconnect-p99-ns	    872529 local-calls/s	  354851 B/op	    6182 allocs/op
+BenchmarkPeerFailure/idle=1000-8      	      30	   2531048 ns/op	   5399100 cpu-ns/op	    303054 disconnect-p50-ns	   1002931 disconnect-p99-ns	    994537 local-calls/s	  382197 B/op	    6833 allocs/op
+BenchmarkPeerFailure/idle=10000-8     	      30	   3199375 ns/op	   6985733 cpu-ns/op	   1277725 disconnect-p50-ns	   2609283 disconnect-p99-ns	    994849 local-calls/s	  503094 B/op	    8048 allocs/op
+BenchmarkPeerFailure/idle=10000-8     	      30	   2732761 ns/op	   6206233 cpu-ns/op	   1028924 disconnect-p50-ns	   2422965 disconnect-p99-ns	   1323460 local-calls/s	  543799 B/op	    8963 allocs/op
+BenchmarkPeerFailure/idle=10000-8     	      30	   4039111 ns/op	   9655500 cpu-ns/op	   1660102 disconnect-p50-ns	   4886537 disconnect-p99-ns	   1029102 local-calls/s	  615819 B/op	   10416 allocs/op
+BenchmarkPeerFailure/idle=10000-8     	      30	   2252108 ns/op	   5303867 cpu-ns/op	   1056982 disconnect-p50-ns	   1790333 disconnect-p99-ns	   1204915 local-calls/s	  471719 B/op	    7442 allocs/op
+BenchmarkPeerFailure/idle=10000-8     	      30	   2891612 ns/op	   6995633 cpu-ns/op	    934561 disconnect-p50-ns	   2882892 disconnect-p99-ns	   1126221 local-calls/s	  513751 B/op	    8338 allocs/op
+BenchmarkPeerFailure/idle=100000-8    	      30	  14971048 ns/op	  32499467 cpu-ns/op	  11916850 disconnect-p50-ns	  29701679 disconnect-p99-ns	   1155981 local-calls/s	 2578897 B/op	   36302 allocs/op
+BenchmarkPeerFailure/idle=100000-8    	      30	  12098443 ns/op	  26345200 cpu-ns/op	  10416780 disconnect-p50-ns	  14587270 disconnect-p99-ns	   1358792 local-calls/s	 2497609 B/op	   34620 allocs/op
+BenchmarkPeerFailure/idle=100000-8    	      30	   9720670 ns/op	  20844367 cpu-ns/op	   8824136 disconnect-p50-ns	   9888385 disconnect-p99-ns	   1428039 local-calls/s	 2254684 B/op	   29588 allocs/op
+BenchmarkPeerFailure/idle=100000-8    	      30	   9902343 ns/op	  21311367 cpu-ns/op	   9007017 disconnect-p50-ns	  10062573 disconnect-p99-ns	   1441745 local-calls/s	 2286614 B/op	   30277 allocs/op
+BenchmarkPeerFailure/idle=100000-8    	      30	   9773317 ns/op	  21013867 cpu-ns/op	   8914083 disconnect-p50-ns	   9806411 disconnect-p99-ns	   1451494 local-calls/s	 2284870 B/op	   30230 allocs/op
+PASS
+filter: ^BenchmarkPairs$/^tcp$/^total=128$
+benchtime: 300ms
+goos: linux
+goarch: arm64
+pkg: braid.services/proc
+BenchmarkPairs/tcp/total=128/k=8           	  634131	       658.7 ns/op	       657.6 cpu-ns/op	     283 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8           	  490074	       657.7 ns/op	       656.9 cpu-ns/op	     283 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8           	  542440	       653.0 ns/op	       652.3 cpu-ns/op	     283 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8           	  522568	       665.0 ns/op	       664.2 cpu-ns/op	     283 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8           	  509566	       656.6 ns/op	       656.2 cpu-ns/op	     283 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-2         	  616460	       522.9 ns/op	       864.0 cpu-ns/op	     295 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-2         	  654745	       508.4 ns/op	       842.0 cpu-ns/op	     296 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-2         	  669680	       549.4 ns/op	       891.6 cpu-ns/op	     296 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-2         	  698055	       498.1 ns/op	       828.2 cpu-ns/op	     296 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-2         	  615790	       492.2 ns/op	       817.6 cpu-ns/op	     296 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-4         	  542540	       583.8 ns/op	      1185 cpu-ns/op	     309 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-4         	  602366	       569.2 ns/op	      1179 cpu-ns/op	     312 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-4         	  567990	       561.0 ns/op	      1200 cpu-ns/op	     311 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-4         	  620163	       584.3 ns/op	      1227 cpu-ns/op	     310 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-4         	  600433	       587.4 ns/op	      1246 cpu-ns/op	     311 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8         	  618484	       712.5 ns/op	      1674 cpu-ns/op	     386 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8         	  486078	       746.2 ns/op	      1746 cpu-ns/op	     386 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8         	  489385	       733.9 ns/op	      1703 cpu-ns/op	     389 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8         	  458646	       707.0 ns/op	      1626 cpu-ns/op	     377 B/op	       4 allocs/op
+BenchmarkPairs/tcp/total=128/k=8-8         	  544840	       703.7 ns/op	      1626 cpu-ns/op	     377 B/op	       3 allocs/op
+BenchmarkPairs/tcp/total=128/k=64          	  257400	      1245 ns/op	      1228 cpu-ns/op	     495 B/op	       9 allocs/op
+BenchmarkPairs/tcp/total=128/k=64          	  273841	      1242 ns/op	      1225 cpu-ns/op	     495 B/op	       9 allocs/op
+BenchmarkPairs/tcp/total=128/k=64          	  278796	      1218 ns/op	      1203 cpu-ns/op	     495 B/op	       9 allocs/op
+BenchmarkPairs/tcp/total=128/k=64          	  269289	      1219 ns/op	      1204 cpu-ns/op	     495 B/op	       9 allocs/op
+BenchmarkPairs/tcp/total=128/k=64          	  279232	      1299 ns/op	      1285 cpu-ns/op	     496 B/op	       9 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-2        	  363730	       924.0 ns/op	      1651 cpu-ns/op	     472 B/op	       8 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-2        	  391591	       948.4 ns/op	      1679 cpu-ns/op	     469 B/op	       8 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-2        	  360674	       936.2 ns/op	      1677 cpu-ns/op	     481 B/op	       9 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-2        	  366716	       919.5 ns/op	      1652 cpu-ns/op	     469 B/op	       8 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-2        	  372524	       930.7 ns/op	      1673 cpu-ns/op	     473 B/op	       8 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-4        	  513232	       766.7 ns/op	      2397 cpu-ns/op	     454 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-4        	  597238	       703.9 ns/op	      2230 cpu-ns/op	     458 B/op	       8 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-4        	  540531	       700.2 ns/op	      2180 cpu-ns/op	     442 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-4        	  510986	       703.5 ns/op	      2249 cpu-ns/op	     452 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-4        	  431516	       982.2 ns/op	      2625 cpu-ns/op	     453 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8        	  342242	      1481 ns/op	      3951 cpu-ns/op	     523 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8        	  291235	      1395 ns/op	      4081 cpu-ns/op	     526 B/op	       7 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8        	  270367	      1133 ns/op	      3537 cpu-ns/op	     512 B/op	       6 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8        	  263965	      1267 ns/op	      4169 cpu-ns/op	     522 B/op	       6 allocs/op
+BenchmarkPairs/tcp/total=128/k=64-8        	  271960	      1151 ns/op	      3795 cpu-ns/op	     521 B/op	       6 allocs/op
+PASS
