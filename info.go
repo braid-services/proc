@@ -253,7 +253,7 @@ type most struct {
 }
 
 func (m *most) see(seen most, much float64) {
-	if m.p == nil || much > m.much || much == m.much && seen.p.pid.ID < m.p.pid.ID {
+	if m.p == nil || much > m.much || much == m.much && seen.p.pid.ID < m.p.pid.ID { //nomutant:conditionals-boundary each PID is seen at most once
 		*m = seen
 		m.much = much
 	}

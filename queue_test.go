@@ -432,6 +432,21 @@ func TestAnExitSplitsABatch(t *testing.T) {
 	})
 }
 
+// A second exit cannot move the first one behind later mail.
+func TestAnExitMarkedOnAnEmptyMailboxStaysFirst(t *testing.T) {
+	q := newMailbox()
+	q.markExit()
+	q.push(it(1))
+	q.markExit()
+	if _, ok := q.tryPop(); ok {
+		t.Fatal("took mail ahead of the first exit")
+	}
+	q.reportedExit()
+	if got, ok := q.tryPop(); !ok || got.ref != 1 {
+		t.Fatal("lost the mail after the exit")
+	}
+}
+
 // Mail can arrive between an empty pop and Receive seeing the cancellation.
 func TestAnExitReportedBeforeRefillKeepsTheStamp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -446,6 +461,20 @@ func TestAnExitReportedBeforeRefillKeepsTheStamp(t *testing.T) {
 			t.Fatalf("oldest after reporting the exit: %d, want %d", got, first)
 		}
 	})
+}
+
+// A process can exit between picking its mailbox and taking its snapshot.
+func TestMailboxSnapshotAfterExit(t *testing.T) {
+	p := &proc{mbox: newMailbox(), started: time.Now()}
+	p.mbox.push(it(1))
+	seen := most{p: p, depth: p.mbox.len()}
+	p.mbox.close()
+	if got := p.mbox.oldestStamp(); got != 0 {
+		t.Fatalf("closed mailbox still has a stamp: %d", got)
+	}
+	if got := seen.info().Mailbox; got.Depth != 1 || got.Peak != 1 {
+		t.Fatalf("snapshot after exit: %+v", got)
+	}
 }
 
 // A stamp is never 0, which says none: not even one made a nanosecond after

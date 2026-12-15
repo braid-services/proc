@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -13,13 +14,13 @@ import (
 	"braid.services/proc/proctest"
 )
 
-// A process asked to exit ends with the reason asked, whatever its function
-// returns.
+// The requested exit reason wins even when the process never returns.
 func TestAnExitsReasonIsTheOneAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := proctest.New(t, "a").Node("a")
 		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			_, _ = p.Receive()
+			runtime.Goexit()
 			return nil
 		})
 		if err != nil {
@@ -39,9 +40,10 @@ func TestAnExitsReasonIsTheOneAsked(t *testing.T) {
 // function returns then.
 func TestExitReasonOutlastsWhatTheProcessReturns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		n := proctest.New(t, "a").Node("a")
+		logs := &logRecords{}
+		n := lone(t, proc.Config{Logger: slog.New(logs)})
 		w, downs := watcher(t, n)
-		for _, ret := range []error{nil, errors.New("own")} {
+		for _, ret := range []error{nil, errors.New("own"), panickingError{}} {
 			addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 				_, _ = p.Receive()
 				return ret
@@ -54,7 +56,12 @@ func TestExitReasonOutlastsWhatTheProcessReturns(t *testing.T) {
 				t.Fatal(err)
 			}
 			if m := recv(t, downs); m.Down == nil || m.Down.Ref != ref || m.Down.Reason != "told" {
-				t.Fatalf("returning %v: %+v", ret, m.Down)
+				t.Fatalf("returning %T: %+v", ret, m.Down)
+			}
+		}
+		for _, attrs := range logs.attrs() {
+			if attrs["panic"] == "bad error" {
+				t.Fatal("formatted the returned error after an exit was requested")
 			}
 		}
 	})

@@ -16,6 +16,28 @@ import (
 	procv1 "braid.services/proc/proto/braid/proc/v1"
 )
 
+// Stop cancels a receiver even before the parent's cancellation reaches it.
+func TestStopCancelsTheReceiverDirectly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		defer n.cancel()
+		n.cancel = func() {} // delay propagation until Stop returns
+		if _, err := n.Spawn(func(p *Process[*testpb.Ping]) error {
+			_, err := p.ReceiveTimeout(time.Second)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ReceiveTimeout: %v, want cancellation", err)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := n.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // A link's Down that arrives after Unlink took the link is dropped; Link
 // from a process that has exited, or to itself by name, does nothing.
 func TestLinkEdges(t *testing.T) {

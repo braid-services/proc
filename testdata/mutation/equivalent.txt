@@ -44,7 +44,10 @@ c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it 
 
 27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it out of the peer's in (takeLinks, supersede, Stop) closes it
 
+6f5463b8db386ee7  info.go callInfos c != nil -> true: under p.mu the list has p.calls.len entries, and cap(out) is at most that many
+
 # What a pool saves: allocations only.
+6bc6b4175eabd19f  call.go callEnds not returning c to the pool: callBegins allocates a new madeCall, as when the collector emptied the pool
 f133d6068c842b32  frame.go takeBufs not taking what framePool gave: a new frameBufs, as when the pool is empty
 80a49fff127702e7  frame.go release not putting b in framePool: the next frame's frameBufs is a new one, as when the collector emptied the pool
 e7d7a29b70c02ed9  link.go writeLoop not giving the queue its batch back: the queue grows a new buffer, as when a burst grew the last
