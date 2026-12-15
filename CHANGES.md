@@ -4,9 +4,13 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## Unreleased
+## v0.6.0 (2026-12-15)
 
-The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
+The wire is unchanged: nodes of v0.5.0 and v0.6.0 can share a cluster.
+
+```sh
+go get braid.services/proc@v0.6.0
+```
 
 ### Breaking
 
@@ -16,6 +20,9 @@ The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
 
 ### Added
 
+- `Process.Accepts(m)` reports whether the mailbox takes messages of `m`'s
+  type, even through `Self`. It does not check whether the process is alive
+  or the mailbox has room.
 - `Process.TrimMailbox()` releases an empty mailbox's buffers after a burst.
   Call it on the process's own goroutine. It returns false and leaves the
   mailbox alone if anything is queued.
@@ -31,8 +38,8 @@ The wire is unchanged: nodes of v0.5.0 and of this release share a cluster.
   snapshot of every one.
 - `Node.Mailboxes` says how many processes hold mail and how much, and which
   has the most items, which is nearest its `WithMailboxLimit` and whose has
-  waited longest, each as it was when it was picked. It is cheap enough to ask for every few seconds: 4 ms for
-  100,000 processes, and no allocation.
+  waited longest, each as it was when it was picked. It is cheap enough to
+  ask every few seconds: 4 ms for 100,000 processes, and no allocation.
 
 ### Fixed
 
