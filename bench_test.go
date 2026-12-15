@@ -20,26 +20,41 @@ import (
 	"braid.services/proc/proctest"
 )
 
-// The local benchmarks run on a node of their own: a proctest node carries
-// hooks, which a node without them does not pay for.
-
-func BenchmarkLocalCall(b *testing.B) {
-	a := lone(b, proc.Config{})
-	e, _ := a.Spawn(echo)
-	for b.Loop() {
-		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
-			b.Fatal(err)
+// measure excludes setup and charges the receiver's work to the sender.
+func measure(b *testing.B) func() {
+	b.ReportAllocs()
+	b.ResetTimer()
+	start := processCPU(b)
+	return func() {
+		cpu := processCPU(b) - start
+		b.StopTimer()
+		if cpu > 0 {
+			b.ReportMetric(float64(cpu)/float64(b.N), "cpu-ns/op")
 		}
 	}
 }
 
+// A proctest node carries hooks, which a plain node does not pay for.
+func BenchmarkLocalCall(b *testing.B) {
+	a := lone(b, proc.Config{})
+	benchCall(b, a, a)
+}
+
 func BenchmarkRemoteCall(b *testing.B) {
 	c := proctest.New(b, "a", "b")
-	a := c.Node("a")
-	e, _ := c.Node("b").Spawn(echo)
-	_, _ = e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}) // establish the link
+	benchCall(b, c.Node("a"), c.Node("b"))
+}
+
+func BenchmarkRemoteCallTCP(b *testing.B) {
+	a, peer := overTCP(b, proc.Config{})
+	benchCall(b, a, peer)
+}
+
+func benchCall(b *testing.B, from, to *proc.Node) {
+	e := warm(b, from, to)
+	defer measure(b)()
 	for b.Loop() {
-		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
+		if _, err := e.Call[*testpb.Pong](b.Context(), from, &testpb.Ping{N: 1}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -48,28 +63,16 @@ func BenchmarkRemoteCall(b *testing.B) {
 func BenchmarkRemoteCallParallel(b *testing.B) {
 	c := proctest.New(b, "a", "b")
 	a := c.Node("a")
-	e, _ := c.Node("b").Spawn(echo)
-	_, _ = e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1})
+	e := warm(b, a, c.Node("b"))
+	defer measure(b)()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
-				b.Fatal(err)
+				b.Error(err)
+				return
 			}
 		}
 	})
-}
-
-// BenchmarkRemoteCallTCP is BenchmarkRemoteCall over loopback TCP, between
-// nodes procserver serves, as a program's are.
-func BenchmarkRemoteCallTCP(b *testing.B) {
-	a, peer := overTCP(b, proc.Config{})
-	e, _ := peer.Spawn(echo)
-	_, _ = e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}) // establish the link
-	for b.Loop() {
-		if _, err := e.Call[*testpb.Pong](b.Context(), a, &testpb.Ping{N: 1}); err != nil {
-			b.Fatal(err)
-		}
-	}
 }
 
 // BenchmarkProcessCall is calls a process makes, which its snapshot shows:
@@ -79,15 +82,10 @@ func BenchmarkProcessCall(b *testing.B) {
 		for _, c := range []struct{ k, waiting int }{{1, 0}, {64, 0}, {1, 10_000}} {
 			b.Run(fmt.Sprintf("%s/k=%d/waiting=%d", where, c.k, c.waiting), func(b *testing.B) {
 				from, to := nodes(b, where, proc.Config{})
-				warm(b, from, to)
+				e := warm(b, from, to)
 				p := acting(b, from)
-				e, err := to.Spawn(echo)
-				if err != nil {
-					b.Fatal(err)
-				}
 				waitOn(b, p, acting(b, from), c.waiting)
-				b.ReportAllocs()
-				b.ResetTimer()
+				defer measure(b)()
 				var callers sync.WaitGroup
 				for i := range c.k {
 					callers.Go(func() {
@@ -100,7 +98,6 @@ func BenchmarkProcessCall(b *testing.B) {
 					})
 				}
 				callers.Wait()
-				b.StopTimer()
 			})
 		}
 	}
@@ -125,10 +122,18 @@ func waitOn(b *testing.B, p, silent *proc.Process[*testpb.Ping], k int) {
 	var calls sync.WaitGroup
 	b.Cleanup(calls.Wait)
 	for range k {
-		calls.Go(func() { _, _ = silent.Addr().Call[*testpb.Pong](b.Context(), p, &testpb.Ping{}) })
+		calls.Go(func() {
+			_, err := silent.Addr().Call[*testpb.Pong](b.Context(), p, &testpb.Ping{})
+			if b.Context().Err() == nil {
+				b.Errorf("silent call returned early: %v", err)
+			}
+		})
 	}
 	for {
-		info, _ := p.Node().Process(p.PID())
+		info, ok := p.Node().Process(p.PID())
+		if !ok || b.Failed() {
+			b.Fatal("caller lost while starting calls")
+		}
 		if int(info.CallsInFlight) == k {
 			return
 		}
@@ -184,7 +189,9 @@ func BenchmarkMailboxes(b *testing.B) {
 						b.Fatal(err)
 					}
 					for range items {
-						_ = a.Send(b.Context(), node, &testpb.Ping{})
+						if err := a.Send(b.Context(), node, &testpb.Ping{}); err != nil {
+							b.Fatal(err)
+						}
 					}
 				}
 				b.ReportAllocs()
@@ -250,7 +257,7 @@ func nodes(b *testing.B, where string, cfg proc.Config) (from, to *proc.Node) {
 var places = []string{"local", "tcp"}
 
 // warm makes the link from from to to before a benchmark times anything.
-func warm(b *testing.B, from, to *proc.Node) {
+func warm(b *testing.B, from, to *proc.Node) proc.Addr[*testpb.Ping] {
 	e, err := to.Spawn(echo)
 	if err != nil {
 		b.Fatal(err)
@@ -258,37 +265,62 @@ func warm(b *testing.B, from, to *proc.Node) {
 	if _, err := e.Call[*testpb.Pong](b.Context(), from, &testpb.Ping{N: 1}); err != nil {
 		b.Fatal(err)
 	}
+	return e
 }
 
-// benchSend measures sends until every one is received, so the number is
-// end-to-end throughput, not the cost of enqueueing. It uses b.N rather than
-// b.Loop on purpose: b.Loop stops the timer when the loop ends, before the
-// wait for the receiver, which would time only the enqueue.
-func benchSend(b *testing.B, from, to *proc.Node) {
-	done := make(chan struct{})
+// sink confirms a warm-up delivery, then consumes exactly b.N messages.
+// A nil window lets the sender run ahead without bound.
+func sink[M proto.Message](b *testing.B, ctx context.Context, from, to *proc.Node, msg M, window <-chan struct{}) (proc.Addr[M], <-chan error) {
+	receipt := make(chan error, 2)
 	total := b.N
-	addr, err := to.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
-		for range total + 1 {
+	addr, err := to.Spawn(func(p *proc.Process[M]) error {
+		_, err := p.Receive()
+		receipt <- err
+		if err != nil {
+			return err
+		}
+		for range total {
 			if _, err := p.Receive(); err != nil {
+				receipt <- err
 				return err
 			}
+			if window != nil {
+				<-window
+			}
 		}
-		close(done)
+		receipt <- nil
 		return nil
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
+	if err := addr.Send(ctx, from, msg); err != nil {
+		b.Fatal(err)
+	}
+	select {
+	case err := <-receipt:
+		if err != nil {
+			b.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		b.Fatal("warm-up message did not arrive")
+	}
+	return addr, receipt
+}
+
+// Use b.N rather than b.Loop: time the drain as well as the sends.
+func benchSend(b *testing.B, from, to *proc.Node) {
 	msg := &testpb.Ping{}
-	_ = addr.Send(b.Context(), from, msg) // establish the link before timing
-	b.ReportAllocs()
-	b.ResetTimer()
+	addr, done := sink(b, b.Context(), from, to, msg, nil)
+	defer measure(b)()
 	for range b.N {
 		if err := addr.Send(b.Context(), from, msg); err != nil {
 			b.Fatal(err)
 		}
 	}
-	<-done
+	if err := <-done; err != nil {
+		b.Fatal(err)
+	}
 }
 
 func BenchmarkLocalSend(b *testing.B) {
@@ -308,36 +340,21 @@ func BenchmarkRemoteSend(b *testing.B) {
 // uses b.N for the reason benchSend does.
 func benchWindow[M proto.Message](b *testing.B, from, to *proc.Node, w int, msg M, md proc.Metadata) {
 	window := make(chan struct{}, w)
-	done := make(chan struct{})
-	total := b.N
-	addr, err := to.Spawn(func(p *proc.Process[M]) error {
-		for range total + 1 {
-			if _, err := p.Receive(); err != nil {
-				return err
-			}
-			<-window
-		}
-		close(done)
-		return nil
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
 	ctx := b.Context()
 	if md != nil {
 		ctx = proc.WithMetadata(ctx, md)
 	}
-	window <- struct{}{}
-	_ = addr.Send(ctx, from, msg) // establish the link before timing
-	b.ReportAllocs()
-	b.ResetTimer()
+	addr, done := sink(b, ctx, from, to, msg, window)
+	defer measure(b)()
 	for range b.N {
 		window <- struct{}{}
 		if err := addr.Send(ctx, from, msg); err != nil {
 			b.Fatal(err)
 		}
 	}
-	<-done
+	if err := <-done; err != nil {
+		b.Fatal(err)
+	}
 }
 
 func BenchmarkLocalSendWindow(b *testing.B) {
@@ -441,31 +458,47 @@ func mirror[M proto.Message](p *proc.Process[M]) error {
 	}
 }
 
-// BenchmarkTraced is a traced program's traffic: events of 256 bytes, each
-// carrying a trace context, between nodes whose hooks run for each message.
+// BenchmarkTraced holds the 256-byte payload fixed while varying the
+// trace context and the hooks independently.
 func BenchmarkTraced(b *testing.B) {
-	cfg := proc.Config{Hooks: []proc.Hooks{tracing}}
 	for _, where := range places {
-		b.Run(where+"/call", func(b *testing.B) {
-			from, to := nodes(b, where, cfg)
-			addr, err := to.Spawn(mirror[*testpb.Reserve])
-			if err != nil {
-				b.Fatal(err)
-			}
-			ctx := proc.WithMetadata(b.Context(), traceMD)
-			_, _ = addr.Call[*testpb.Reserve](ctx, from, payload) // establish the link
-			b.ReportAllocs()
-			for b.Loop() {
+		for _, c := range []struct {
+			name  string
+			hooks []proc.Hooks
+			md    proc.Metadata
+		}{
+			{"plain", nil, nil},
+			{"hooks", []proc.Hooks{tracing}, nil},
+			{"metadata", nil, traceMD},
+			{"both", []proc.Hooks{tracing}, traceMD},
+		} {
+			cfg := proc.Config{Hooks: c.hooks}
+			b.Run(where+"/call/"+c.name, func(b *testing.B) {
+				from, to := nodes(b, where, cfg)
+				addr, err := to.Spawn(mirror[*testpb.Reserve])
+				if err != nil {
+					b.Fatal(err)
+				}
+				ctx := b.Context()
+				if c.md != nil {
+					ctx = proc.WithMetadata(ctx, c.md)
+				}
 				if _, err := addr.Call[*testpb.Reserve](ctx, from, payload); err != nil {
 					b.Fatal(err)
 				}
-			}
-		})
-		for _, w := range []int{16, 256} {
-			b.Run(fmt.Sprintf("%s/send/w=%d", where, w), func(b *testing.B) {
-				from, to := nodes(b, where, cfg)
-				benchWindow(b, from, to, w, payload, traceMD)
+				defer measure(b)()
+				for b.Loop() {
+					if _, err := addr.Call[*testpb.Reserve](ctx, from, payload); err != nil {
+						b.Fatal(err)
+					}
+				}
 			})
+			for _, w := range []int{16, 256} {
+				b.Run(fmt.Sprintf("%s/send/w=%d/%s", where, w, c.name), func(b *testing.B) {
+					from, to := nodes(b, where, cfg)
+					benchWindow(b, from, to, w, payload, c.md)
+				})
+			}
 		}
 	}
 }
@@ -481,16 +514,16 @@ func BenchmarkFanIn(b *testing.B) {
 	}
 }
 
-// BenchmarkPairs has k senders, each at most 16 messages ahead, send to a
-// process each: on one node, many processes at once; between two, many
-// streams sharing one link.
+// BenchmarkPairs keeps the aggregate window fixed across sender counts.
 func BenchmarkPairs(b *testing.B) {
 	for _, where := range places {
-		for _, k := range []int{8, 64} {
-			b.Run(fmt.Sprintf("%s/k=%d", where, k), func(b *testing.B) {
-				from, to := nodes(b, where, proc.Config{})
-				benchStreams(b, from, to, k, k, 16)
-			})
+		for _, total := range []int{128, 1024} {
+			for _, k := range []int{8, 64} {
+				b.Run(fmt.Sprintf("%s/total=%d/k=%d", where, total, k), func(b *testing.B) {
+					from, to := nodes(b, where, proc.Config{})
+					benchStreams(b, from, to, k, k, total/k)
+				})
+			}
 		}
 	}
 }
@@ -525,6 +558,7 @@ func benchStreams(b *testing.B, from, to *proc.Node, k, r, w int) {
 			for range total {
 				m, err := p.Receive()
 				if err != nil {
+					b.Error(err)
 					return err
 				}
 				<-windows[m.Body.N]
@@ -536,8 +570,7 @@ func benchStreams(b *testing.B, from, to *proc.Node, k, r, w int) {
 		}
 		addrs[j] = a
 	}
-	b.ReportAllocs()
-	b.ResetTimer()
+	defer measure(b)()
 	var senders sync.WaitGroup
 	for i := range k {
 		senders.Go(func() {
@@ -558,10 +591,8 @@ func benchStreams(b *testing.B, from, to *proc.Node, k, r, w int) {
 	received.Wait()
 }
 
-// BenchmarkLatency sends a burst of messages every 100µs, below what either
-// place can carry, and reports how long a message takes from its Send to
-// its Receive: the median, and the 99th and 99.9th percentiles. ns/op is
-// the pace, not a cost.
+// BenchmarkLatency holds the offered rate fixed as burst size changes.
+// ns/op is the achieved pace including drain, not a latency.
 func BenchmarkLatency(b *testing.B) {
 	for _, where := range places {
 		for _, burst := range []int{1, 16, 256} {
@@ -573,50 +604,78 @@ func BenchmarkLatency(b *testing.B) {
 	}
 }
 
-// benchLatency is BenchmarkLatency's run of b.N messages in bursts of
-// burst. Each message carries when it was sent, on the monotonic clock both
-// nodes share. It uses b.N for the reason benchSend does.
+// Both nodes share the monotonic clock. Derive the scheduled time from
+// message order so only the actual send time travels on the wire.
 func benchLatency(b *testing.B, from, to *proc.Node, burst int) {
-	const every = 100 * time.Microsecond
+	const rate = 160_000
+	period := time.Second * time.Duration(burst) / rate
 	warm(b, from, to)
 	base := time.Now()
-	took := make([]int64, b.N)
-	done := make(chan struct{})
+	sent, received := make([]int64, b.N), make([]int64, b.N)
+	done := make(chan error, 1)
 	addr, err := to.Spawn(func(p *proc.Process[*testpb.Ping]) error {
-		defer close(done)
-		for i := range took {
+		for i := range received {
 			m, err := p.Receive()
 			if err != nil {
+				done <- err
 				return err
 			}
-			took[i] = int64(time.Since(base)) - m.Body.N
+			received[i], sent[i] = int64(time.Since(base)), m.Body.N
 		}
+		done <- nil
 		return nil
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.ResetTimer()
-	next := time.Now()
-	for sent := 0; sent < b.N; {
-		for range min(burst, b.N-sent) {
+	stop := measure(b)
+	start := time.Now()
+	for first := 0; first < b.N; first += burst {
+		time.Sleep(time.Until(start.Add(time.Duration(first/burst) * period)))
+		for range min(burst, b.N-first) {
 			if err := addr.Send(b.Context(), from, &testpb.Ping{N: int64(time.Since(base))}); err != nil {
 				b.Fatal(err)
 			}
-			sent++
-		}
-		next = next.Add(every)
-		if d := time.Until(next); d > 0 {
-			time.Sleep(d)
 		}
 	}
-	<-done
-	b.StopTimer()
-	slices.Sort(took)
-	for _, q := range []struct {
-		unit    string
-		per1000 int
-	}{{"p50-ns", 500}, {"p99-ns", 990}, {"p99.9-ns", 999}} {
-		b.ReportMetric(float64(took[min(len(took)-1, len(took)*q.per1000/1000)]), q.unit)
+	if err := <-done; err != nil {
+		b.Fatal(err)
+	}
+	stop()
+
+	lag := make([]int64, 0, (b.N-1)/burst+1)
+	var gaps []int64
+	late := 0
+	for i := 0; i < b.N; i += burst {
+		due := int64(start.Sub(base)) + int64(i/burst)*int64(period)
+		if i+burst < b.N {
+			gaps = append(gaps, sent[i+burst]-sent[i])
+		}
+		lag = append(lag, sent[i]-due)
+		if sent[i]-due >= int64(period) {
+			late++
+		}
+		for j := i; j < min(i+burst, b.N); j++ {
+			sent[j] = received[j] - sent[j]
+			received[j] -= due
+		}
+	}
+	b.ReportMetric(100*float64(late)/float64(len(lag)), "late-%")
+	percentiles(b, "gap", gaps)
+	percentiles(b, "lag", lag)
+	percentiles(b, "send", sent)
+	percentiles(b, "scheduled", received)
+}
+
+// Nearest rank. Do not report the far tail from a handful of samples.
+func percentiles(b *testing.B, name string, ns []int64) {
+	if len(ns) == 0 {
+		return
+	}
+	slices.Sort(ns)
+	b.ReportMetric(float64(ns[(len(ns)-1)/2]), name+"-p50-ns")
+	b.ReportMetric(float64(ns[len(ns)-1-len(ns)/100]), name+"-p99-ns")
+	if len(ns) >= 100_000 {
+		b.ReportMetric(float64(ns[len(ns)-1-len(ns)/1000]), name+"-p99.9-ns")
 	}
 }
