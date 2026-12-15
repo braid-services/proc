@@ -1056,8 +1056,12 @@ func TestCallsAProcessWaitsOn(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				<-answer
-				return m.Reply(&testpb.Pong{}, nil)
+				select {
+				case <-answer:
+					return m.Reply(&testpb.Pong{}, nil)
+				case <-p.Context().Done():
+					return nil
+				}
 			}, opts...)
 			if err != nil {
 				t.Fatal(err)
@@ -1100,7 +1104,8 @@ func TestCallsAProcessWaitsOn(t *testing.T) {
 			}
 		}
 		check("with no call made")
-		for _, c := range planned {
+		start := func(c *call) {
+			t.Helper()
 			time.Sleep(time.Second)
 			ctx, cancel := context.WithCancel(t.Context())
 			c.cancel, c.want.Since = cancel, time.Now()
@@ -1115,8 +1120,12 @@ func TestCallsAProcessWaitsOn(t *testing.T) {
 			check("after one ended")
 		}
 		answered := func(c *call) { close(c.answer) }
+		for _, c := range planned[:3] {
+			start(c)
+		}
 		end(1, answered)
-		end(2, answered)
+		end(1, answered)
+		start(planned[3]) // the newest call ended; append after the one still waiting
 		end(0, func(c *call) { c.cancel(); defer close(c.answer) })
 		end(0, answered)
 	})
