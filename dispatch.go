@@ -19,7 +19,7 @@ func (n *Node) deliver(to PID, name string, it item, reply chan<- callResult, w 
 		n.undelivered(to, it, reply, ReasonNoProc, procv1.Status_STATUS_NOPROC)
 		return
 	}
-	if !p.accept(it.body) {
+	if !p.Accepts(it.body) {
 		n.undelivered(p.pid, it, reply, ReasonType, procv1.Status_STATUS_TYPE)
 		return
 	}

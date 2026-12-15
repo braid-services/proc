@@ -369,11 +369,13 @@ newer session.
 
 A message of a type the process does not take is a dead letter with reason
 `type`, and a call of one fails with `ErrType`: never a panic in the
-process.
+process. `Accepts` reports the same type check through any view of the
+process, including `Self`.
 
-- **Enforced by:** `proc.accept` in `deliver`; `decodeBody` in `dispatchSend`,
-  `dispatchCall` and `dispatchReply`
-- **Guards:** TestTypeMismatchIsDeadLetter
+- **Enforced by:** `deliver` calls `Accepts`, which uses the type check
+  fixed at spawn; `decodeBody` in `dispatchSend`, `dispatchCall` and
+  `dispatchReply`
+- **Guards:** TestAContextCarriesItsProcessAndSender, TestTypeMismatchIsDeadLetter
 - **Broken on purpose:** `deliver` skipped `accept`:
   TestTypeMismatchIsDeadLetter.
 
