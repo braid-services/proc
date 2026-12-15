@@ -191,6 +191,26 @@ func watchers() int {
 	return bytes.Count(all.Bytes(), []byte("created by context.(*cancelCtx).propagateCancel in goroutine "+string(id)+"\n"))
 }
 
+// A call going back to the pool must not keep either neighbour alive.
+func TestAnEndedCallKeepsNoOtherCall(t *testing.T) {
+	p := newProc[*testpb.Ping](newTestNode(t, "a"), spawnOpts{}, nil)
+	first := p.callBegins(dest{name: "one"}, &testpb.Ping{})
+	middle := p.callBegins(dest{name: "two"}, &testpb.Ping{})
+	last := p.callBegins(dest{name: "three"}, &testpb.Ping{})
+	p.callEnds(middle)
+	if *middle != (madeCall{}) || first.newer != last || last.older != first {
+		t.Fatal("ended call not cleared or still linked")
+	}
+	p.callEnds(last)
+	if p.calls.newest != first || first.newer != nil {
+		t.Fatal("ended call still the newest")
+	}
+	p.callEnds(first)
+	if p.calls != (madeCalls{}) {
+		t.Fatal("empty list still holds a call")
+	}
+}
+
 // A snapshot can run as soon as admitChild releases the node's lock.
 func TestInfoCountsASpawnAtAdmission(t *testing.T) {
 	n := newTestNode(t, "a")
