@@ -259,6 +259,22 @@ func TestAsksAreCounted(t *testing.T) {
 	})
 }
 
+// Serving one Inspect releases its slot without moving the others.
+func TestInspectQueuePopsInPlace(t *testing.T) {
+	p := &proc{mbox: newMailbox()}
+	a, b, c := new(inspectReq), new(inspectReq), new(inspectReq)
+	p.ask(a)
+	p.ask(b)
+	p.ask(c)
+	first := &p.asks[0]
+	if p.nextAsk() != a || *first != nil {
+		t.Fatal("first Inspect not taken or its slot not cleared")
+	}
+	if !p.unask(b) || p.nextAsk() != c || p.nextAsk() != nil {
+		t.Fatal("remaining Inspects out of order after cancellation")
+	}
+}
+
 // An Inspect whose ctx ends as its answer comes returns the answer: the
 // process took the request, which can no longer be taken back.
 func TestInspectKeepsAnAnswerThatCameAsItsCtxEnded(t *testing.T) {
