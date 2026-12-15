@@ -219,9 +219,14 @@ func crowded(b *testing.B, calls int) *proc.Node {
 // overTCP is nodes a and b, configured by cfg, which procserver serves over
 // loopback TCP, as a program's are.
 func overTCP(b *testing.B, cfg proc.Config) (*proc.Node, *proc.Node) {
+	pair := tcpNodes(b, cfg, "a", "b")
+	return pair[0], pair[1]
+}
+
+func tcpNodes(b *testing.B, cfg proc.Config, names ...string) []*proc.Node {
 	lis := map[string]net.Listener{}
 	addrs := proc.StaticResolver{}
-	for _, name := range []string{"a", "b"} {
+	for _, name := range names {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			b.Fatal(err)
@@ -240,7 +245,11 @@ func overTCP(b *testing.B, cfg proc.Config) (*proc.Node, *proc.Node) {
 		b.Cleanup(func() { _ = stop(context.Background()) })
 		return n
 	}
-	return start("a"), start("b")
+	nodes := make([]*proc.Node, len(names))
+	for i, name := range names {
+		nodes[i] = start(name)
+	}
+	return nodes
 }
 
 // nodes is where a benchmark sends from and to: one node, for "local", or

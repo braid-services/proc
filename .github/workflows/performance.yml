@@ -1,0 +1,30 @@
+name: Performance
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: Record Linux samples
+        run: |
+          {
+            git rev-parse HEAD
+            go version
+            lscpu
+            go test -c -o proc.test .
+            scripts/workloads.sh
+          } > samples.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: performance
+          path: samples.txt
