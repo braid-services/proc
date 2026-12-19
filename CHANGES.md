@@ -4,10 +4,13 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
-## Unreleased
+## v0.7.0 (2026-12-19)
 
-The wire is unchanged: nodes of v0.6.0 and of this release can share a
-cluster.
+The wire is unchanged: nodes of v0.6.0 and v0.7.0 can share a cluster.
+
+```sh
+go get braid.services/proc@v0.7.0
+```
 
 ### Breaking
 
