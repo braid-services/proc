@@ -69,7 +69,17 @@ type proc struct {
 	calls    madeCalls             // calls it waits on
 	asks     []*inspectReq         // Inspects waiting to be served, oldest first
 	asked    atomic.Int32          // len(asks), which receive reads without mu
+	exit     atomic.Uint32         // an exitState
 }
+
+// exitState is how far a process is in hearing that its ctx ends (I48).
+type exitState = uint32
+
+const (
+	exitNone     exitState = iota
+	exitDue                // set before the ctx ends: Receive has yet to report it
+	exitReported           // Receive may take mail again
+)
 
 // SpawnOption configures Node.Spawn, Process.Spawn and Process.SpawnMonitor.
 type SpawnOption func(*spawnOpts)
@@ -122,8 +132,10 @@ func LinkParent() SpawnOption { return func(o *spawnOpts) { o.linkParent = true 
 
 // LinkChild links the spawning process to the child, before the child runs:
 // when the child exits, the parent does too, with the child's reason, or
-// receives an Exited if it traps exits. With LinkParent as well, the two are
-// linked both ways, as Erlang's spawn_link does. Node.Spawn refuses it.
+// receives an Exited if it traps exits. A parent that needs what the child
+// sends it last traps exits, or uses SpawnMonitor instead (see Process.Link).
+// With LinkParent as well, the two are linked both ways, as Erlang's
+// spawn_link does. Node.Spawn refuses it.
 func LinkChild() SpawnOption { return func(o *spawnOpts) { o.linkChild = true } }
 
 var (

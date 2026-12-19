@@ -4,6 +4,29 @@ Each release says what broke and how to move, what was added, and what was
 fixed. A change to the wire says whether nodes of the last release and the
 new one can share a cluster.
 
+## Unreleased
+
+The wire is unchanged: nodes of v0.6.0 and of this release can share a
+cluster.
+
+### Breaking
+
+- `Receive` and `ReceiveTimeout` report an exit, or the node's stop, before
+  any queued mail, once. A process that returns the error leaves its mail
+  unhandled: each message is a dead letter, each call fails with
+  `ErrNoProc`. It used to handle what was queued first, under a `Context`
+  that had ended. To move:
+  - A message sent just before an `Exit` may not be handled. Send one that
+    asks the process to finish instead, and let it return.
+  - Nor may what a process sent last to one linked to it, as a worker's
+    result to a parent that spawned it with `LinkChild`. Trap exits, or
+    monitor the worker (`SpawnMonitor`).
+  - A process that owes its queued messages something calls `Receive` again
+    after the error, as many times as `Info.Mailbox.Depth` says or until it
+    gets another.
+  - A loop that takes any error of `ReceiveTimeout(0)` for an empty mailbox
+    tells `context.DeadlineExceeded` from the exit.
+
 ## v0.6.0 (2026-12-15)
 
 The wire is unchanged: nodes of v0.5.0 and v0.6.0 can share a cluster.

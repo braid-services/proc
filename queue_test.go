@@ -161,7 +161,6 @@ func TestMailbox(t *testing.T) {
 		q.push(it(6))
 		q.tryPop()
 		q.push(it(7))
-		q.markExit()
 		rest := append(q.taken(), q.close()...)
 		if !slices.Equal(refs(rest), []uint64{6, 7}) || q.len() != 0 {
 			t.Fatalf("rest %v, len %d", refs(rest), q.len())
@@ -402,63 +401,6 @@ func TestMailboxStampsTheFirstOfABatch(t *testing.T) {
 		}
 		if got := q.oldestStamp(); got != 0 {
 			t.Fatalf("empty: oldest %d", got)
-		}
-	})
-}
-
-// An exit splits a batch. Both halves keep their own first arrival time.
-func TestAnExitSplitsABatch(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		q := newMailbox()
-		first := q.now()
-		q.push(it(1))
-		q.markExit()
-		time.Sleep(time.Second)
-		second := q.now()
-		q.push(it(2))
-		if got := q.oldestStamp(); got != first {
-			t.Fatalf("oldest before the exit: %d, want %d", got, first)
-		}
-		if _, ok := q.tryPop(); !ok || q.peak.Load() != 2 || q.outSince.Load() != -first {
-			t.Fatal("lost the peak or stamp of the first batch")
-		}
-		if _, ok := q.tryPop(); ok || q.oldestStamp() != second {
-			t.Fatal("lost the exit or the second batch's stamp")
-		}
-		q.reportedExit()
-		if _, ok := q.tryPop(); !ok || q.outSince.Load() != -second {
-			t.Fatal("lost the second batch or its stamp")
-		}
-	})
-}
-
-// A second exit cannot move the first one behind later mail.
-func TestAnExitMarkedOnAnEmptyMailboxStaysFirst(t *testing.T) {
-	q := newMailbox()
-	q.markExit()
-	q.push(it(1))
-	q.markExit()
-	if _, ok := q.tryPop(); ok {
-		t.Fatal("took mail ahead of the first exit")
-	}
-	q.reportedExit()
-	if got, ok := q.tryPop(); !ok || got.ref != 1 {
-		t.Fatal("lost the mail after the exit")
-	}
-}
-
-// Mail can arrive between an empty pop and Receive seeing the cancellation.
-func TestAnExitReportedBeforeRefillKeepsTheStamp(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		q := newMailbox()
-		first := q.now()
-		q.push(it(1))
-		q.markExit()
-		time.Sleep(time.Second)
-		q.push(it(2))
-		q.reportedExit()
-		if got := q.oldestStamp(); got != first {
-			t.Fatalf("oldest after reporting the exit: %d, want %d", got, first)
 		}
 	})
 }

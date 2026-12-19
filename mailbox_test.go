@@ -309,81 +309,190 @@ func isExit(err error, reason string) bool {
 	return ok && ee.Reason == reason
 }
 
-// ReceiveTimeout, as Receive, hands over a message queued before the
-// process was told to exit, with no error; the next one reports the exit.
-func TestReceiveTimeoutTakesAMessageQueuedBeforeAnExit(t *testing.T) {
+// A process told to exit hears of it before what was queued, whatever ended
+// it, and once: it can then take its mail, what came since included, with no
+// second exit ahead of it, and hears of the exit again when there is none.
+// Guards I48.
+func TestAnExitComesBeforeQueuedMail(t *testing.T) {
+	for name, end := range map[string]func(*proc.Node, proc.Addr[*testpb.Ping], proc.PID) error{
+		"exit": func(n *proc.Node, addr proc.Addr[*testpb.Ping], _ proc.PID) error {
+			return n.Exit(context.Background(), addr, "bye")
+		},
+		"link": func(n *proc.Node, _ proc.Addr[*testpb.Ping], linked proc.PID) error {
+			return n.Exit(context.Background(), linked, "bye")
+		},
+		"stop": func(n *proc.Node, _ proc.Addr[*testpb.Ping], _ proc.PID) error {
+			return n.Stop(context.Background())
+		},
+	} {
+		for how, receive := range map[string]func(*proc.Process[*testpb.Ping]) (proc.Msg[*testpb.Ping], error){
+			"Receive": (*proc.Process[*testpb.Ping]).Receive,
+			"ReceiveTimeout": func(p *proc.Process[*testpb.Ping]) (proc.Msg[*testpb.Ping], error) {
+				return p.ReceiveTimeout(time.Minute)
+			},
+			"ReceiveTimeout(0)": func(p *proc.Process[*testpb.Ping]) (proc.Msg[*testpb.Ping], error) { return p.ReceiveTimeout(0) },
+		} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					n := lone(t, proc.Config{})
+					linked := spawnEcho(t, n)
+					ready, got := make(chan struct{}), make(chan string, 8)
+					addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+						p.Link(linked)
+						close(ready)
+						<-p.Context().Done()
+						for i := range int64(5) {
+							m, err := receive(p)
+							switch {
+							case err == nil:
+								got <- fmt.Sprint(m.Body.GetN())
+							case errors.Is(err, context.Cause(p.Context())):
+								got <- "exit"
+							default:
+								got <- err.Error()
+							}
+							if i == 0 {
+								_ = p.SendTo(p.PID(), &testpb.Ping{N: 3})
+								_ = p.Exit(p.PID(), "again")
+							}
+						}
+						return nil
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					<-ready
+					for i := range int64(2) {
+						if err := addr.Send(t.Context(), n, &testpb.Ping{N: i + 1}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := end(n, addr, linked.PID()); err != nil {
+						t.Fatal(err)
+					}
+					for _, want := range []string{"exit", "1", "2", "3", "exit"} {
+						if g := within(t, got, want); g != want {
+							t.Fatalf("got %q, want %q", g, want)
+						}
+					}
+				})
+			})
+		}
+	}
+}
+
+// A process waiting in Receive that finds both mail and an exit as it wakes
+// hears of the exit first: here an inspect function, which runs inside the
+// wait, is overtaken by both.
+// Guards I48.
+func TestAWaitingProcessHearsOfItsExitBeforeMail(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := proctest.New(t, "a").Node("a")
-		gate, got := make(chan struct{}), make(chan error, 2)
-		addr, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
-			<-gate
-			m, err := p.ReceiveTimeout(time.Minute)
-			if err == nil && m.Body.GetN() != 7 {
-				err = fmt.Errorf("got %v", m.Body)
-			}
-			got <- err
-			_, err = p.ReceiveTimeout(time.Minute)
+		n := lone(t, proc.Config{})
+		got := make(chan error, 1)
+		var addr proc.Addr[*testpb.Ping]
+		addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			_, err := p.Receive()
 			got <- err
 			return nil
-		})
+		}, proc.WithInspect(func() map[string]string {
+			_ = addr.Send(context.Background(), n, &testpb.Ping{N: 1})
+			_ = n.Exit(context.Background(), addr, "bye")
+			return nil
+		}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := addr.Send(t.Context(), a, &testpb.Ping{N: 7}); err != nil {
+		synctest.Wait() // it waits in Receive
+		if _, err := n.Inspect(t.Context(), addr.PID()); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.Exit(t.Context(), addr, "bye"); err != nil {
-			t.Fatal(err)
-		}
-		close(gate)
-		if err := <-got; err != nil {
-			t.Fatalf("the queued message: %v", err)
-		}
-		if err := <-got; !isExit(err, "bye") {
-			t.Fatalf("after it: %v", err)
+		if err := within(t, got, "exit"); !isExit(err, "bye") {
+			t.Fatalf("got %v", err)
 		}
 	})
 }
 
-// Mail already queued can precede an exit; a process sending to itself
-// cannot put off the exit with more, nor can a second exit move the boundary.
+// A process linked to one that ends hears of its own exit before what that one
+// sent it last; one that traps exits gets the message, then the Exited.
 // Guards I48.
-func TestNewMailCannotDelayAnExit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		for _, stop := range []bool{false, true} {
-			n := lone(t, proc.Config{})
-			addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
-				<-p.Context().Done()
-				_ = p.SendTo(p.PID(), &testpb.Ping{N: 2})
-				if !stop {
-					_ = p.Exit(p.PID(), "again")
+func TestALinksExitAndItsTargetsLastMessage(t *testing.T) {
+	for trap, want := range map[bool][]string{
+		false: {"exit: normal", "1"},
+		true:  {"1", "exited: normal"},
+	} {
+		t.Run(fmt.Sprintf("trap=%v", trap), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				n := lone(t, proc.Config{})
+				got := make(chan string, 2)
+				if _, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+					p.SetTrapExit(trap)
+					if _, err := p.Spawn(func(c *proc.Process[*testpb.Ping]) error {
+						return c.SendTo(c.Parent(), &testpb.Ping{N: 1})
+					}, proc.LinkChild()); err != nil {
+						return err
+					}
+					synctest.Wait() // the child has ended
+					for range 2 {
+						switch m, err := p.Receive(); {
+						case isExit(err, proc.ReasonNormal):
+							got <- "exit: normal"
+						case err != nil:
+							got <- err.Error()
+						case m.Exited != nil:
+							got <- "exited: " + m.Exited.Reason
+						default:
+							got <- fmt.Sprint(m.Body.GetN())
+						}
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
 				}
-				if m, err := p.Receive(); err != nil || m.Body.GetN() != 1 {
-					t.Errorf("stop %v: before exit: %v, %v", stop, m.Body, err)
+				for _, w := range want {
+					if g := within(t, got, w); g != w {
+						t.Fatalf("got %q, want %q", g, w)
+					}
 				}
-				if m, err := p.Receive(); err != context.Cause(p.Context()) {
-					t.Errorf("stop %v: want exit, got %v, %v", stop, m.Body, err)
-				}
-				if m, err := p.Receive(); err != nil || m.Body.GetN() != 2 {
-					t.Errorf("stop %v: after exit: %v, %v", stop, m.Body, err)
-				}
-				return nil
 			})
-			if err != nil {
-				t.Fatal(err)
+		})
+	}
+}
+
+// Mail left behind by a process that returns its exit is dead letters, and
+// its calls fail as to a process that is gone.
+func TestMailLeftBehindByAnExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var h recorder
+		n := lone(t, proc.Config{Hooks: []proc.Hooks{h.hooks()}})
+		events := h.listen()
+		gate := make(chan struct{})
+		addr, err := n.Spawn(func(p *proc.Process[*testpb.Ping]) error {
+			<-gate
+			return echo(p)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := addr.Send(t.Context(), n, &testpb.Ping{N: 1}); err != nil {
+			t.Fatal(err)
+		}
+		called := make(chan error, 1)
+		go func() {
+			_, err := addr.Call[*testpb.Ping](context.Background(), n, &testpb.Ping{N: 2})
+			called <- err
+		}()
+		synctest.Wait()
+		if err := n.Exit(t.Context(), addr, "bye"); err != nil {
+			t.Fatal(err)
+		}
+		close(gate)
+		for range 2 {
+			if ev := nextEvent(t, events, "dead-letter"); ev.reason != proc.ReasonNoProc {
+				t.Fatalf("got %+v", ev)
 			}
-			if err := addr.Send(t.Context(), n, &testpb.Ping{N: 1}); err != nil {
-				t.Fatal(err)
-			}
-			if stop {
-				err = n.Stop(ctx(t))
-			} else {
-				err = n.Exit(t.Context(), addr, "bye")
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			synctest.Wait()
+		}
+		if err := within(t, called, "the call's error"); !errors.Is(err, proc.ErrNoProc) {
+			t.Fatalf("the call: %v", err)
 		}
 	})
 }

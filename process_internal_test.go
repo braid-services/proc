@@ -290,6 +290,100 @@ func TestAReceivedDownLeavesNothingDue(t *testing.T) {
 	})
 }
 
+// An exit that is coming, its process's ctx yet to end, holds mail back: a
+// process that wakes meanwhile waits on for the ctx.
+// Guards I48.
+func TestAnExitThatIsComingHoldsMailBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		got := make(chan error, 1)
+		addr, err := n.Spawn(func(p *Process[*procv1.Envelope]) error {
+			_, err := p.Receive()
+			got <- err
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // it waits in Receive
+		p := n.local(addr.PID())
+		p.exitComing()
+		p.push(item{body: &procv1.Envelope{}})
+		synctest.Wait()
+		select {
+		case err := <-got:
+			t.Fatalf("Receive returned %v before the ctx ended", err)
+		default:
+		}
+		p.end(&ExitError{Reason: "bye"})
+		if ee, ok := errors.AsType[*ExitError](<-got); !ok || ee.Reason != "bye" {
+			t.Fatal("the mail came before the exit")
+		}
+	})
+}
+
+// A ReceiveTimeout whose deadline passes while an exit is coming reports the
+// exit, not a timeout, which would say that nothing is queued.
+// Guards I48.
+func TestATimeoutWaitsForAnExitThatIsComing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		gate, got := make(chan struct{}), make(chan error, 1)
+		addr, err := n.Spawn(func(p *Process[*procv1.Envelope]) error {
+			<-gate
+			_, err := p.ReceiveTimeout(0)
+			got <- err
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := n.local(addr.PID())
+		p.push(item{body: &procv1.Envelope{}})
+		p.exitComing()
+		close(gate)
+		synctest.Wait()
+		p.end(&ExitError{Reason: "bye"})
+		if err := <-got; err == nil || err.Error() != (&ExitError{Reason: "bye"}).Error() {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+// An exit is due before its process's ctx ends, as Exit or Stop ends it: a
+// process that saw its ctx end takes no mail first.
+// Guards I48.
+func TestAnExitIsDueBeforeTheContextEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestNode(t, "a")
+		p := &proc{n: n, mbox: newMailbox()}
+		var atCancel exitState
+		p.cancel = func(error) { atCancel = p.exit.Load() }
+		p.end(&ExitError{Reason: "bye"})
+		if atCancel != exitDue {
+			t.Fatalf("Exit ended the ctx in state %d", atCancel)
+		}
+
+		addr, err := n.Spawn(func(p *Process[*procv1.Envelope]) error {
+			_, err := p.Receive()
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		running, cancel := n.local(addr.PID()), n.cancel
+		atCancel = exitNone
+		n.cancel = func() { atCancel = running.exit.Load(); cancel() }
+		if err := n.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if atCancel != exitDue {
+			t.Fatalf("Stop ended the ctx in state %d", atCancel)
+		}
+	})
+}
+
 // The count receive reads without the lock is the number of Inspects
 // waiting, as each is asked, taken back, or served.
 func TestAsksAreCounted(t *testing.T) {

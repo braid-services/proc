@@ -1032,7 +1032,9 @@ linking to itself does nothing.
   apart: when the `Down` arrives, a monitor's is queued as a message, and a
   link's ends the process, its context cancelled with an `*ExitError`. So
   everything monitors get, links get: `noproc`, `noconnection`, stale
-  incarnations, ordering behind the target's last messages.
+  incarnations. One that traps exits gets the target's last messages first
+  too. One that does not hears of its own end before them, as of any exit
+  ([An exit comes before queued mail](#an-exit-comes-before-queued-mail)).
 - **Trapping exits.** `SetTrapExit(true)` turns links' exits into messages,
   `Msg{Exited: &Exited{PID, Name, Reason}}`, in order with the rest. A
   request to exit, `Exit` from a process or `Node.Exit`, is never trapped: a
@@ -1068,6 +1070,28 @@ once `Wait` returns the reason, a call to one of them comes after the
 `Down`. A `Wait` that finds the process already gone returns `ErrNoProc`
 at once, whose watchers may still be hearing of it: actor's `Children`
 does not rely on this order, and waits for a gone child's `Down` itself.
+
+### An exit comes before queued mail
+
+A process asked to exit hears of it at its next `Receive`, ahead of all it
+has queued (I48), as an exit signal ends an Erlang process that does not
+trap it, and as ergo's urgent queue and ractor's stop port go ahead of
+messages. Its context has ended by then, so a handler that uses it would
+fail on each message of the backlog: a process that drained first would do
+that for as long as the backlog lasts, and outlive its supervisor's
+patience. `Receive` reports the exit first only once. A process that owes
+its queued messages something, a topic its events say, goes on receiving
+after the error until it gets another. One that returns leaves its mail as
+dead letters, and its calls fail with `ErrNoProc`. So a message sent just
+before an `Exit` may never be handled, even by an idle process: to have
+earlier messages handled first, send one that asks the process to finish,
+and let it return. Nor does a process hear what one it is linked to sent it
+last, a worker its result say, unless it traps exits: a link says that the
+process cannot go on, and a monitor, whose `Down` comes after that message,
+is for one that can.
+
+An `Exited`, which a process that traps exits gets in place of its own
+end, is a message like a `Down`, and waits its turn behind what is queued.
 
 ## Delivery and errors
 
@@ -1430,9 +1454,8 @@ cost 100 to 130 ns a message to a goroutine that waits for each, on an M3
 Max, in a harness of bare channels. Whatever ends the process's ctx
 signals it (`end`): an exit, an exit signal, and `Stop`, which ends each
 process's ctx itself rather than count on the node's reaching it. Before
-cancelling, each marks the end of the mail already queued (`markExit`).
-`Receive` can still take that mail, but reports the exit before taking
-any more, even on a mailbox that never empties (I48). An `Inspect` queues
+cancelling, each notes that an exit is due (`exitComing`), which `Receive`
+reads, an atomic, before it takes any mail (I48). An `Inspect` queues
 its request on the process (`asks`, counted in `asked`,
 which `Receive` reads without the lock) and signals. `Receive` looks for
 requests after each wake, and at the ctx before each wait: a signal wakes
@@ -1767,7 +1790,7 @@ moving the wait or throwing work away is not a speedup.
 | Own TCP protocol | ergo, GoAkt, Hollywood (dRPC) | The point is a transport the application owns and its operators know: a gRPC server with its TLS, interceptors and tooling, shared with the service's other APIs. Akka went the same way, deprecating its ClusterClient for gRPC |
 | One stream for both directions | — | Two nodes dialing at once race for it, and settling the race takes a tie-break both must agree on; one stream per direction needs none |
 | One monitor = one stream | — | Loses message-before-`Down` ordering, and costs a goroutine per monitor |
-| Priority mailbox queues | ergo (4 queues), GoAkt | Inspection runs inside `Receive` instead; `Down` must stay in order with messages; and `Exit` cancels the process's context rather than wait in its mailbox, so no exit is stuck behind a backlog |
+| Priority mailbox queues | ergo (4 queues), GoAkt | Inspection runs inside `Receive` instead; `Down` must stay in order with messages; an exit comes before queued mail ([An exit comes before queued mail](#an-exit-comes-before-queued-mail)); and a process owns its receive loop, so it can drain its mailbox and choose, or poll a channel that a process of its own fills, which a framework that calls handlers cannot |
 | A call that brings a watch, a remote `spawn_monitor` | Erlang's `spawn_request` (OTP 23) | It took a field each way on the wire, a watch state on every open call and the locks of two processes at once, to close a gap a supervisor on the child's node does not have: a caller monitors what the call names, and hears `noproc` if it exited first |
 | Two-way links | Erlang/OTP | A one-way link is a monitor on the wire and needs no agreement between nodes; Erlang needed unlink ids and acknowledgements (OTP 23) to settle the races two-way links have |
 | Mailboxes that block when full | GoAkt | A full mailbox would stall the shared link for everyone; a link's queue is per peer and can be bounded, and a mailbox's bound refuses instead |

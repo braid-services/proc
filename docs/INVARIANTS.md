@@ -69,7 +69,7 @@ test named was written then, and fails with the edit.
 - [I45](#i45-a-frame-is-dispatched-as-its-dialer-sent-it-whole-or-not-at-all): A frame is dispatched as its dialer sent it, whole or not at all
 - [I46](#i46-a-processs-name-and-its-pid-come-and-go-as-one): A process's name and its PID come and go as one
 - [I47](#i47-a-snapshot-shows-the-calls-a-process-waits-on): A snapshot shows the calls a process waits on
-- [I48](#i48-new-mail-cannot-delay-an-exit): New mail cannot delay an exit
+- [I48](#i48-an-exit-comes-before-queued-mail): An exit comes before queued mail
 - [What this map leaves open](#what-this-map-leaves-open)
 
 ## I01 Per-sender order
@@ -1052,18 +1052,36 @@ while the call is in flight.
   start counted from the process's, rather than back from the snapshot's
   clock: no test fails, as none can set the clock or have the machine sleep.
 
-## I48 New mail cannot delay an exit
+## I48 An exit comes before queued mail
 
-What a process had queued when asked to exit may reach it first. What
-arrives later cannot keep `Receive` from reporting the exit, even if the
-mailbox never empties. This holds for `Exit`, a link ending it and `Stop`.
+Once a process's `Context` has ended, by `Exit`, a link or `Stop`, its next
+`Receive` reports the exit, whatever is queued. Only the first such report
+comes ahead of mail: a process that receives again takes its mail, then
+hears of the exit each time there is none.
 
-- **Enforced by:** `end` and `Stop` call `markExit` before cancellation;
-  `refill` takes only the part of the queue that precedes the first such
-  mark until `receive` reports the exit (`reportedExit`)
-- **Guards:** TestNewMailCannotDelayAnExit
-- **Broken on purpose:** without the mark, TestNewMailCannotDelayAnExit
-  received a message sent after cancellation ahead of both `Exit` and `Stop`.
+- **Enforced by:** `end` and `Stop` call `exitComing` before the ctx ends;
+  `receive` takes nothing from the mailbox while an exit is due, whether it
+  has just been called or wakes from a wait, until it has reported it, and
+  a timeout that passes meanwhile waits for the ctx to end, and reports the
+  exit in its place
+- **Guards:** TestALinksExitAndItsTargetsLastMessage,
+  TestATimeoutWaitsForAnExitThatIsComing,
+  TestAWaitingProcessHearsOfItsExitBeforeMail,
+  TestAnExitComesBeforeQueuedMail, TestAnExitIsDueBeforeTheContextEnds,
+  TestAnExitThatIsComingHoldsMailBack
+- **Broken on purpose:** `receive` taking mail though an exit is due, as it
+  is called: TestALinksExitAndItsTargetsLastMessage,
+  TestATimeoutWaitsForAnExitThatIsComing,
+  TestAnExitComesBeforeQueuedMail, and TestMailLeftBehindByAnExit; as it
+  wakes:
+  TestAWaitingProcessHearsOfItsExitBeforeMail,
+  TestAnExitThatIsComingHoldsMailBack. Every exit reported ahead of mail,
+  not the first alone, or one never noted as reported:
+  TestAnExitComesBeforeQueuedMail. `Stop` not calling `exitComing`:
+  TestAnExitComesBeforeQueuedMail, TestAnExitIsDueBeforeTheContextEnds.
+  `end` or `Stop` calling it once the ctx had ended: nothing failed;
+  TestAnExitIsDueBeforeTheContextEnds was written. A timeout reported
+  though an exit is due: TestATimeoutWaitsForAnExitThatIsComing.
 
 ## I49 Trimming a mailbox never discards mail
 

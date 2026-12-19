@@ -50,6 +50,10 @@ func (n *Node) newRef() Ref { return Ref{Node: n.id.Name, ID: n.nextRef.Add(1)} 
 // one whose node cannot be reached, now or later, with noconnection. p's own
 // exit does not affect target, which can link to p for that.
 //
+// Receive reports p's exit before queued mail, what target sent last
+// included. For a target whose last message matters, a worker's result say,
+// trap exits or use Monitor: the Exited or the Down comes after it.
+//
 // A second link to the same target is the same link. Linking to itself, or
 // from a process that has exited, does nothing. A link fires at most once,
 // and exactly once for a target that ended, does not exist, or cannot be
@@ -301,10 +305,15 @@ func (p *proc) exitSignal(from PID, name, reason string) {
 // end ends the process's ctx with cause and wakes its wait in receive, which
 // waits on its mailbox alone.
 func (p *proc) end(cause error) {
-	p.mbox.markExit()
+	p.exitComing()
 	p.cancel(cause)
 	p.mbox.signal()
 }
+
+// exitComing has receive report the exit before it takes any more mail.
+// Called before the ctx ends, so that whoever saw it end finds it called;
+// the first exit's cause is the ctx's, and only that one is reported so.
+func (p *proc) exitComing() { p.exit.CompareAndSwap(exitNone, exitDue) }
 
 // peerDown drops every monitor, link and watcher that crossed the link to
 // peer, and returns the Downs to deliver and the links' exits.

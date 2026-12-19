@@ -124,17 +124,20 @@ func Sender(ctx context.Context) PID {
 
 // Receive blocks until a message, a Down or an Exited arrives, or the process
 // is told to exit. The error is then context.Canceled (node stop) or an
-// *ExitError: after Exit, or the exit of a process it is linked to. What was
-// queued before may still come first. Later arrivals wait until Receive
-// reports the exit. Between two items it runs the WithInspect function for
-// a Node.Inspect waiting on it. Call it only from the process's own goroutine.
+// *ExitError: after Exit, or the exit of a process it is linked to. It comes
+// before anything queued, once: a process that returns it leaves its mail
+// unhandled, as dead letters, and one that calls Receive again takes the mail,
+// what arrives meanwhile included, then gets the error each time there is
+// none. Between two items it runs the WithInspect function for a Node.Inspect
+// waiting on it. Call it only from the process's own goroutine.
 func (p *Process[M]) Receive() (Msg[M], error) {
 	it, err := p.receive(p.ctx)
 	return toMsg[M](p.proc, it), err
 }
 
 // ReceiveTimeout is Receive with a deadline; context.DeadlineExceeded on
-// timeout. Call it only from the process's own goroutine.
+// timeout. Like Receive's, its error may be the exit's, with mail still
+// queued. Call it only from the process's own goroutine.
 func (p *Process[M]) ReceiveTimeout(d time.Duration) (Msg[M], error) {
 	ctx, cancel := context.WithTimeout(p.ctx, d)
 	defer cancel()
@@ -198,28 +201,31 @@ func (p *proc) endHandling(err error) {
 }
 
 // receive serves inspect requests between messages, then blocks for the
-// next item. A wait is the only time not busy, and the only time idle. It
+// next item. An exit due is reported ahead of any, by the wait's own check
+// of the ctx. A wait is the only time not busy, and the only time idle. It
 // waits on the mailbox's signal alone, which whatever ends p.ctx sends (end,
 // Stop), as Inspect does once it has asked; only a ctx of its own, as
 // ReceiveTimeout's, is waited on beside it.
 func (p *proc) receive(ctx context.Context) (item, error) {
 	p.endHandling(nil)
 	p.serveAsks(false)
-	// The next item; next passes over a Down Demonitor took back.
-	it, ok := p.mbox.tryPop()
-	batch := p.mbox.tookBatch() // false after a failed pop
-	if it.down != nil && !p.takeDue(it.down.Ref) {
-		var more bool
-		it, ok, more = p.next()
-		batch = batch || more
-	}
-	if ok {
-		if batch {
-			now := p.sinceStart()
-			p.busySince.Store(now)
-			p.batchTaken(now)
+	if p.exit.Load() != exitDue {
+		// The next item; next passes over a Down Demonitor took back.
+		it, ok := p.mbox.tryPop()
+		batch := p.mbox.tookBatch() // false after a failed pop
+		if it.down != nil && !p.takeDue(it.down.Ref) {
+			var more bool
+			it, ok, more = p.next()
+			batch = batch || more
 		}
-		return p.took(it), nil
+		if ok {
+			if batch {
+				now := p.sinceStart()
+				p.busySince.Store(now)
+				p.batchTaken(now)
+			}
+			return p.took(it), nil
+		}
 	}
 	var done <-chan struct{}
 	if ctx != p.ctx {
@@ -230,9 +236,12 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 		// Checked before each wait: a signal is spent on one wake, and a
 		// Receive after its ctx ended must not wait for another.
 		if ctx.Err() != nil {
+			if p.exit.Load() == exitDue {
+				<-p.ctx.Done() // about to end: a timeout would say the mailbox is empty
+			}
 			p.woke()
 			if p.ctx.Err() != nil { // the exit wins over a timeout
-				p.mbox.reportedExit()
+				p.exit.Store(exitReported)
 				return item{}, context.Cause(p.ctx)
 			}
 			return item{}, context.Cause(ctx)
@@ -246,6 +255,9 @@ func (p *proc) receive(ctx context.Context) (item, error) {
 			}
 		}
 		p.serveAsks(true)
+		if p.exit.Load() == exitDue {
+			continue // the ctx has ended, or its signal is to come
+		}
 		if it, ok, _ := p.next(); ok {
 			p.batchTaken(p.woke()) // what a wait ends on begins a batch
 			return p.took(it), nil

@@ -410,13 +410,13 @@ func (n *Node) Stop(ctx context.Context) error {
 		}
 	} else {
 		defer close(n.stop.halted)
-		// Mark the mail each process may take before its ctx ends. None is
-		// admitted any more (phase).
+		// Each process's ctx ends with the node's. None is admitted any
+		// more (phase).
 		n.mu.RLock()
 		procs := n.procs.all()
 		n.mu.RUnlock()
 		for _, p := range procs {
-			p.mbox.markExit()
+			p.exitComing()
 		}
 		n.cancel()
 		for _, p := range procs {
