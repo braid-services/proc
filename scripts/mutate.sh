@@ -157,8 +157,9 @@ hashof() {
 # assigns to blanks every name in the code it replaces, not all of them values
 # there: a field, written k.ref{}, loses the braces, and a type, a generic
 # function or a local of that code becomes 0. What nothing uses any more: a
-# variable is used in the true or false that replaced it, an import becomes
-# blank, and a label goes.
+# variable is used in the true or false that replaced it or before the no-op,
+# an import becomes blank, and a label goes. A no-op past the 255 columns the
+# compiler counts is split at its commas, for the next build to place.
 repair() {
 	LC_ALL=C awk -v f="./$1" '
 		# start(l, c) is where the name at column c of l starts.
@@ -184,9 +185,14 @@ repair() {
 		}
 		FNR == 1 { file++ }
 		file == 1 {
-			if (split($0, e, ":") < 4 || e[1] != f) next
-			why = substr($0, length(e[1] e[2] e[3]) + 5)
-			errs[e[2], e[3]] = why
+			if (split($0, e, ":") < 3 || e[1] != f) next
+			if (e[3] ~ /^[0-9]+$/) {
+				why = substr($0, length(e[1] e[2] e[3]) + 5)
+				errs[e[2], e[3]] = why
+			} else { # past the 255 columns the compiler counts
+				why = substr($0, length(e[1] e[2]) + 4)
+				wide[e[2]] = 1
+			}
 			# Of a type switch, the variable comes first.
 			if (sub(/^declared and not used: /, "", why) || sub(/ declared and not used$/, "", why))
 				uses = uses "_ = " why "; "
@@ -206,7 +212,10 @@ repair() {
 					c = start(l, c)
 					if (match(substr(l, c), /^(true|false)/))
 						l = substr(l, 1, c - 1) "func() bool { " uses "return " substr(l, c, RLENGTH) " }()" substr(l, c + RLENGTH)
+					else if (match(l, /^[ \t]*_[, ]/))
+						l = substr(l, 1, RLENGTH - 2) uses substr(l, RLENGTH - 1)
 				}
+				if (noop && i in wide) gsub(/, /, ",\n", l)
 				print l
 				# The list goes on after = or a comma, whatever comment follows.
 				sub(/[ \t]*\/\/.*/, "", b[i])
