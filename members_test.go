@@ -125,6 +125,7 @@ func TestMembers(t *testing.T) {
 		// One whose text could not be a node's own is left out, never listed
 		// with it changed.
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "q\xff"}}
+		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "r", Metadata: map[string]string{"\xff": "v"}}}
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "s", Metadata: map[string]string{"k": "\xff"}}}
 		m.events <- proc.MemberEvent{Up: true, Member: proc.Member{Name: "t", Metadata: map[string]string{"k": strings.Repeat("v", 16<<10+1)}}}
 		m.events <- proc.MemberEvent{Up: true}

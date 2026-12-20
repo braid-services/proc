@@ -340,8 +340,9 @@ func TestOutboundLostWhileInboundAlive(t *testing.T) {
 }
 
 // What a closing link never wrote: its messages are dead letters, and its
-// calls fail at once as unsent. The queue depth counts what waits.
-// Guards I30.
+// calls fail at once as unsent, so its writer, if it looks again, finds none
+// of them to write. The queue depth counts what waits.
+// Guards I15, I30.
 func TestLostEnvelopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := &hookLog{}
@@ -365,6 +366,9 @@ func TestLostEnvelopes(t *testing.T) {
 		}
 
 		l.close(nil)
+		if left := l.q.drain(); len(left) != 0 {
+			t.Fatalf("%d envelopes left to write", len(left))
+		}
 		if le, ok := errors.AsType[*LinkError]((<-pc.ch).err); !ok || !le.Unsent || !errors.Is(le, ErrNoConnection) {
 			t.Fatalf("call: %v", le)
 		}

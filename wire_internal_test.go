@@ -297,6 +297,17 @@ func TestTheCodecRefusesAnEnvelopeOfAnotherSizeOrType(t *testing.T) {
 	}
 }
 
+// So is a frame whose envelopes changed size by as much as each other, the
+// frame being as large as before.
+func TestTheCodecRefusesEnvelopesThatTradedSizes(t *testing.T) {
+	e := &frameEncoder{}
+	f, _ := e.frame([]*outEnv{{Envelope: procv1.Envelope{ToName: "p"}}, {Envelope: procv1.Envelope{ToName: "qq"}}}, maxFrame)
+	f.Envelopes[0].ToName, f.Envelopes[1].ToName = "pp", "q"
+	if _, err := (frameCodec{e}).Marshal(f); !errors.Is(err, errFrameChanged) {
+		t.Errorf("marshalled with %v", err)
+	}
+}
+
 // What is not a Frame, a stream interceptor's own message, goes through
 // gRPC's codec, whose name the codec takes.
 func TestFrameCodecLeavesOtherMessagesToGRPC(t *testing.T) {

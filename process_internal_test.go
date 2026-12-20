@@ -211,6 +211,30 @@ func TestAnEndedCallKeepsNoOtherCall(t *testing.T) {
 	}
 }
 
+// A mailbox's buffer outlives what it held: a message taken stays in it no
+// longer.
+func TestAMailboxKeepsNoMessageItGave(t *testing.T) {
+	q := newMailbox()
+	for range 2 {
+		q.push(item{body: &testpb.Ping{}})
+	}
+	q.tryPop()
+	if len(q.out) != 2 || q.out[0].body != nil || q.out[1].body == nil {
+		t.Fatalf("a mailbox of 2 that gave one holds %v", q.out)
+	}
+}
+
+// A link's list of the mailboxes it owes a signal outlives them: one it has
+// signalled stays in it no longer.
+func TestALinkKeepsNoMailboxItSignalled(t *testing.T) {
+	var w wakes
+	w.add(newMailbox())
+	w.signal()
+	if kept := w.boxes[:cap(w.boxes)]; len(kept) == 0 || kept[0] != nil {
+		t.Fatalf("holds %v", kept)
+	}
+}
+
 // A snapshot can run as soon as admitChild releases the node's lock.
 func TestInfoCountsASpawnAtAdmission(t *testing.T) {
 	n := newTestNode(t, "a")

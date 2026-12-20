@@ -112,6 +112,22 @@ func TestSecondLocalAnswerIsDropped(t *testing.T) {
 	})
 }
 
+// A call Stop fails is taken, as by any answer: a session's end that a hook
+// held up past a Stop cut short finds it answered.
+// Guards I30.
+func TestACallThatStopFailsIsTaken(t *testing.T) {
+	n := newTestNode(t, "a")
+	pc := &pendingCall{node: "b", ch: make(chan callResult, 1)}
+	n.pending[7] = pc
+	n.failCalls()
+	if r := <-pc.ch; !errors.Is(r.err, ErrNodeStopped) {
+		t.Fatal(r.err)
+	}
+	if n.takePending(7) != nil {
+		t.Fatal("left for another answer")
+	}
+}
+
 // A local call gives up when its ctx ends; an answer after that goes into
 // its channel, where nothing waits for it.
 func TestLocalCallGivesUpWithItsCtx(t *testing.T) {

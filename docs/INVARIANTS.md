@@ -387,11 +387,13 @@ Each message and call is delivered at most once; only a `LinkError` whose
 - **Enforced by:** the link's queue hands each envelope to one write;
   `outLink.write` puts back only what it did not write; `lost` marks only those
   `Unsent`
-- **Guards:** TestOutboundWriteFailure
+- **Guards:** TestLostEnvelopes, TestOutboundWriteFailure
 - **FuzzScenario:** at most once
 - **Broken on purpose:** `lost` failed written calls as `Unsent`:
   TestOutboundWriteFailure. `outLink.write` put the written frame back too:
-  TestOutboundWriteFailure.
+  TestOutboundWriteFailure. `linkQueue.close` kept what it returned, for
+  the writer to send what `lost` called `Unsent`: nothing failed, and
+  TestLostEnvelopes, made to look, fails.
 
 ## I16 Answers are never refused by a bound
 
@@ -679,7 +681,8 @@ A call is answered once, with the answer to its own request or an error.
 - **Guards:** TestReplyToAnEarlierIncarnationIsDropped,
   TestDispatchMalformed, TestLostEnvelopes, TestSecondLocalAnswerIsDropped,
   TestRemoteByPIDAndName, TestASecondReplyIsDropped,
-  TestAnAnswerCountsOnlyFromItsPeer, TestAReplyThatPanicsFailsTheCall
+  TestAnAnswerCountsOnlyFromItsPeer, TestAReplyThatPanicsFailsTheCall,
+  TestAReplyAfterTheExitIsDropped, TestACallThatStopFailsIsTaken
 - **FuzzScenario:** a call returns the answer to its own request, or an
   error
 - **Model:** NoLostCall (`calls`): never lost while the session stays up;
@@ -695,7 +698,10 @@ A call is answered once, with the answer to its own request or an error.
   TestASecondReplyIsDropped was written. `dispatch` took a reply from any
   peer: TestAnAnswerCountsOnlyFromItsPeer was written. `Reply` taking a call
   but sending nothing on panic: TestAReplyThatPanicsFailsTheCall timed out
-  waiting for the answer.
+  waiting for the answer. `terminate` left the calls it answered open, and
+  `failCalls` those it failed pending, each for a second answer: nothing
+  failed; TestAReplyAfterTheExitIsDropped and TestACallThatStopFailsIsTaken
+  were written.
 
 ## I31 A link fires once, when it is due
 

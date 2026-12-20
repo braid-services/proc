@@ -106,19 +106,25 @@ func TestACallToAProcessOnItsWayOut(t *testing.T) {
 	})
 }
 
-// A message from a peer that does not decode is a dead letter for its type,
-// whether or not its target exists.
+// A message or a call from a peer that does not decode is a dead letter for
+// its type, whether or not its target exists.
 func TestAnUndecodableMessageToNoProcessIsATypeDeadLetter(t *testing.T) {
-	h := &hookLog{}
-	n := newTestNode(t, "a", h.hooks())
-	n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &procv1.Envelope{Kind: procv1.Kind_KIND_SEND, FromId: 1, ToId: 99,
-		Body: []byte{1}}, bodyTypeOf("no.such.Type"), nil)
-	dead := h.log()
-	if len(dead) != 1 {
-		t.Fatalf("dead letters %q", dead)
-	}
-	if f := strings.Fields(dead[0]); f[len(f)-1] != ReasonType {
-		t.Fatalf("dead letter %q, want reason %q", dead[0], ReasonType)
+	for _, kind := range []procv1.Kind{procv1.Kind_KIND_SEND, procv1.Kind_KIND_CALL} {
+		t.Run(kind.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := &hookLog{}
+				n := newTestNode(t, "a", h.hooks())
+				n.dispatch(nil, NodeID{Name: "b", Incarnation: 1}, nil, &procv1.Envelope{Kind: kind, FromId: 1, ToId: 99,
+					Ref: 1, Body: []byte{1}}, bodyTypeOf("no.such.Type"), nil)
+				dead := h.log()
+				if len(dead) != 1 {
+					t.Fatalf("dead letters %q", dead)
+				}
+				if f := strings.Fields(dead[0]); f[len(f)-1] != ReasonType {
+					t.Fatalf("dead letter %q, want reason %q", dead[0], ReasonType)
+				}
+			})
+		})
 	}
 }
 

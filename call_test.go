@@ -319,6 +319,46 @@ func TestASecondReplyIsDropped(t *testing.T) {
 	}
 }
 
+// A call left open when its process exits is answered by the exit: a Reply
+// that comes later sends its caller's node nothing.
+// Guards I30.
+func TestAReplyAfterTheExitIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a := c.Node("a")
+		to, calls := held(t, a)
+		answered := make(chan error, 1)
+		go func() {
+			_, err := to.Call[*testpb.Pong](ctx(t), c.Node("b"), &testpb.Ping{})
+			answered <- err
+		}()
+		m := within(t, calls, "call")
+		if err := a.Exit(ctx(t), to, "bye"); err != nil {
+			t.Fatal(err)
+		}
+		if err := within(t, answered, "answer"); !errors.Is(err, proc.ErrNoProc) {
+			t.Fatalf("a call its callee left open: %v", err)
+		}
+		synctest.Wait()
+		sent := func() (n uint64) {
+			for _, l := range a.Info().Links {
+				if l.Outbound {
+					n += l.Messages
+				}
+			}
+			return n
+		}
+		before := sent()
+		if err := m.Reply(&testpb.Pong{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if after := sent(); before == 0 || after != before {
+			t.Fatalf("%d envelopes sent by the exit, %d with a Reply after it", before, after)
+		}
+	})
+}
+
 // A restarted node reuses its call refs, so a reply meant for its earlier
 // incarnation must not answer the new one's call with the same ref.
 // Guards I08, I30.
