@@ -17,7 +17,8 @@
 #   killed     the tests failed
 #   lived      they passed: a test is missing, or the mutant is equivalent
 #   allowed    lived, and ALLOW lists its key
-#   notviable  it does not build, or fails go test's vet
+#   notviable  it does not build, even once repaired (see repair), or fails
+#              go test's vet: the summary names it, as nothing judged it
 #   timeout    the tests ran past TIMEOUT
 # The tests run without -race, which would cost more than it finds: a mutant
 # whose only effect is a data race lives, and is judged by hand.
@@ -30,16 +31,16 @@
 #
 # ALLOW lines are "key  why it is equivalent". A key hashes the file's name,
 # the lines the mutant changes with two lines around them, and what replaces
-# them, with no line numbers, so it outlives edits elsewhere in the file; a
-# mutant whose hash an earlier one in the file has, in line order, gets "-n"
-# appended, n counting from 2.
+# them, before any repair, with no line numbers, so it outlives edits
+# elsewhere in the file; a mutant whose hash an earlier one in the file has,
+# in line order, gets "-n" appended, n counting from 2.
 #
 # usage: mutate.sh SRC OUT [file.go ...]
 #   SRC      the module's root; its package is the one mutated, as SRC is
 #            when the run starts
 #   OUT      for results, summary and diffs/<key>.diff of each mutant that
-#            lived: outside SRC, and new, empty or an earlier run's, which is
-#            deleted first
+#            lived or is not viable: outside SRC, and new, empty or an earlier
+#            run's, which is deleted first
 #   file.go  files of the package to mutate; by default every non-test .go file
 # env: WORKERS (4); TIMEOUT (five times the unmutated tests' run, and at
 #   least 30s, for mutants that run beside each other where the unmutated
@@ -122,9 +123,11 @@ if [ -z "$TIMEOUT" ]; then
 fi
 
 # Generate in the snapshot: go-mutesting writes report.json where it runs,
-# and resolves the file's imports from there. With no exec it only saves each
-# mutant, as file.go.N in a temporary folder.
-(cd "$snap" && TMPDIR=$work "$MUTESTING" --no-exec --verbose --do-not-remove-tmp-folder \
+# and resolves the file's imports from there, the standard library's from
+# GOROOT: unset, it is that of the Go that built go-mutesting, which may be
+# gone. With no exec it only saves each mutant, as file.go.N in a temporary
+# folder.
+(cd "$snap" && GOROOT=$(go env GOROOT) TMPDIR=$work "$MUTESTING" --no-exec --verbose --do-not-remove-tmp-folder \
 	"${OFF[@]}" "${files[@]}" >"$work/gen.log" 2>&1) ||
 	{ cat "$work/gen.log" >&3; die "go-mutesting failed"; }
 gen=("$work"/go-mutesting-*)
@@ -147,6 +150,80 @@ hashof() {
 			for (i = p - 2; i <= na - s + 2; i++) if (i >= 1 && i <= na) print "-" a[i]
 			for (i = p; i <= nb - s; i++) print "+" b[i]
 		}' "$snap/$1" "$2" | "$SHA1" | cut -c1-16
+}
+
+# repair FILE MUTANT LOG: mends MUTANT where LOG, its failed build's, says why
+# it does not build; fails if that changes nothing. go-mutesting's no-op
+# assigns to blanks every name in the code it replaces, not all of them values
+# there: a field, written k.ref{}, loses the braces, and a type, a generic
+# function or a local of that code becomes 0. What nothing uses any more: a
+# variable is used in the true or false that replaced it, an import becomes
+# blank, and a label goes.
+repair() {
+	LC_ALL=C awk -v f="./$1" '
+		# start(l, c) is where the name at column c of l starts.
+		function start(l, c) {
+			while (c > 1 && substr(l, c - 1, 1) ~ /[A-Za-z0-9_.]/) c--
+			return c
+		}
+		# mend(l, c, why, noop) is l without the error why at column c.
+		function mend(l, c, why, noop, head) {
+			if (noop) c = start(l, c)
+			head = substr(l, 1, c - 1)
+			l = substr(l, c)
+			if (why ~ /imported .*not used$/) {
+				if (!sub(/^[A-Za-z0-9_]+/, "_", l)) l = "_ " l
+			} else if (why ~ /^label .*not used$/) {
+				sub(/^[^:]*:/, "", l)
+			} else if (noop && match(l, /^[A-Za-z0-9_.]+/)) {
+				if (why ~ /is not a type$/ && substr(l, RLENGTH + 1, 2) == "{}")
+					l = substr(l, 1, RLENGTH) substr(l, RLENGTH + 3)
+				else sub(/^[A-Za-z0-9_.]+([{][}])?/, "0", l)
+			}
+			return head l
+		}
+		FNR == 1 { file++ }
+		file == 1 {
+			if (split($0, e, ":") < 4 || e[1] != f) next
+			why = substr($0, length(e[1] e[2] e[3]) + 5)
+			errs[e[2], e[3]] = why
+			# Of a type switch, the variable comes first.
+			if (sub(/^declared and not used: /, "", why) || sub(/ declared and not used$/, "", why))
+				uses = uses "_ = " why "; "
+			next
+		}
+		file == 2 { a[++na] = $0 ""; next }
+		{ b[++nb] = $0 "" }
+		END {
+			p = 1; while (p <= na && p <= nb && a[p] == b[p]) p++
+			s = 0; while (na - s >= p && nb - s >= p && a[na - s] == b[nb - s]) s++
+			for (i = 1; i <= nb; i++) {
+				l = b[i]
+				if (i >= p && i <= nb - s && l ~ /(^|[ \t])_(, _)* =( |$)/) noop = 1
+				for (c = length(l); c > 0; c--) if ((i, c) in errs) l = mend(l, c, errs[i, c], noop)
+				if (i == p && uses != "") {
+					c = 1; while (c <= length(l) && substr(a[p], c, 1) == substr(l, c, 1)) c++
+					c = start(l, c)
+					if (match(substr(l, c), /^(true|false)/))
+						l = substr(l, 1, c - 1) "func() bool { " uses "return " substr(l, c, RLENGTH) " }()" substr(l, c + RLENGTH)
+				}
+				print l
+				# The list goes on after = or a comma, whatever comment follows.
+				sub(/[ \t]*\/\/.*/, "", b[i])
+				if (b[i] !~ /[=,]$/ && b[i] != "") noop = 0
+			}
+		}' "$3" "$snap/$1" "$2" >"$3.mended" || die "cannot repair $2"
+	! cmp -s "$2" "$3.mended" && mv "$3.mended" "$2"
+}
+
+# builds TREE FILE MUTANT LOG: puts MUTANT in TREE and builds its tests,
+# repairing it while that changes it.
+builds() {
+	while :; do
+		cp "$3" "$1/$2" || die "cannot copy $3"
+		if (cd "$1" && go test -count=1 -run '^$' . >"$4" 2>&1); then return 0; fi
+		repair "$2" "$3" "$4" || return 1
+	done
 }
 
 # Every mutant as "file mutant key line", in line order; a few equal the file
@@ -184,8 +261,7 @@ run() {
 	export GOCACHE=$work/cache$1
 	awk -v n="$WORKERS" -v w="$1" 'NR % n == w' "$OUT/jobs" | while read -r f m key line; do
 		orig=$snap/$f
-		cp "$OUT/mutants/$m" "$tree/$f"
-		if ! (cd "$tree" && go test -count=1 -run '^$' . >"$log" 2>&1); then
+		if ! builds "$tree" "$f" "$OUT/mutants/$m" "$log"; then
 			status=notviable
 		elif (cd "$tree" && go test -count=1 -failfast -timeout "$TIMEOUT" . >"$log" 2>&1); then
 			status=lived
@@ -197,7 +273,7 @@ run() {
 		fi
 		cp "$orig" "$tree/$f"
 		(cd "$GOCACHE" && find . -type f | sort | comm -13 "$work/seed" - | xargs rm -f)
-		case $status in lived | allowed)
+		case $status in lived | allowed | notviable)
 			{ echo "# $f:$line $key $m"; diff -U1 "$orig" "$OUT/mutants/$m" | sed '1,2d' || true; } >"$OUT/diffs/$key.diff" ;;
 		esac
 		echo "$status $f:$line" >&2
@@ -226,5 +302,7 @@ done
 	awk '{print $1}' "$OUT/results" | sort | uniq -c
 	echo "lived by file:"
 	awk '$1 == "lived" {sub(/:.*/, "", $3); print $3}' "$OUT/results" | sort | uniq -c | sort -rn
+	echo "not judged, as it does not build:"
+	awk '$1 == "notviable" {print "  " $3, $2}' "$OUT/results"
 } | tee "$OUT/summary"
 if grep -q '^lived ' "$OUT/results"; then exit 1; fi

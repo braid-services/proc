@@ -1,14 +1,15 @@
 # Mutants of the root package that scripts/mutate.sh reports as living and
-# that are equivalent: nothing observable changes. One a line, "key  why it is
-# equivalent", the key as the script prints it: the first 16 hex digits of
+# that are equivalent: nothing observable changes. One a line, "key  why it
+# is equivalent", the key as the script prints it: the first 16 hex digits of
 # the SHA-1 of the file's name, the lines the mutant changes with two lines
-# around them, and the lines that replace them, with no line numbers. A
-# mutant whose hash an earlier one in the same file has, in line order, gets
-# "-n" appended, n counting from 2. An edit to those lines makes a new key,
-# and the survivor is judged again. The script never removes a defer or go
-# statement, a :=, a send or a return, or a statement directly in a select
-# case, so none of those has a key here. gremlins' equivalent mutants are
-# marked on their line instead: //nomutant:<type> <reason>.
+# around them, and the lines that replace them, before the script repairs
+# any, with no line numbers. A mutant whose hash an earlier one in the same
+# file has, in line order, gets "-n" appended, n counting from 2. An edit to
+# those lines makes a new key, and the survivor is judged again. The script
+# never removes a defer or go statement, a :=, a send or a return, or a
+# statement directly in a select case, so none of those has a key here.
+# gremlins' equivalent mutants are marked on their line instead:
+# //nomutant:<type> <reason>.
 
 # A log record dropped: logs are not part of what the package promises.
 cf5cdc35fbe97520  dispatch.go deadLetter: drops a log record only
@@ -44,6 +45,9 @@ c77af21313f7d469  watch.go placeWatch return dropped for a watch not placed: it 
 
 27d61422bebcb2a5  session.go inLost l.close() dropped for a link no longer current: whoever took it out of the peer's in (takeLinks, supersede, Stop) closes it
 
+f4a6591f165b4bce  dial.go finishDial d.answers, d.cut = nil, nil dropped: dialing is nil by then, so nothing adds to them or reads them, and they go with d once its waiters do
+b734079966b8c782  send.go routeOrCut !slices.Contains(d.cut, via) -> true: a link in cut twice is aborted twice, and the second does nothing (inLink.once)
+
 6f5463b8db386ee7  info.go callInfos c != nil -> true: under p.mu the list has p.calls.len entries, and cap(out) is at most that many
 
 # What a pool saves: allocations only.
@@ -54,6 +58,7 @@ e7d7a29b70c02ed9  link.go writeLoop not giving the queue its batch back: the que
 ed74e9e2bbce05c9  frame.go Reset not releasing b: nothing reaches b once f.bufs is nil, so the collector takes it, and the next frame's frameBufs is a new one
 
 # A fast path skipped: the exact path after it gives the same answer.
+50a21eb150e77a54  wire.go Marshal's frame below the pooling threshold emptied: the path after it writes the same bytes in a buffer from the pool
 931498c57862b16a  wire.go fits returning early when sizeBound is within the limit emptied: proto.Size, which sizeBound is never under, then passes the envelope too
 d4e0a69f7a3544e0  node.go registry.load return of a hit dropped: every load reads again under n.mu, the same answer, only slower
 d9ee8d8072a0e324  call.go await's return for a ctx that never ends emptied: the select after it, its done nil, waits on ch alone, the same answer
