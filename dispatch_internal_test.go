@@ -242,11 +242,11 @@ func TestABoundedMailboxIsSignalledAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		idle := func(p *Process[*testpb.Ping]) error { <-p.Context().Done(); return nil }
-		free, err := n.Spawn[*testpb.Ping](idle)
+		free, err := n.Spawn(idle)
 		if err != nil {
 			t.Fatal(err)
 		}
-		bounded, err := n.Spawn[*testpb.Ping](idle, WithMailboxLimit(4))
+		bounded, err := n.Spawn(idle, WithMailboxLimit(4))
 		if err != nil {
 			t.Fatal(err)
 		}

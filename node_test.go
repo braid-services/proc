@@ -355,7 +355,7 @@ func TestStopTimesOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n, _ := proc.NewNode(proc.Config{Admit: proc.AdmitAll, Name: "a", Resolver: proc.StaticResolver{}})
 		block := make(chan struct{})
-		_, _ = n.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error { <-block; return nil })
+		_, _ = n.Spawn(func(p *proc.Process[*testpb.Ping]) error { <-block; return nil })
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		if err := n.Stop(ctx); err == nil || !strings.Contains(err.Error(), "stop") {

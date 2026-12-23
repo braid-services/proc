@@ -171,7 +171,7 @@ func TestSpawnMonitorSeesInstantExit(t *testing.T) {
 		// The child is gone before SpawnMonitor even returns, and still the
 		// Down carries its real reason, never noproc.
 		for range 20 {
-			child, ref, err := w.SpawnMonitor[*testpb.Ping](func(*proc.Process[*testpb.Ping]) error {
+			child, ref, err := w.SpawnMonitor(func(*proc.Process[*testpb.Ping]) error {
 				return errors.New("boom")
 			})
 			if err != nil {
@@ -222,7 +222,7 @@ func TestSpawnMonitorFailures(t *testing.T) {
 		a := c.Node("a")
 		w, downs := watcher(t, a)
 		_, _ = a.Spawn(echo, proc.WithName("taken"))
-		if _, _, err := w.SpawnMonitor[*testpb.Ping](echo, proc.WithName("taken")); !errors.Is(err, proc.ErrNameTaken) {
+		if _, _, err := w.SpawnMonitor(echo, proc.WithName("taken")); !errors.Is(err, proc.ErrNameTaken) {
 			t.Fatalf("got %v", err)
 		}
 		if info, _ := a.Process(w.PID()); info.Monitors != 0 {
@@ -230,23 +230,23 @@ func TestSpawnMonitorFailures(t *testing.T) {
 		}
 		// A process that has exited spawns nothing.
 		gone := make(chan *proc.Process[proto.Message], 1)
-		_, _, _ = w.SpawnMonitor[proto.Message](func(p *proc.Process[proto.Message]) error { gone <- p; return nil })
+		_, _, _ = w.SpawnMonitor(func(p *proc.Process[proto.Message]) error { gone <- p; return nil })
 		dead := <-gone
 		if m := recv(t, downs); m.Down == nil {
 			t.Fatalf("got %+v", m)
 		}
 		spawned := a.Info().Spawned
-		if _, _, err := dead.SpawnMonitor[*testpb.Ping](echo); !errors.Is(err, proc.ErrNoProc) {
+		if _, _, err := dead.SpawnMonitor(echo); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatalf("got %v", err)
 		}
-		if _, err := dead.Spawn[*testpb.Ping](echo); !errors.Is(err, proc.ErrNoProc) {
+		if _, err := dead.Spawn(echo); !errors.Is(err, proc.ErrNoProc) {
 			t.Fatalf("got %v", err)
 		}
 		if n := a.Info().Spawned; n != spawned {
 			t.Fatalf("spawned %d, then %d", spawned, n)
 		}
 		c.Stop("a")
-		if _, _, err := w.SpawnMonitor[*testpb.Ping](echo); err == nil {
+		if _, _, err := w.SpawnMonitor(echo); err == nil {
 			t.Fatal("spawn on a stopped node")
 		}
 	})
@@ -281,7 +281,7 @@ func TestSpawnMonitorRacesParentExit(t *testing.T) {
 		}
 		for i := range 2000 {
 			ready := make(chan *proc.Process[proto.Message], 1)
-			pa, _ := a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+			pa, _ := a.Spawn(func(p *proc.Process[proto.Message]) error {
 				ready <- p
 				_, err := p.Receive()
 				return err
@@ -296,7 +296,7 @@ func TestSpawnMonitorRacesParentExit(t *testing.T) {
 			go func() {
 				var ps []proc.PID
 				for len(ps) < 64 {
-					k, _, err := p.SpawnMonitor[*testpb.Ping](echo)
+					k, _, err := p.SpawnMonitor(echo)
 					if err != nil {
 						break
 					}

@@ -797,7 +797,7 @@ func TestKillAndRestart(t *testing.T) {
 		a, b := c.Node("a"), c.Node("b")
 		w, ch := watcher(t, a)
 
-		silent, _ := b.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		silent, _ := b.Spawn(func(p *proc.Process[proto.Message]) error {
 			for {
 				if _, err := p.Receive(); err != nil {
 					return err

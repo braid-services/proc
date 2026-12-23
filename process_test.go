@@ -23,11 +23,11 @@ func TestTheLastWithNameApplies(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := proctest.New(t, "a").Node("a")
 		block := func(p *proc.Process[*testpb.Ping]) error { _, err := p.Receive(); return err }
-		named, err := a.Spawn[*testpb.Ping](block, proc.WithName("first"), proc.WithName("second"))
+		named, err := a.Spawn(block, proc.WithName("first"), proc.WithName("second"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		anon, err := a.Spawn[*testpb.Ping](block, proc.WithName("third"), proc.WithName(""))
+		anon, err := a.Spawn(block, proc.WithName("third"), proc.WithName(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestProcessAccessorsAndNames(t *testing.T) {
 		c := proctest.NewWith(t, []proctest.Option{proctest.WithLogger(log), hooksOn("a", r.hooks())}, "a")
 		a := c.Node("a")
 		ready := make(chan *proc.Process[*testpb.Ping], 1)
-		addr, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		addr, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			ready <- p
 			_, err := p.Receive()
 			return err
@@ -138,7 +138,7 @@ func TestReceiveTimeoutAndExitError(t *testing.T) {
 		a := c.Node("a")
 		w, ch := watcher(t, a)
 		results := make(chan error, 2)
-		addr, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		addr, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			_, err := p.ReceiveTimeout(10 * time.Millisecond)
 			results <- err
 			_, err = p.ReceiveTimeout(time.Minute)
@@ -160,7 +160,7 @@ func TestReceiveTimeoutAndExitError(t *testing.T) {
 			t.Fatalf("%+v", m.Down)
 		}
 		// A process may also return an ExitError itself.
-		addr2, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		addr2, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			return &proc.ExitError{Reason: "custom"}
 		})
 		w.Monitor(addr2)
@@ -177,7 +177,7 @@ func TestProcessSendReplyAndMonitorVariants(t *testing.T) {
 		col, ch := collector(t, b)
 		e, _ := b.Spawn(echo, proc.WithName("echo"))
 		done := make(chan struct{})
-		_, _ = a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
 			defer close(done)
 			if err := col.Send(p.Context(), p, &testpb.Ping{N: 1}); err != nil {
 				return err
@@ -215,7 +215,7 @@ func TestProcessSendReplyAndMonitorVariants(t *testing.T) {
 		// A process exiting while it monitors others (by name and by pid) cleans up.
 		e2, _ := b.Spawn(echo, proc.WithName("echo2"))
 		exit := make(chan struct{})
-		_, _ = a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
 			p.Monitor(e2)
 			p.Monitor(proc.Name{Node: "b", Name: "echo2"})
 			<-exit

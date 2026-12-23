@@ -76,7 +76,7 @@ func TestInspectAndInfo(t *testing.T) {
 		type state struct{ handled int }
 		s := &state{}
 		release := make(chan struct{})
-		e, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		e, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
 				m, err := p.Receive()
 				if err != nil {
@@ -153,7 +153,7 @@ func TestInspectWhileBacklogged(t *testing.T) {
 		release := make(chan struct{})
 		entered := make(chan struct{}, 1)
 		handled := 0
-		e, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		e, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
 				m, err := p.Receive()
 				if err != nil {
@@ -178,7 +178,7 @@ func TestInspectWhileBacklogged(t *testing.T) {
 		}
 		// The inspect function itself blocking: the caller's ctx bounds the wait.
 		blockInspect := make(chan struct{})
-		e2, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		e2, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			_, err := p.Receive()
 			return err
 		}, proc.WithInspect(func() map[string]string { <-blockInspect; return nil }))
@@ -197,7 +197,7 @@ func TestBusyMeasuresTheCurrentMessage(t *testing.T) {
 		a := c.Node("a")
 		release := make(chan struct{})
 		defer close(release)
-		p, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		p, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
 				m, err := p.Receive()
 				if err != nil {
@@ -218,7 +218,7 @@ func TestBusyMeasuresTheCurrentMessage(t *testing.T) {
 			t.Fatalf("busy must count from the message, not the start: %v", err)
 		}
 		// A process that never took a message counts from its start.
-		stuck, _ := a.Spawn[*testpb.Ping](func(*proc.Process[*testpb.Ping]) error { <-release; return nil })
+		stuck, _ := a.Spawn(func(*proc.Process[*testpb.Ping]) error { <-release; return nil })
 		time.Sleep(50 * time.Millisecond)
 		short2, cancel2 := context.WithTimeout(t.Context(), 10*time.Millisecond)
 		defer cancel2()
@@ -227,7 +227,7 @@ func TestBusyMeasuresTheCurrentMessage(t *testing.T) {
 			t.Fatalf("busy since start: %v", err)
 		}
 		// Untyped processes are named proto.Message, not by the alias's target.
-		u, _ := a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error { _, err := p.Receive(); return err })
+		u, _ := a.Spawn(func(p *proc.Process[proto.Message]) error { _, err := p.Receive(); return err })
 		if info, _ := a.Process(u.PID()); info.Type != "proto.Message" || info.Label != "proto.Message" {
 			t.Fatalf("%+v", info)
 		}
@@ -1055,7 +1055,7 @@ func TestCallsAProcessWaitsOn(t *testing.T) {
 		}
 		silent := func(n *proc.Node, opts ...proc.SpawnOption) (proc.Addr[proto.Message], chan struct{}) {
 			answer := make(chan struct{})
-			to, err := n.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+			to, err := n.Spawn(func(p *proc.Process[proto.Message]) error {
 				m, err := p.Receive()
 				if err != nil {
 					return err
@@ -1086,7 +1086,7 @@ func TestCallsAProcessWaitsOn(t *testing.T) {
 		add(last, answer, &testpb.Ping{}, proc.CallInfo{To: last.PID(), Type: "braid.proc.test.v1.Ping"})
 
 		caller := make(chan *proc.Process[proto.Message])
-		if _, err := a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
 			caller <- p
 			_, err := p.Receive()
 			return err

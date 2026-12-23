@@ -189,7 +189,7 @@ func TestLeftoverCallsFailFast(t *testing.T) {
 		c := proctest.New(t, "a")
 		a := c.Node("a")
 		block := make(chan struct{})
-		e, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error { <-block; return nil })
+		e, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error { <-block; return nil })
 		errc := make(chan error, 1)
 		go func() { _, err := e.Call[*testpb.Pong](t.Context(), a, &testpb.Ping{}); errc <- err }()
 		time.Sleep(50 * time.Millisecond)
@@ -210,7 +210,7 @@ func TestCallFailsWhenCalleeExitsMidCall(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		// The callee takes the request and exits without replying.
-		quitter, _ := b.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		quitter, _ := b.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			_, err := p.Receive()
 			return err
 		})

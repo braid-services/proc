@@ -29,7 +29,7 @@ func TestLocalTypedSendAndCall(t *testing.T) {
 		}
 		// From inside a process the reply comes back to it.
 		gotc := make(chan proc.Msg[proto.Message], 1)
-		_, err := a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		_, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
 			if err := e.Send(p.Context(), p, &testpb.Ping{N: 41}); err != nil {
 				return err
 			}
@@ -80,7 +80,7 @@ func TestRemoteByPIDAndName(t *testing.T) {
 		// inferred. The test waits for it: the call must end before the test's
 		// ctx does.
 		called := make(chan string, 1)
-		_, err = a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		_, err = a.Spawn(func(p *proc.Process[proto.Message]) error {
 			r, err := e.Call[*testpb.Pong](ctx(t), p, &testpb.Ping{N: 99})
 			called <- fmt.Sprint(r.GetN(), " ", err)
 			return nil
@@ -284,7 +284,7 @@ func TestRemoteOrdering(t *testing.T) {
 		a, b := c.Node("a"), c.Node("b")
 		col, ch := collector(t, b)
 		const N = 20000
-		_, _ = a.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+		_, _ = a.Spawn(func(p *proc.Process[proto.Message]) error {
 			for i := range N {
 				if err := col.Send(p.Context(), p, &testpb.Ping{N: int64(i)}); err != nil {
 					return err
@@ -315,7 +315,7 @@ func TestEncodeErrors(t *testing.T) {
 		}
 		// A reply that cannot be encoded is reported to the replier.
 		replyErr := make(chan error, 1)
-		svc, _ := b.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		svc, _ := b.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			m, err := p.Receive()
 			if err != nil {
 				return err

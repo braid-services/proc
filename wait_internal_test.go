@@ -22,7 +22,7 @@ func TestWaitOnAProcessExiting(t *testing.T) {
 	t.Cleanup(func() { _ = n.Stop(t.Context()) })
 	block := make(chan struct{})
 	defer close(block)
-	a, err := n.Spawn[proto.Message](func(*Process[proto.Message]) error {
+	a, err := n.Spawn(func(*Process[proto.Message]) error {
 		<-block
 		return nil
 	})
@@ -117,7 +117,7 @@ func TestWaitIsAnsweredAfterTheOtherWatchers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		stop := make(chan struct{})
-		target, err := n.Spawn[proto.Message](func(*Process[proto.Message]) error {
+		target, err := n.Spawn(func(*Process[proto.Message]) error {
 			<-stop
 			return nil
 		})
@@ -127,7 +127,7 @@ func TestWaitIsAnsweredAfterTheOtherWatchers(t *testing.T) {
 		const watchers = 32
 		var heard atomic.Int32
 		for range watchers {
-			if _, err := n.Spawn[proto.Message](func(p *Process[proto.Message]) error {
+			if _, err := n.Spawn(func(p *Process[proto.Message]) error {
 				p.Monitor(target.PID())
 				for {
 					m, err := p.Receive()

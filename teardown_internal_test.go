@@ -51,7 +51,7 @@ func bufconnPair(t *testing.T, hooks Hooks, dialing func()) (a, b *Node) {
 		return n
 	}
 	a, b = node("a", hooks), node("b", Hooks{})
-	if _, err := b.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
+	if _, err := b.Spawn(func(p *Process[*testpb.Ping]) error {
 		for {
 			m, err := p.Receive()
 			if err != nil {
@@ -114,7 +114,7 @@ func TestALateSessionEndSparesTheNextSessionsMonitor(t *testing.T) {
 		a, _ := bufconnPair(t, Hooks{}, nil)
 		downs := make(chan *Down, 1)
 		lateSessionEnd(t, a, func() {
-			if _, err := a.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
+			if _, err := a.Spawn(func(p *Process[*testpb.Ping]) error {
 				p.Monitor(echo)
 				m, err := p.ReceiveTimeout(time.Minute)
 				if err == nil {
@@ -248,7 +248,7 @@ func TestADispatchedAnswerCutsOnlyTheLinkItCameBy(t *testing.T) {
 func TestADownCutsOnlyTheLinkItsWatchCameBy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
-		addr, err := n.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
+		addr, err := n.Spawn(func(p *Process[*testpb.Ping]) error {
 			_, err := p.Receive()
 			return err
 		})
@@ -343,7 +343,7 @@ func TestAnAnswerCutsOnlyTheLinkItsCallCameBy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := newTestNode(t, "a")
 		msgs := make(chan Msg[*testpb.Ping], 1)
-		addr, err := n.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
+		addr, err := n.Spawn(func(p *Process[*testpb.Ping]) error {
 			m, err := p.Receive()
 			if err != nil {
 				return err

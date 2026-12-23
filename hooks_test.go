@@ -101,7 +101,7 @@ func TestMetadataFlowsThroughProcesses(t *testing.T) {
 		sink, got := collector(t, b)
 		// relay forwards what it receives: its sends inherit the message's
 		// metadata (tenant) and the span OnReceive stamped.
-		relay, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		relay, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
 				m, err := p.Receive()
 				if err != nil {

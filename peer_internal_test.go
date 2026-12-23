@@ -122,7 +122,7 @@ func TestAFrameWakesEachProcessItQueuedTo(t *testing.T) {
 		got := make(chan int64, 3)
 		var to []PID
 		for range 2 {
-			addr, err := n.Spawn[*testpb.Ping](func(p *Process[*testpb.Ping]) error {
+			addr, err := n.Spawn(func(p *Process[*testpb.Ping]) error {
 				for {
 					m, err := p.Receive()
 					if err != nil {

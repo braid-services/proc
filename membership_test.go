@@ -65,7 +65,7 @@ func TestMembershipDropsLinks(t *testing.T) {
 		})}, "a", "b", "c")
 		a, b := c.Node("a"), c.Node("b")
 		w, ch := watcher(t, a)
-		silent, _ := b.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		silent, _ := b.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			for {
 				if _, err := p.Receive(); err != nil {
 					return err

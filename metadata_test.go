@@ -63,7 +63,7 @@ func TestInheritanceEndsWithHandling(t *testing.T) {
 		a := c.Node("a")
 		sink, got := collector(t, a)
 		// After a ReceiveTimeout, nothing is being handled: sends inherit nothing.
-		p, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		p, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			if _, err := p.Receive(); err != nil {
 				return err
 			}
@@ -89,7 +89,7 @@ func TestCallMergesContextMetadata(t *testing.T) {
 		a := c.Node("a")
 		probe, got := answering(t, a)
 		// A call from a process carries what it inherited and what ctx adds.
-		p, _ := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+		p, _ := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 			if _, err := p.Receive(); err != nil {
 				return err
 			}
@@ -123,7 +123,7 @@ func TestWithOnlyMetadataInheritsNothing(t *testing.T) {
 			sink, got := collector(t, c.Node(at))
 			probe, asked := answering(t, c.Node(at))
 			called := make(chan struct{})
-			p, err := a.Spawn[*testpb.Ping](func(p *proc.Process[*testpb.Ping]) error {
+			p, err := a.Spawn(func(p *proc.Process[*testpb.Ping]) error {
 				defer close(called)
 				if _, err := p.Receive(); err != nil {
 					return err

@@ -81,7 +81,7 @@ func spawnEcho(t *testing.T, n *proc.Node, opts ...proc.SpawnOption) proc.Addr[*
 func collector(t testing.TB, n *proc.Node) (proc.Addr[proto.Message], <-chan proc.Msg[proto.Message]) {
 	t.Helper()
 	ch := make(chan proc.Msg[proto.Message], 4096)
-	addr, err := n.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+	addr, err := n.Spawn(func(p *proc.Process[proto.Message]) error {
 		for {
 			m, err := p.Receive()
 			if err != nil {
@@ -101,7 +101,7 @@ func watcher(t testing.TB, n *proc.Node) (*proc.Process[proto.Message], <-chan p
 	t.Helper()
 	ch := make(chan proc.Msg[proto.Message], 64)
 	ready := make(chan *proc.Process[proto.Message], 1)
-	_, err := n.Spawn[proto.Message](func(p *proc.Process[proto.Message]) error {
+	_, err := n.Spawn(func(p *proc.Process[proto.Message]) error {
 		ready <- p
 		for {
 			m, err := p.Receive()
